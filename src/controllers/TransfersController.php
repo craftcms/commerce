@@ -130,21 +130,62 @@ class TransfersController extends BaseCpController
 
     /**
      * @return Response
+     * @throws BadRequestHttpException
+     * @throws NotFoundHttpException
+     * @throws \yii\web\MethodNotAllowedHttpException
      */
     public function actionReceiveTransfer(): Response
     {
-        $details = $this->request->getParam('details', []);
-        $transferId = $this->request->getRequiredParam('transferId');
-        /** @var Transfer $transfer */
+        $this->requirePostRequest();
+
+        $details = $this->request->getBodyParam('details', []);
+        $transferId = $this->request->getRequiredBodyParam('transferId');
+
+        if (!is_numeric($transferId)) {
+            throw new BadRequestHttpException('Invalid transfer ID.');
+        }
+
+        if (!is_array($details)) {
+            throw new BadRequestHttpException('Invalid transfer details.');
+        }
+
+        /** @var Transfer|null $transfer */
         $transfer = Transfer::find()->id($transferId)->one();
+
+        if (!$transfer) {
+            throw new NotFoundHttpException('Transfer not found');
+        }
+
+        if (!$transfer->isTransferPending() && !$transfer->isTransferPartial()) {
+            return $this->asFailure(Craft::t('commerce', 'Only pending or partially received transfers can be received.'));
+        }
 
         $inventoryMovementCollection = new InventoryMovementCollection();
         $inventoryUpdateCollection = new UpdateInventoryLevelCollection();
 
         $transferDetails = $transfer->getDetails();
 
+        // Validate every quantity before changing anything
+        $quantities = [];
         foreach ($transferDetails as $detail) {
-            if ($acceptedAmount = $details[$detail->uid]['accept'] ?? null) {
+            $accept = $details[$detail->uid]['accept'] ?? null;
+            $reject = $details[$detail->uid]['reject'] ?? null;
+            $accept = $accept === null || $accept === '' ? 0 : filter_var($accept, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            $reject = $reject === null || $reject === '' ? 0 : filter_var($reject, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+
+            if ($accept === false || $reject === false) {
+                return $this->asFailure(Craft::t('commerce', 'Received quantities must be whole numbers of zero or more.'));
+            }
+
+            if ($accept + $reject > $detail->quantity - $detail->getReceived()) {
+                return $this->asFailure(Craft::t('commerce', 'Received quantities can’t exceed the quantity remaining on the transfer.'));
+            }
+
+            $quantities[$detail->uid] = ['accept' => $accept, 'reject' => $reject];
+        }
+
+        foreach ($transferDetails as $detail) {
+            if ($acceptedAmount = $quantities[$detail->uid]['accept']) {
                 // Update the total accepted
                 $detail->quantityAccepted += $acceptedAmount;
 
@@ -160,7 +201,7 @@ class TransfersController extends BaseCpController
                 $inventoryMovementCollection->push($inventoryAcceptedMovement);
             }
 
-            if ($rejectedAmount = $details[$detail->uid]['reject'] ?? null) {
+            if ($rejectedAmount = $quantities[$detail->uid]['reject']) {
                 // Update the total rejected
                 $detail->quantityRejected += $rejectedAmount;
 
@@ -178,13 +219,20 @@ class TransfersController extends BaseCpController
 
         $transfer->setDetails($transferDetails);
 
+        $transaction = Craft::$app->getDb()->beginTransaction();
         try {
             // Accepted movement
-            Plugin::getInstance()->getInventory()->executeInventoryMovements($inventoryMovementCollection);
+            if ($inventoryMovementCollection->count() && !Plugin::getInstance()->getInventory()->executeInventoryMovements($inventoryMovementCollection)) {
+                throw new \RuntimeException('The received inventory movements are invalid.');
+            }
             // Rejected updates
             Plugin::getInstance()->getInventory()->executeUpdateInventoryLevels($inventoryUpdateCollection);
-            Craft::$app->getElements()->saveElement($transfer, false);
+            if (!Craft::$app->getElements()->saveElement($transfer, false)) {
+                throw new \RuntimeException('The transfer could not be saved.');
+            }
+            $transaction->commit();
         } catch (\Throwable $e) {
+            $transaction->rollBack();
             Craft::error('Failed to save transfer details: ' . $e->getMessage(), __METHOD__);
             return $this->asFailure(Craft::t('commerce', 'Failed to receive transfer: {error}', ['error' => $e->getMessage()]));
         }
