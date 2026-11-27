@@ -667,6 +667,8 @@ class CartTest extends Unit
         self::assertTrue(Craft::$app->getElements()->saveElement($cart, false));
 
         Craft::$app->getUser()->setIdentity(Craft::$app->getUsers()->getUserById($currentUser->id));
+        // CartController::init() caches the current user, so create the controller after logging in
+        $this->cartController = new CartController('cart', Plugin::getInstance());
 
         $this->request->headers->set('Accept', 'application/json');
         $this->request->headers->set('X-Http-Method-Override', 'POST');
