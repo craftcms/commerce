@@ -2,11 +2,17 @@
 
 ## Unreleased
 
+- Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
+
+## 5.7.9 - 2026-11-18
+
+- Fixed a bug where coupon uses weren’t counted on PostgreSQL if the coupon code’s casing didn’t match. ([#4464](https://github.com/craftcms/commerce/pull/4464))
 - Fixed a bug where a stale copy of a cart could still revert a completed order as incomplete due to a race condition. ([#4450](https://github.com/craftcms/commerce/issues/4450))
 - Fixed an error that could occur when two requests tried to save a new cart with the same cart number. ([#4457](https://github.com/craftcms/commerce/pull/4457))
 - Added `craft\commerce\base\Widget`.
 - Added `craft\commerce\errors\OrderCompletedException`.
 - Added `craft\commerce\errors\OrderNumberConflictException`.
+- Fixed a bug where shipping rule rates were rounded using the current store’s currency instead of the order’s store currency.
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-98wq-3mvx-6jvv)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-grgh-r768-2cxf)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-ch56-6g32-55wc)
@@ -44,15 +50,15 @@
 - Fixed a bug where an order’s line items could be fulfilled beyond the committed and available stock at an inventory location. ([#4367](https://github.com/craftcms/commerce/pull/4367))
 - Fixed a bug where stock reserved for an order’s shortfall wasn’t released when the stock was transferred to the order’s committed location. ([#4367](https://github.com/craftcms/commerce/pull/4367))
 - Fixed a bug where the “See Orders” modal for committed stock didn’t list orders that had been partially fulfilled. ([#4367](https://github.com/craftcms/commerce/pull/4367))
-- Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-9j9f-hvqx-wp2r)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. ([GHSA-9j9f-hvqx-wp2r](https://github.com/craftcms/commerce/security/advisories/GHSA-9j9f-hvqx-wp2r))
 
 ## 5.7.6 - 2026-10-08
 
 - Fixed a bug where all catalog pricing rules’ prices could be removed if a rule was deleted while its catalog pricing job was running. ([#4374](https://github.com/craftcms/commerce/issues/4374))
 - Fixed a bug where non-admin users couldn’t create inventory locations. ([#4376](https://github.com/craftcms/commerce/issues/4376))
 - Fixed a bug where changing a product’s default variant within a provisional draft wasn’t sticking when the draft was applied. ([#4361](https://github.com/craftcms/commerce/issues/4361))
-- Fixed [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) RCE vulnerabilities. (GHSA-2m9x-wwwf-f798, GHSA-4rf5-rp2q-cwvw)
-- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-xh76-fg84-9j86)
+- Fixed [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) RCE vulnerabilities. ([GHSA-2m9x-wwwf-f798](https://github.com/craftcms/commerce/security/advisories/GHSA-2m9x-wwwf-f798), [GHSA-4rf5-rp2q-cwvw](https://github.com/craftcms/commerce/security/advisories/GHSA-4rf5-rp2q-cwvw))
+- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. ([GHSA-xh76-fg84-9j86](https://github.com/craftcms/commerce/security/advisories/GHSA-xh76-fg84-9j86))
 
 ## 5.7.5 - 2026-09-23
 
@@ -84,7 +90,7 @@
 - Fixed a bug where saving the transfer field layout would override the order field layout. ([#4345](https://github.com/craftcms/commerce/issues/4345))
 - Fixed a bug where generating a PDF or cart-load URL from a console request returned a blank URL. ([#4343](https://github.com/craftcms/commerce/pull/4343))
 - Fixed a bug where completed orders could unintentionally have their recalculation mode set to “all”. ([#4342](https://github.com/craftcms/commerce/issues/4342))
-- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) business logic vulnerability. (GHSA-gcqr-xrx9-grcf)
+- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) business logic vulnerability. ([GHSA-gcqr-xrx9-grcf](https://github.com/craftcms/commerce/security/advisories/GHSA-gcqr-xrx9-grcf))
 
 ## 5.7.1 - 2026-07-22
 
