@@ -11,8 +11,6 @@
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-grgh-r768-2cxf)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-ch56-6g32-55wc)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-f2w2-mq53-5v2w)
-- Inventory transfers can now only be received while they’re pending or partially received, and received quantities must be whole numbers that don’t exceed the quantity remaining on each item. (GHSA-f2w2-mq53-5v2w)
-- The `commerce/transfers/receive-transfer` action now requires a POST request. (GHSA-f2w2-mq53-5v2w)
 
 ## 5.7.8 - 2026-11-04
 
