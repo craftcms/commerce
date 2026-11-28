@@ -26,6 +26,7 @@ use UnitTester;
 use yii\base\InvalidRouteException;
 use yii\mutex\Mutex;
 use yii\web\BadRequestHttpException;
+use yii\web\MethodNotAllowedHttpException;
 use yii\web\NotFoundHttpException;
 
 /**
@@ -136,7 +137,7 @@ class TransfersControllerTest extends Unit
         try {
             $this->controller->runAction('receive-transfer');
             self::fail('A GET request should not receive a transfer.');
-        } catch (BadRequestHttpException) {
+        } catch (MethodNotAllowedHttpException) {
         }
 
         $this->_assertReceived($transfer, 0, 0, 5, 0);
