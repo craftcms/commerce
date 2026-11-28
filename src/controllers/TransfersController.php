@@ -149,6 +149,28 @@ class TransfersController extends BaseCpController
             throw new BadRequestHttpException('Invalid transfer details.');
         }
 
+        // Receive one transfer at a time, so concurrent requests can't each receive the same remaining quantity
+        $lockName = 'commerceTransferReceive:' . (int)$transferId;
+        $mutex = Craft::$app->getMutex();
+
+        if (!$mutex->acquire($lockName, 15)) {
+            return $this->asFailure(Craft::t('commerce', 'Another request is already receiving this transfer.'));
+        }
+
+        try {
+            return $this->_receiveTransfer($transferId, $details);
+        } finally {
+            $mutex->release($lockName);
+        }
+    }
+
+    /**
+     * Validates and receives the posted quantities. Must be called while holding the transfer's receive lock.
+     *
+     * @throws NotFoundHttpException
+     */
+    private function _receiveTransfer(int|string $transferId, array $details): Response
+    {
         /** @var Transfer|null $transfer */
         $transfer = Transfer::find()->id($transferId)->one();
 

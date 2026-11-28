@@ -68,6 +68,7 @@ return [
     'Amount' => 'Amount',
     'An ID must be provided' => 'An ID must be provided',
     'An error occurred while generating this PDF.' => 'An error occurred while generating this PDF.',
+    'Another request is already receiving this transfer.' => 'Another request is already receiving this transfer.',
     'Any' => 'Any',
     'Anywhere' => 'Anywhere',
     'Are you sure you want to archive the “{name}” subscription plan? It WILL NOT cancel the existing subscriptions.' => 'Are you sure you want to archive the “{name}” subscription plan? It WILL NOT cancel the existing subscriptions.',
