@@ -381,6 +381,8 @@ class TransfersControllerTest extends Unit
             'transferId' => $transfer->id,
             'details' => $details,
         ]);
+        // Every request in a test shares the app's response, so clear the status code a previous failure set
+        Craft::$app->getResponse()->setStatusCode(200);
 
         return $this->controller->runAction('receive-transfer');
     }
