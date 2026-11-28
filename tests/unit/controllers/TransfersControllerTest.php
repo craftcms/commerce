@@ -24,6 +24,7 @@ use craft\web\Request;
 use craftcommercetests\fixtures\ProductFixture;
 use UnitTester;
 use yii\base\InvalidRouteException;
+use yii\mutex\Mutex;
 use yii\web\BadRequestHttpException;
 use yii\web\NotFoundHttpException;
 
@@ -49,6 +50,11 @@ class TransfersControllerTest extends Unit
      * @var Request
      */
     protected Request $request;
+
+    /**
+     * @var Mutex The app's mutex, restored after each test
+     */
+    private Mutex $_originalMutex;
 
     /**
      * @return array
@@ -78,6 +84,16 @@ class TransfersControllerTest extends Unit
         $this->request->enableCsrfValidation = false;
         $this->request->headers->set('Accept', 'application/json');
         $this->request->headers->set('X-Http-Method-Override', 'POST');
+        $this->_originalMutex = Craft::$app->getMutex();
+    }
+
+    /**
+     * @inheritDoc
+     */
+    protected function _after(): void
+    {
+        Craft::$app->set('mutex', $this->_originalMutex);
+        parent::_after();
     }
 
     /**
@@ -178,37 +194,184 @@ class TransfersControllerTest extends Unit
         $this->_assertReceived($transfer, 4, 1, 0, 4);
     }
 
-    /**
-     * @return array{Transfer, string}
-     */
-    private function _createPendingTransfer(string $handle, int $quantity): array
+    public function testReceiveTransferRejectsInvalidTransferId(): void
     {
-        $inventoryItemId = Variant::find()->sku('rad-hood')->one()->inventoryItemId;
+        $this->request->setBodyParams([
+            'transferId' => ['id' => 1],
+            'details' => [],
+        ]);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->controller->runAction('receive-transfer');
+    }
+
+    public function testReceiveTransferRejectsNonArrayDetails(): void
+    {
+        [$transfer] = $this->_createPendingTransfer('receiveBadDetails', 5);
+        $this->request->setBodyParams([
+            'transferId' => $transfer->id,
+            'details' => 'accept',
+        ]);
+
+        try {
+            $this->controller->runAction('receive-transfer');
+            self::fail('Non-array details should be refused.');
+        } catch (BadRequestHttpException) {
+        }
+
+        $this->_assertReceived($transfer, 0, 0, 5, 0);
+    }
+
+    public function testReceiveTransferThrowsNotFoundForUnknownTransfer(): void
+    {
+        $this->request->setBodyParams([
+            'transferId' => 999999999,
+            'details' => [],
+        ]);
+
+        $this->expectException(NotFoundHttpException::class);
+        $this->controller->runAction('receive-transfer');
+    }
+
+    public function testReceiveTransferRejectsDraftTransfer(): void
+    {
+        [$transfer, $uid] = $this->_createPendingTransfer('receiveDraft', 5, ['rad-hood'], false);
+
+        $response = $this->_receive($transfer, [$uid => ['accept' => 5]]);
+        self::assertEquals(400, $response->statusCode);
+        $this->_assertReceived($transfer, 0, 0, 0, 0);
+    }
+
+    public function testReceiveTransferValidatesEveryItemBeforeChangingAny(): void
+    {
+        [$transfer, $hoodUid, $shirtUid] = $this->_createPendingTransfer('receiveMulti', 5, ['rad-hood', 'hct-white']);
+
+        // The first item is valid, but the second is too many, so neither may change
+        $response = $this->_receive($transfer, [
+            $hoodUid => ['accept' => '5', 'reject' => ''],
+            $shirtUid => ['accept' => '6', 'reject' => ''],
+        ]);
+        self::assertEquals(400, $response->statusCode);
+        $this->_assertReceived($transfer, 0, 0, 5, 0, $hoodUid);
+        $this->_assertReceived($transfer, 0, 0, 5, 0, $shirtUid);
+
+        // Blank inputs, as the receive slideout submits them, count as zero
+        $response = $this->_receive($transfer, [
+            $hoodUid => ['accept' => '5', 'reject' => ''],
+            $shirtUid => ['accept' => '', 'reject' => ''],
+        ]);
+        self::assertEquals(200, $response->statusCode);
+        $this->_assertReceived($transfer, 5, 0, 0, 5, $hoodUid);
+        $this->_assertReceived($transfer, 0, 0, 5, 0, $shirtUid);
+
+        /** @var Transfer $transfer */
+        $transfer = Transfer::find()->id($transfer->id)->status(null)->one();
+        self::assertSame(TransferStatusType::PARTIAL, $transfer->getTransferStatus());
+    }
+
+    public function testReceiveTransferFailsWhileAnotherReceiptHoldsTheLock(): void
+    {
+        [$transfer, $uid] = $this->_createPendingTransfer('receiveLocked', 5);
+        Craft::$app->set('mutex', new class() extends Mutex {
+            protected function acquireLock($name, $timeout = 0): bool
+            {
+                return false;
+            }
+
+            protected function releaseLock($name): bool
+            {
+                return true;
+            }
+        });
+
+        $response = $this->_receive($transfer, [$uid => ['accept' => 5]]);
+        self::assertEquals(400, $response->statusCode);
+        $this->_assertReceived($transfer, 0, 0, 5, 0);
+    }
+
+    public function testReceiveTransferReleasesTheLockAfterEachRequest(): void
+    {
+        [$transfer, $uid] = $this->_createPendingTransfer('receiveRelease', 5);
+        // Refuses a lock that's still held, like the database mutex does for another request
+        Craft::$app->set('mutex', new class() extends Mutex {
+            private array $_held = [];
+
+            protected function acquireLock($name, $timeout = 0): bool
+            {
+                if (isset($this->_held[$name])) {
+                    return false;
+                }
+                $this->_held[$name] = true;
+                return true;
+            }
+
+            protected function releaseLock($name): bool
+            {
+                unset($this->_held[$name]);
+                return true;
+            }
+        });
+
+        // A refused request must release the lock too, or the transfer could never be received again
+        $response = $this->_receive($transfer, [$uid => ['accept' => 6]]);
+        self::assertEquals(400, $response->statusCode);
+
+        $response = $this->_receive($transfer, [$uid => ['accept' => 2]]);
+        self::assertEquals(200, $response->statusCode);
+
+        $response = $this->_receive($transfer, [$uid => ['accept' => 3]]);
+        self::assertEquals(200, $response->statusCode);
+        $this->_assertReceived($transfer, 5, 0, 0, 5);
+    }
+
+    /**
+     * Creates a transfer with one detail of `$quantity` per SKU, and returns it followed by the detail UIDs in SKU order.
+     *
+     * @param string[] $skus
+     * @return array{0: Transfer, 1: string}
+     */
+    private function _createPendingTransfer(string $handle, int $quantity, array $skus = ['rad-hood'], bool $markAsPending = true): array
+    {
         $origin = new InventoryLocation(['name' => $handle . 'From', 'handle' => $handle . 'From']);
         $destination = new InventoryLocation(['name' => $handle . 'To', 'handle' => $handle . 'To']);
         Plugin::getInstance()->getInventoryLocations()->saveInventoryLocation($origin);
         Plugin::getInstance()->getInventoryLocations()->saveInventoryLocation($destination);
 
-        $update = new UpdateInventoryLevel();
-        $update->type = InventoryTransactionType::AVAILABLE->value;
-        $update->updateAction = InventoryUpdateQuantityType::SET;
-        $update->inventoryItemId = $inventoryItemId;
-        $update->inventoryLocationId = $origin->id;
-        $update->quantity = $quantity;
-        Plugin::getInstance()->getInventory()->executeUpdateInventoryLevels((new UpdateInventoryLevelCollection())->push($update));
+        $inventoryItemIds = [];
+        $details = [];
+        $updates = new UpdateInventoryLevelCollection();
+        foreach ($skus as $sku) {
+            $inventoryItemId = Variant::find()->sku($sku)->one()->inventoryItemId;
+            $inventoryItemIds[] = $inventoryItemId;
+            $details[] = new TransferDetail(['inventoryItemId' => $inventoryItemId, 'quantity' => $quantity]);
+
+            $update = new UpdateInventoryLevel();
+            $update->type = InventoryTransactionType::AVAILABLE->value;
+            $update->updateAction = InventoryUpdateQuantityType::SET;
+            $update->inventoryItemId = $inventoryItemId;
+            $update->inventoryLocationId = $origin->id;
+            $update->quantity = $quantity;
+            $updates->push($update);
+        }
+        Plugin::getInstance()->getInventory()->executeUpdateInventoryLevels($updates);
 
         $transfer = new Transfer();
         $transfer->originLocationId = $origin->id;
         $transfer->destinationLocationId = $destination->id;
-        $transfer->setDetails([new TransferDetail(['inventoryItemId' => $inventoryItemId, 'quantity' => $quantity])]);
+        $transfer->setDetails($details);
         Craft::$app->getElements()->saveElement($transfer, false);
 
-        $transfer->setTransferStatus(TransferStatusType::PENDING);
-        Craft::$app->getElements()->saveElement($transfer, false);
+        if ($markAsPending) {
+            $transfer->setTransferStatus(TransferStatusType::PENDING);
+            Craft::$app->getElements()->saveElement($transfer, false);
+        }
 
-        $uid = Plugin::getInstance()->getTransfers()->getTransferDetailsByTransferId($transfer->id)[0]->uid;
+        $uids = [];
+        foreach (Plugin::getInstance()->getTransfers()->getTransferDetailsByTransferId($transfer->id) as $detail) {
+            $uids[$detail->inventoryItemId] = $detail->uid;
+        }
 
-        return [$transfer, $uid];
+        return [$transfer, ...array_map(fn(int $id) => $uids[$id], $inventoryItemIds)];
     }
 
     private function _receive(Transfer $transfer, array $details): \yii\web\Response
@@ -221,14 +384,16 @@ class TransfersControllerTest extends Unit
         return $this->controller->runAction('receive-transfer');
     }
 
-    private function _assertReceived(Transfer $transfer, int $accepted, int $rejected, int $incoming, int $available): void
+    private function _assertReceived(Transfer $transfer, int $accepted, int $rejected, int $incoming, int $available, ?string $uid = null): void
     {
-        $detail = Plugin::getInstance()->getTransfers()->getTransferDetailsByTransferId($transfer->id)[0];
+        $details = Plugin::getInstance()->getTransfers()->getTransferDetailsByTransferId($transfer->id);
+        $detail = $uid === null ? $details[0] : current(array_filter($details, fn($d) => $d->uid === $uid));
         self::assertSame($accepted, $detail->quantityAccepted);
         self::assertSame($rejected, $detail->quantityRejected);
 
+        // A location that has never had this item has no level yet, which means zero
         $level = Plugin::getInstance()->getInventory()->getInventoryLevel($detail->inventoryItemId, $transfer->destinationLocationId);
-        self::assertSame($incoming, $level->incomingTotal);
-        self::assertSame($available, $level->availableTotal);
+        self::assertSame($incoming, $level?->incomingTotal ?? 0);
+        self::assertSame($available, $level?->availableTotal ?? 0);
     }
 }
