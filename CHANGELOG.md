@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
+
 
 ## 5.7.9 - 2026-11-18
 
@@ -16,8 +18,6 @@
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-98wq-3mvx-6jvv)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-grgh-r768-2cxf)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-ch56-6g32-55wc)
-- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
-- The `commerce/cart/update-cart` and `commerce/payments/pay` actions now only accept a `paymentSourceId` param if the payment source belongs to the logged-in user. (GHSA-q5wh-7mv6-mr39)
 
 ## 5.7.8 - 2026-11-04
 
