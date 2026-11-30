@@ -5,7 +5,6 @@
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
 
-
 ## 5.7.9 - 2026-11-18
 
 - Fixed a bug where coupon uses weren’t counted on PostgreSQL if the coupon code’s casing didn’t match. ([#4464](https://github.com/craftcms/commerce/pull/4464))
