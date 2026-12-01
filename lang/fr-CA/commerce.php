@@ -87,7 +87,7 @@ return [
     'Are you sure you want to send email: {name}?' => 'Êtes-vous sûr de vouloir envoyer le courriel : {name}?',
     'At least one site must be enabled for the product type.' => 'Au moins un site doit être activé pour le type de produit.',
     'Attempted Payments' => 'Tentatives de paiement',
-    'Attention' => 'Attention',
+    'Attention' => 'Destinataire',
     'Authorize Only (Manually Capture)' => 'Autoriser uniquement (collecter manuellement)',
     'Authorize' => 'Autoriser',
     'Auto Set Cart Shipping Method Option' => 'Définir automatiquement l’option de méthode d’expédition du panier',

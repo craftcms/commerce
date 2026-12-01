@@ -442,7 +442,7 @@ return [
     'Download PDF…' => 'PDF жүктөп алуу…',
     'Download Type' => 'Жүктөп алуунун түрү',
     'Download' => 'Жүктөп алуу',
-    'Draft' => 'Долбоор',
+    'Draft' => 'Жумушчу вариант',
     'Dummy gateway payment failed.' => 'Тесттик шлюз аркылуу төлөм ишке ашкан жок.',
     'Duplicate options exist' => 'Кайталанган параметрлер бар',
     'Duration' => 'Узактыгы',
