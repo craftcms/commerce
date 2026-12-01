@@ -1244,7 +1244,7 @@ return [
     'The price of {description} was reduced from {originalSalePriceAsCurrency} to {newSalePriceAsCurrency}' => 'قیمت {description} از {originalSalePriceAsCurrency} به {newSalePriceAsCurrency} کاهش یافت',
     'The primary currency cannot be changed after orders are placed.' => 'پس از ثبت سفارش‌ها، واحد پول اصلی قابل تغییر نیست.',
     'The purchasable defines the relationship' => 'کالای قابل خرید ارتباط را تعریف می‌کند',
-    'The purchasable is related by another element' => 'کالای قابل خرید از طریق مؤلفه دیگری مرتبط است',
+    'The purchasable is related by another element' => 'کالای قابل خرید از طریق عنصر دیگری مرتبط است',
     'The recipient of the email. Twig code can be used here.' => 'گیرنده ایمیل. در اینجا می‌توان از کد Twig استفاده کرد.',
     'The reply to email address. Leave blank for normal reply to of email sender. Twig code can be used here.' => 'نشانی ایمیل پاسخ. برای پاسخ عادی به فرستنده ایمیل، خالی بگذارید. در اینجا می‌توان از کد Twig استفاده کرد.',
     'The site the order was made in.' => 'سایتی که سفارش در آن ثبت شده است.',
