@@ -187,6 +187,9 @@ class TransfersController extends BaseCpController
 
         $transferDetails = $transfer->getDetails();
 
+        // Surplus goes straight to available stock, so accepting it needs the stock levels permission
+        $canAcceptSurplus = static::currentUser()->can('commerce-manageInventoryStockLevels');
+
         // Validate every quantity before changing anything
         $quantities = [];
         foreach ($transferDetails as $detail) {
@@ -199,20 +202,34 @@ class TransfersController extends BaseCpController
                 return $this->asFailure(Craft::t('commerce', 'Received quantities must be whole numbers of zero or more.'));
             }
 
-            if ($accept + $reject > $detail->quantity - $detail->getReceived()) {
-                return $this->asFailure(Craft::t('commerce', 'Received quantities can’t exceed the quantity remaining on the transfer.'));
+            $remaining = max(0, $detail->quantity - $detail->getReceived());
+
+            if ($reject > $remaining) {
+                return $this->asFailure(Craft::t('commerce', 'Rejected quantities can’t exceed the quantity remaining on the transfer.'));
             }
 
-            $quantities[$detail->uid] = ['accept' => $accept, 'reject' => $reject];
+            if (!$canAcceptSurplus && $accept + $reject > $remaining) {
+                return $this->asFailure(Craft::t('commerce', 'Accepting more than the quantity remaining on the transfer requires the “Manage inventory stock levels” permission.'));
+            }
+
+            // Accepted units up to what's left come out of incoming stock; any surplus beyond that was never incoming
+            $fromIncoming = min($accept, $remaining - $reject);
+
+            $quantities[$detail->uid] = [
+                'accept' => $accept,
+                'fromIncoming' => $fromIncoming,
+                'surplus' => $accept - $fromIncoming,
+                'reject' => $reject,
+            ];
         }
 
         foreach ($transferDetails as $detail) {
-            if ($acceptedAmount = $quantities[$detail->uid]['accept']) {
-                // Update the total accepted
-                $detail->quantityAccepted += $acceptedAmount;
+            // Update the total accepted, including any surplus
+            $detail->quantityAccepted += $quantities[$detail->uid]['accept'];
 
+            if ($fromIncoming = $quantities[$detail->uid]['fromIncoming']) {
                 $inventoryAcceptedMovement = new InventoryTransferMovement();
-                $inventoryAcceptedMovement->quantity = $acceptedAmount;
+                $inventoryAcceptedMovement->quantity = $fromIncoming;
                 $inventoryAcceptedMovement->transferId = $transfer->id;
                 $inventoryAcceptedMovement->setInventoryItem($detail->getInventoryItem());
                 $inventoryAcceptedMovement->toInventoryLocation = $transfer->getDestinationLocation();
@@ -237,6 +254,18 @@ class TransfersController extends BaseCpController
 
                 $inventoryUpdateCollection->push($inventoryRejectedMovement);
             }
+
+            if ($surplus = $quantities[$detail->uid]['surplus']) {
+                $inventorySurplusUpdate = new UpdateInventoryLevel();
+                $inventorySurplusUpdate->quantity = $surplus;
+                $inventorySurplusUpdate->updateAction = InventoryUpdateQuantityType::ADJUST;
+                $inventorySurplusUpdate->inventoryItemId = $detail->inventoryItemId;
+                $inventorySurplusUpdate->transferId = $transfer->id;
+                $inventorySurplusUpdate->setInventoryLocation($transfer->getDestinationLocation());
+                $inventorySurplusUpdate->type = InventoryTransactionType::AVAILABLE->value;
+
+                $inventoryUpdateCollection->push($inventorySurplusUpdate);
+            }
         }
 
         $transfer->setDetails($transferDetails);
@@ -247,7 +276,7 @@ class TransfersController extends BaseCpController
             if ($inventoryMovementCollection->count() && !Plugin::getInstance()->getInventory()->executeInventoryMovements($inventoryMovementCollection)) {
                 throw new \RuntimeException('The received inventory movements are invalid.');
             }
-            // Rejected updates
+            // Rejected and surplus updates
             Plugin::getInstance()->getInventory()->executeUpdateInventoryLevels($inventoryUpdateCollection);
             if (!Craft::$app->getElements()->saveElement($transfer, false)) {
                 throw new \RuntimeException('The transfer could not be saved.');
@@ -286,6 +315,15 @@ class TransfersController extends BaseCpController
 
         $html .= Html::hiddenInput('transferId', $transferId);
 
+        // Must match the check in _receiveTransfer()
+        $canAcceptSurplus = static::currentUser()->can('commerce-manageInventoryStockLevels');
+
+        $html .= Html::tag('p', $canAcceptSurplus
+            ? Craft::t('commerce', 'If more arrived than was sent, you can accept more than the remaining quantity. The extra is added straight to the destination’s available stock.')
+            : Craft::t('commerce', 'You can accept and reject up to the remaining quantity of each item. Accepting more than that requires the “Manage inventory stock levels” permission.'),
+            ['class' => 'notice with-icon']
+        );
+
         // @TODO Add shortcut links to accept-all and reject-all unreceived items in the receive-transfer modal
         // $html .= Html::a(Craft::t('commerce', 'Accept All Unreceived'), '#');
         // $html .= Html::a(Craft::t('commerce', 'Reject All Unreceived'), '#');
@@ -296,12 +334,16 @@ class TransfersController extends BaseCpController
             $key = $detail->uid;
             $purchasable = $detail->getInventoryItem()?->getPurchasable(CraftCp::requestedSite()->id);
             $label = $purchasable ? CraftCp::elementChipHtml($purchasable) : $detail->inventoryItemDescription;
+            $remaining = max(0, $detail->quantity - $detail->getReceived());
             $tableRows .= Html::beginTag('tr');
             $tableRows .= Html::tag('td', $label);
+            $tableRows .= Html::tag('td', (string)$remaining, ['class' => 'rightalign']);
             $tableRows .= Html::tag('td', (string)$detail->quantityAccepted, ['class' => 'rightalign']);
             $tableRows .= Html::tag('td',
                 Html::input('number', 'details[' . $key . '][accept]', '', [
                     'class' => 'text fullwidth',
+                    'min' => 0,
+                    'max' => $canAcceptSurplus ? null : $remaining,
                     'disabled' => $deleted,
                     'placeholder' => $deleted ? Craft::t('app', '“{name}” deleted.', ['name' => $detail->inventoryItemDescription]) : '',
                 ])
@@ -310,16 +352,20 @@ class TransfersController extends BaseCpController
             $tableRows .= Html::tag('td',
                 Html::input('number', 'details[' . $key . '][reject]', '', [
                     'class' => 'text fullwidth',
+                    'min' => 0,
+                    'max' => $remaining,
                     'disabled' => $deleted,
                     'placeholder' => $deleted ? Craft::t('app', '“{name}” deleted.', ['name' => $detail->inventoryItemDescription]) : '',
                 ])
             );
+            $tableRows .= Html::endTag('tr');
         }
 
         $html .= Html::tag('table',
             Html::tag('thead',
                 Html::tag('tr',
                     Html::tag('th', Craft::t('commerce', 'Item')) .
+                    Html::tag('th', Craft::t('commerce', 'Remaining'), ['class' => 'rightalign']) .
                     Html::tag('th', Craft::t('commerce', 'Accepted'), ['class' => 'rightalign']) .
                     Html::tag('th', Craft::t('commerce', 'Accept')) .
                     Html::tag('th', Craft::t('commerce', 'Rejected'), ['class' => 'rightalign']) .

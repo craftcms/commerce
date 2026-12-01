@@ -20,6 +20,7 @@ use craft\commerce\models\inventory\UpdateInventoryLevel;
 use craft\commerce\models\InventoryLocation;
 use craft\commerce\models\TransferDetail;
 use craft\commerce\Plugin;
+use craft\elements\User;
 use craft\web\Request;
 use craftcommercetests\fixtures\ProductFixture;
 use UnitTester;
@@ -76,9 +77,7 @@ class TransfersControllerTest extends Unit
     {
         parent::_before();
 
-        Craft::$app->getUser()->setIdentity(
-            Craft::$app->getUsers()->getUserById('1')
-        );
+        $this->_actAs(['accessPlugin-commerce', 'commerce-manageInventoryTransfers']);
 
         $this->controller = new TransfersController('transfers', Plugin::getInstance());
         $this->request = Craft::$app->getRequest();
@@ -154,6 +153,40 @@ class TransfersControllerTest extends Unit
         $response = $this->_receive($transfer, [$uid => ['accept' => 3, 'reject' => 3]]);
         self::assertEquals(400, $response->statusCode);
         $this->_assertReceived($transfer, 0, 0, 5, 0);
+    }
+
+    public function testReceiveTransferAcceptsSurplusWithStockLevelsPermission(): void
+    {
+        $this->_actAs(['accessPlugin-commerce', 'commerce-manageInventoryTransfers', 'commerce-manageInventoryStockLevels']);
+        [$transfer, $hoodUid, $shirtUid] = $this->_createPendingTransfer('receiveSurplus', 5, ['rad-hood', 'hct-white']);
+
+        // 2 more hoods arrived than were sent; they go straight to available, since only 5 were ever incoming
+        $response = $this->_receive($transfer, [
+            $hoodUid => ['accept' => 7],
+            $shirtUid => ['accept' => 3],
+        ]);
+        self::assertEquals(200, $response->statusCode);
+        $this->_assertReceived($transfer, 7, 0, 0, 7, $hoodUid);
+        $this->_assertReceived($transfer, 3, 0, 2, 3, $shirtUid);
+
+        // The hood surplus makes up the total, but 2 shirts are still outstanding
+        /** @var Transfer $transfer */
+        $transfer = Transfer::find()->id($transfer->id)->status(null)->one();
+        self::assertSame(TransferStatusType::PARTIAL, $transfer->getTransferStatus());
+
+        // Only units that were sent can be rejected
+        $response = $this->_receive($transfer, [$shirtUid => ['reject' => 3]]);
+        self::assertEquals(400, $response->statusCode);
+        $this->_assertReceived($transfer, 3, 0, 2, 3, $shirtUid);
+
+        // 1 of the 2 outstanding shirts is rejected, so only 1 accepted unit comes from incoming and the other 2 are surplus
+        $response = $this->_receive($transfer, [$shirtUid => ['accept' => 3, 'reject' => 1]]);
+        self::assertEquals(200, $response->statusCode);
+        $this->_assertReceived($transfer, 6, 1, 0, 6, $shirtUid);
+
+        /** @var Transfer $transfer */
+        $transfer = Transfer::find()->id($transfer->id)->status(null)->one();
+        self::assertSame(TransferStatusType::RECEIVED, $transfer->getTransferStatus());
     }
 
     public function testReceiveTransferRejectsNegativeAndNonIntegerQuantities(): void
@@ -373,6 +406,27 @@ class TransfersControllerTest extends Unit
         }
 
         return [$transfer, ...array_map(fn(int $id) => $uids[$id], $inventoryItemIds)];
+    }
+
+    /**
+     * Signs in as a non-admin user who has only the given permissions.
+     *
+     * @param string[] $permissions
+     */
+    private function _actAs(array $permissions): void
+    {
+        $user = new class() extends User {
+            public array $permissions = [];
+
+            public function can(string $permission): bool
+            {
+                return in_array(strtolower($permission), $this->permissions, true);
+            }
+        };
+        $user->id = 1;
+        $user->permissions = array_map('strtolower', $permissions);
+
+        Craft::$app->getUser()->setIdentity($user);
     }
 
     private function _receive(Transfer $transfer, array $details): \yii\web\Response
