@@ -18,7 +18,6 @@ use craft\commerce\elements\Order;
 use craft\commerce\enums\LineItemType;
 use craft\commerce\errors\StoreNotFoundException;
 use craft\commerce\events\LineItemEvent;
-use craft\commerce\helpers\Currency;
 use craft\commerce\helpers\Currency as CurrencyHelper;
 use craft\commerce\helpers\LineItem as LineItemHelper;
 use craft\commerce\Plugin;
@@ -471,7 +470,7 @@ class LineItem extends Model implements HasStoreInterface
      */
     public function getPrice(): float
     {
-        return CurrencyHelper::round($this->_price);
+        return $this->_roundAmount($this->_price);
     }
 
     /**
@@ -494,7 +493,7 @@ class LineItem extends Model implements HasStoreInterface
             return null;
         }
 
-        return CurrencyHelper::round($this->_promotionalPrice);
+        return $this->_roundAmount($this->_promotionalPrice);
     }
 
     /**
@@ -542,7 +541,7 @@ class LineItem extends Model implements HasStoreInterface
             return 0;
         }
 
-        return Currency::round($this->getPrice() - $this->getPromotionalPrice());
+        return $this->_roundAmount($this->getPrice() - $this->getPromotionalPrice());
     }
 
     /**
@@ -711,7 +710,21 @@ class LineItem extends Model implements HasStoreInterface
             $salePrice = $this->salePrice;
         }
 
-        return CurrencyHelper::round($this->qty * $salePrice);
+        return $this->_roundAmount($this->qty * $salePrice);
+    }
+
+    /**
+     * Rounds in the order's store currency. A line item with no order keeps
+     * the current store currency.
+     */
+    private function _roundAmount(float $amount): float
+    {
+        $currency = null;
+        if ($order = $this->getOrder()) {
+            $currency = $order->getStore()->getCurrency();
+        }
+
+        return CurrencyHelper::round($amount, $currency);
     }
 
     /**
