@@ -187,6 +187,14 @@ class TransfersControllerTest extends Unit
         /** @var Transfer $transfer */
         $transfer = Transfer::find()->id($transfer->id)->status(null)->one();
         self::assertSame(TransferStatusType::RECEIVED, $transfer->getTransferStatus());
+
+        // The origin only ever gave up the 5 it sent of each item, so the surplus doesn't take it below zero
+        foreach ([$hoodUid, $shirtUid] as $uid) {
+            $detail = current(array_filter(Plugin::getInstance()->getTransfers()->getTransferDetailsByTransferId($transfer->id), fn($d) => $d->uid === $uid));
+            $originLevel = Plugin::getInstance()->getInventory()->getInventoryLevel($detail->inventoryItemId, $transfer->originLocationId);
+            self::assertSame(0, $originLevel->availableTotal);
+            self::assertSame(0, $originLevel->onHandTotal);
+        }
     }
 
     public function testReceiveTransferRejectsNegativeAndNonIntegerQuantities(): void

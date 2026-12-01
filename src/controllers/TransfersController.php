@@ -318,12 +318,6 @@ class TransfersController extends BaseCpController
         // Must match the check in _receiveTransfer()
         $canAcceptSurplus = static::currentUser()->can('commerce-manageInventoryStockLevels');
 
-        $html .= Html::tag('p', $canAcceptSurplus
-            ? Craft::t('commerce', 'If more arrived than was sent, you can accept more than the remaining quantity. The extra is added straight to the destination’s available stock.')
-            : Craft::t('commerce', 'You can accept and reject up to the remaining quantity of each item. Accepting more than that requires the “Manage inventory stock levels” permission.'),
-            ['class' => 'notice with-icon']
-        );
-
         // @TODO Add shortcut links to accept-all and reject-all unreceived items in the receive-transfer modal
         // $html .= Html::a(Craft::t('commerce', 'Accept All Unreceived'), '#');
         // $html .= Html::a(Craft::t('commerce', 'Reject All Unreceived'), '#');
