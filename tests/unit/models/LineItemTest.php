@@ -63,12 +63,12 @@ class LineItemTest extends Unit
     }
 
     /**
-     * Prices on an order from another store must round in that store's currency,
+     * Prices on an order from another store must round in the order's currency,
      * not the currency of the store for the current site.
      *
-     * @dataProvider orderStoreCurrencyCases
+     * @dataProvider orderCurrencyCases
      */
-    public function testAmountsUseOrderStoreCurrency(
+    public function testAmountsUseOrderCurrency(
         string $orderCurrency,
         string $currentCurrency,
         float $price,
@@ -84,11 +84,9 @@ class LineItemTest extends Unit
 
         $currentStore = new Store();
         $currentStore->setCurrency($currentCurrency);
-        $orderStore = new Store();
-        $orderStore->setCurrency($orderCurrency);
 
         $order = $this->make(Order::class, [
-            'getStore' => $orderStore,
+            'currency' => $orderCurrency,
         ]);
         $lineItem = new LineItem();
         $lineItem->setOrder($order);
@@ -110,7 +108,7 @@ class LineItemTest extends Unit
         }
     }
 
-    public static function orderStoreCurrencyCases(): array
+    public static function orderCurrencyCases(): array
     {
         return [
             // Current site is JPY (0 decimals). A USD order must keep cents.

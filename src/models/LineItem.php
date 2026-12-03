@@ -714,17 +714,12 @@ class LineItem extends Model implements HasStoreInterface
     }
 
     /**
-     * Rounds in the order's store currency. A line item with no order keeps
-     * the current store currency.
+     * Rounds in the order's currency. A line item with no order, or an order
+     * with no currency yet, uses the current store's currency.
      */
     private function _roundAmount(float $amount): float
     {
-        $currency = null;
-        if ($order = $this->getOrder()) {
-            $currency = $order->getStore()->getCurrency();
-        }
-
-        return CurrencyHelper::round($amount, $currency);
+        return CurrencyHelper::round($amount, $this->getOrder()?->currency);
     }
 
     /**
