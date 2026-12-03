@@ -66,6 +66,25 @@ class Customers extends Component
     public const EVENT_UPDATE_PRIMARY_PAYMENT_SOURCE = 'updatePrimaryPaymentSource';
 
     /**
+     * Returns whether the current request is acting as the given customer.
+     *
+     * Control panel and console requests always are. On site requests, the customer must be the logged-in user.
+     * A guest can make any user an order’s customer by entering their email address, so prices and promotions
+     * reserved for a customer should only apply when this returns `true`.
+     *
+     * @internal
+     */
+    public function isCurrentRequestForCustomer(int $customerId): bool
+    {
+        if (!Craft::$app->getRequest()->getIsSiteRequest()) {
+            return true;
+        }
+
+        $userId = Craft::$app->getUser()->getId();
+        return $userId !== null && (int)$userId === $customerId;
+    }
+
+    /**
      * @param User $user
      * @param int|null $addressId
      * @return bool

@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+- Added the “Require customer to be logged in” setting to catalog pricing rules.
+- Sales limited to user groups now only apply to logged-in customers.
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability.
 
 ## 5.7.9 - 2026-11-18
 
