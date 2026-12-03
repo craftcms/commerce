@@ -677,7 +677,7 @@ return [
     'Link to a product' => 'Poveznica na proizvod',
     'Link to a variant' => 'Poveznica na varijantu',
     'Link' => 'Poveznica',
-    'Live' => 'Dostupno',
+    'Live' => 'Živo',
     'Location' => 'Lokacija',
     'Locations that should be available for previewing products in this product type.' => 'Lokacije koje trebaju biti dostupne za pregled proizvoda ove vrste.',
     'MM' => 'MM',

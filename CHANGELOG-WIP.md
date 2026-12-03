@@ -51,6 +51,7 @@
 - Removed `craft\commerce\events\CustomizeVariantSnapshotDataEvent`. `CraftCms\Commerce\Product\Variant\Events\VariantSnapshotDataResolving` should be used instead.
 - Removed `craft\commerce\events\CustomizeVariantSnapshotFieldsEvent`. `CraftCms\Commerce\Product\Variant\Events\VariantSnapshotFieldsResolving` should be used instead.
 - Removed `craft\commerce\events\ModifyPurchasablesTableQueryEvent`. `CraftCms\Commerce\Purchasable\Events\ModifyPurchasablesTableQueryEvent` should be used instead.
+- `craft\commerce\events\ModifyPurchasablesTableQueryEvent::$query` is now an `Illuminate\Database\Query\Builder` rather than a `craft\db\Query`. ([#4490](https://github.com/craftcms/commerce/pull/4490))
 - Removed `craft\commerce\events\ProductEvent`. `CraftCms\Commerce\Product\Events\ProductEvent` should be used instead.
 - Removed `craft\commerce\events\ProductTypeEvent` in favor of the following new events:
   - `craft\commerce\services\ProductTypes::EVENT_BEFORE_SAVE_PRODUCTTYPE` => `CraftCms\Commerce\Product\ProductType\Events\ProductTypeSaving`
@@ -1116,6 +1117,7 @@
 
 - Removed `craft\commerce\controllers\UsersController`. `CraftCms\Commerce\Http\Controllers\Users\UsersController` should be used instead.
 - The Commerce tab on the Edit User screen is now built from `CraftCms\Cms\Http\Controllers\Users\EditUserTrait`; Commerce listens for `CraftCms\Cms\User\Events\EditUserScreensResolving` instead of the removed `craft\controllers\UsersController::EVENT_DEFINE_EDIT_SCREENS`.
+- The Commerce tab on the Edit User screen now shows a user's orders, active carts, and inactive carts in a tab for each store, using `CraftCms\Cms\Element\EmbeddedElementIndex`, and is only available to users with the “Manage orders” permission. ([#4454](https://github.com/craftcms/commerce/pull/4454))
 
 ### Extensibility
 
