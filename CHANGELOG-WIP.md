@@ -14,6 +14,8 @@
 - Added the `save_<productType>_ProductDraft`, `createProductDraft`, and `publishProductDraft` GraphQL mutations, which work like their entry counterparts.
 - Products’ GraphQL data now includes `drafts`, `draftCreator`, `revisions`, `revisionCreator`, `currentRevision`, and other draft and revision fields, when drafts or revisions can be queried.
 - Added the `save_Order` and `deleteOrder` GraphQL mutations, enabled via new per-store “Edit orders” schema components. Orders’ line items, addresses, customers, and custom fields can be set, and orders can be marked as complete.
+- Craft’s authenticated MCP server can now manage Commerce products, variants, orders, payments, inventory, transfers, and store configuration, within the user’s permissions. ([#4420](https://github.com/craftcms/commerce/pull/4420))
+- Users can update their own carts via the authenticated MCP server. ([#4420](https://github.com/craftcms/commerce/pull/4420))
 
 ### Extensibility
 
@@ -62,6 +64,29 @@
 - Added `craft\commerce\gql\types\Store`.
 - Added `craft\commerce\gql\types\TransferDetail`.
 - Added `craft\commerce\helpers\Gql::canQueryOrders()`.
+- Added `craft\commerce\management\Access`.
+- Added `craft\commerce\management\Input`.
+- Added `craft\commerce\management\InventoryManagement`.
+- Added `craft\commerce\management\Mutation`.
+- Added `craft\commerce\management\OrderManagement`.
+- Added `craft\commerce\management\PaymentManagement`.
+- Added `craft\commerce\management\Reports`.
+- Added `craft\commerce\management\Resources`.
+- Added `craft\commerce\management\ResourceType`.
+- Added `craft\commerce\management\StoreManagement`.
+- Added `craft\commerce\management\TransferManagement`.
+- Added `craft\commerce\mcp\ConfigurationCapabilities`.
+- Added `craft\commerce\mcp\ElementData`.
+- Added `craft\commerce\mcp\elements\CommerceElementAdapter`.
+- Added `craft\commerce\mcp\elements\OrderAdapter`.
+- Added `craft\commerce\mcp\elements\ProductAdapter`.
+- Added `craft\commerce\mcp\elements\TransferAdapter`.
+- Added `craft\commerce\mcp\elements\VariantAdapter`.
+- Added `craft\commerce\mcp\InventoryCapabilities`.
+- Added `craft\commerce\mcp\OrderCapabilities`.
+- Added `craft\commerce\mcp\ResourceCapabilities`.
+- Added `craft\commerce\mcp\StoreCapabilities`.
+- Added `craft\commerce\mcp\TransferCapabilities`.
 
 ### System
 
