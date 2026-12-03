@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed a bug where line item prices, promotional amounts, and subtotals were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
 
 ## 5.7.9 - 2026-11-18
