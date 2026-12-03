@@ -4,6 +4,10 @@
 
 - Added the “Line Item SKU” order condition rule. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 
+### Administration
+
+- Added the “View other users’ drafts”, “Save other users’ drafts”, and “Delete other users’ drafts” product type permissions. ([#4501](https://github.com/craftcms/commerce/pull/4501))
+
 ### Extensibility
 
 - Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
