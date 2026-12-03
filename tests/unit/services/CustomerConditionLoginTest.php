@@ -56,6 +56,8 @@ class CustomerConditionLoginTest extends Unit
         $request = Craft::$app->getRequest();
         $request->setIsCpRequest(false);
         $request->enableCsrfValidation = false;
+        // Control panel JSON responses include a CSRF token header
+        $request->cookieValidationKey = 'test';
         $request->headers->set('Accept', 'application/json');
         $request->headers->set('X-Http-Method-Override', 'POST');
         Craft::$app->getUser()->setIdentity(null);
@@ -113,11 +115,13 @@ class CustomerConditionLoginTest extends Unit
         $member = $this->_member();
 
         self::assertSame($expectedGuestTotal, $this->_guestCartTotal(self::MEMBER_EMAIL));
+        self::assertSame($expectedGuestTotal, $this->_guestCartTotal(self::MEMBER_EMAIL, true));
         self::assertSame(74.39, $this->_loggedInCartTotal($member));
         self::assertSame(74.39, $this->_cpOrderTotal($member));
 
         // The control panel’s purchasable search prices purchasables for the order’s customer
         Craft::$app->getRequest()->setIsCpRequest(true);
+        Craft::$app->getUser()->setIdentity(User::find()->admin()->one());
         self::assertSame(74.39, Variant::find()->sku('rad-hood')->forCustomer($member->id)->one()->getSalePrice());
     }
 
@@ -150,7 +154,6 @@ class CustomerConditionLoginTest extends Unit
         self::assertSame(74.39, $this->_loggedInCartTotal($member));
 
         // The rule matches customers with an account when a store admin edits the order
-        Craft::$app->getUser()->setIdentity(User::find()->admin()->one());
         self::assertSame(74.39, $this->_cpOrderTotal($member));
     }
 
@@ -172,6 +175,7 @@ class CustomerConditionLoginTest extends Unit
         $member = $this->_member();
 
         self::assertSame(self::BASE_PRICE, $this->_guestCartTotal(self::MEMBER_EMAIL));
+        self::assertSame(self::BASE_PRICE, $this->_guestCartTotal(self::MEMBER_EMAIL, true));
         self::assertSame(74.39, $this->_loggedInCartTotal($member));
         self::assertSame(74.39, $this->_cpOrderTotal($member));
     }
@@ -192,9 +196,12 @@ class CustomerConditionLoginTest extends Unit
     /**
      * Adds rad-hood to a guest cart with the given email, then returns the cart total from a second request.
      */
-    private function _guestCartTotal(string $email): float
+    private function _guestCartTotal(string $email, bool $cpUrl = false): float
     {
+        // Cart actions allow anonymous requests, so a guest can also send them to control panel URLs
+        Craft::$app->getRequest()->setIsCpRequest($cpUrl);
         $cart = $this->_runCartRequests(['email' => $email]);
+        Craft::$app->getRequest()->setIsCpRequest(false);
 
         self::assertTrue(Craft::$app->getUser()->getIsGuest());
         self::assertSame($this->_member()->id, $cart->getCustomer()?->id);
@@ -220,6 +227,7 @@ class CustomerConditionLoginTest extends Unit
     private function _cpOrderTotal(User $customer): float
     {
         Craft::$app->getRequest()->setIsCpRequest(true);
+        Craft::$app->getUser()->setIdentity(User::find()->admin()->one());
 
         $order = new Order([
             'number' => Plugin::getInstance()->getCarts()->generateCartNumber(),
@@ -236,6 +244,7 @@ class CustomerConditionLoginTest extends Unit
         $order->recalculate();
 
         Craft::$app->getRequest()->setIsCpRequest(false);
+        Craft::$app->getUser()->setIdentity(null);
         $this->_resetCaches();
 
         return $order->getTotal();
