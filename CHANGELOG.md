@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Improved the performance of inventory level queries on MySQL. ([#4494](https://github.com/craftcms/commerce/issues/4494))
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
 
 ## 5.7.9 - 2026-11-18
