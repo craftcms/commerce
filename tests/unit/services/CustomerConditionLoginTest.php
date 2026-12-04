@@ -126,6 +126,49 @@ class CustomerConditionLoginTest extends Unit
     }
 
     /**
+     * A rule whose last matching customer leaves the group keeps its generated prices until prices
+     * are regenerated, but guests must not see them.
+     */
+    public function testCatalogPricingRuleWithNoMatchingCustomers(): void
+    {
+        $rule = Craft::createObject([
+            'class' => CatalogPricingRule::class,
+            'attributes' => [
+                'name' => 'Group 1002 price',
+                'storeId' => 1,
+                'applyAmount' => -0.4,
+                'variantCondition' => Craft::$app->getConditions()->createCondition([
+                    'class' => CatalogPricingRuleVariantCondition::class,
+                    'conditionRules' => [
+                        Craft::$app->getConditions()->createConditionRule(['type' => SkuConditionRule::class, 'value' => 'rad-hood']),
+                    ],
+                ]),
+                'customerCondition' => Craft::$app->getConditions()->createCondition([
+                    'class' => CatalogPricingRuleCustomerCondition::class,
+                    'conditionRules' => [
+                        Craft::$app->getConditions()->createConditionRule(['type' => GroupConditionRule::class, 'values' => [self::GROUP_UID]]),
+                    ],
+                ]),
+            ],
+        ]);
+        self::assertTrue(Plugin::getInstance()->getCatalogPricingRules()->saveCatalogPricingRule($rule));
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+
+        $member = $this->_member();
+        $this->_cleanup[] = function() use ($rule, $member) {
+            Craft::$app->getUsers()->assignUserToGroups($member->id, [1002]);
+            Plugin::getInstance()->getCatalogPricingRules()->deleteCatalogPricingRuleById($rule->id);
+            Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+        };
+
+        // The member is the only user in the group
+        Craft::$app->getUsers()->assignUserToGroups($member->id, []);
+
+        self::assertSame(self::BASE_PRICE, Variant::find()->sku('rad-hood')->forCustomer(false)->one()->getSalePrice());
+        self::assertSame(self::BASE_PRICE, $this->_runCartRequests([])->getTotal());
+    }
+
+    /**
      * Discounts limit themselves to logged-in customers with the Match Customer “Signed In” rule.
      */
     public function testDiscountSignedInCustomerCondition(): void

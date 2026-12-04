@@ -106,13 +106,24 @@ class CatalogPricingCondition extends BaseCondition
         // If we are looking for all prices, we don't need to worry about the user's table
         if (!$this->allPrices) {
             $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => null];
-            $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => (new Query())
+            $publicRulesQuery = (new Query())
                 ->select(['cpr.id as cprid'])
                 ->from([Table::CATALOG_PRICING_RULES . ' cpr'])
                 ->leftJoin([Table::CATALOG_PRICING_RULES_USERS . ' cpru'], '[[cpr.id]] = [[cpru.catalogPricingRuleId]]')
                 ->where(['[[cpru.id]]' => null])
-                ->groupBy(['[[cpr.id]]']),
-            ];
+                ->groupBy(['[[cpr.id]]']);
+
+            // A rule with customer conditions that currently matches nobody has no user rows, but may still have
+            // prices generated while it matched someone, so it must never count as open to everyone
+            $customerRuleIds = [];
+            foreach (Plugin::getInstance()->getStores()->getAllStores() as $store) {
+                array_push($customerRuleIds, ...Plugin::getInstance()->getCatalogPricingRules()->getAllCatalogPricingRulesWithUserConditions($store->id)->keys()->all());
+            }
+            if (!empty($customerRuleIds)) {
+                $publicRulesQuery->andWhere(['not', ['[[cpr.id]]' => $customerRuleIds]]);
+            }
+
+            $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => $publicRulesQuery];
         }
 
         $rules = $this->getConditionRules();
