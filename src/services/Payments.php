@@ -361,19 +361,43 @@ class Payments extends Component
      */
     public function refundTransaction(Transaction $transaction, ?float $amount = null, string $note = ''): Transaction
     {
-        // Raise 'beforeRefundTransaction' event
-        if ($this->hasEventHandlers(self::EVENT_BEFORE_REFUND_TRANSACTION)) {
-            $this->trigger(self::EVENT_BEFORE_REFUND_TRANSACTION, new RefundTransactionEvent(compact('transaction', 'amount')));
+        // Serialize refunds of the same parent transaction, so concurrent requests can't each refund the same remaining amount
+        $refundLockName = 'commerceRefundTransaction:' . $transaction->id;
+        $mutex = Craft::$app->getMutex();
+
+        if (!$mutex->acquire($refundLockName, 15)) {
+            throw new RefundException(Craft::t('commerce', 'Couldn’t refund transaction.'));
         }
 
-        $refundTransaction = $this->_refund($transaction, $amount, $note);
+        try {
+            // A negative refund would increase the remaining amount
+            if ($amount !== null && $amount < 0) {
+                throw new RefundException(Craft::t('commerce', 'Couldn’t refund transaction.'));
+            }
 
-        /// Raise 'afterRefundTransaction' event
-        if ($this->hasEventHandlers(self::EVENT_AFTER_REFUND_TRANSACTION)) {
-            $this->trigger(self::EVENT_AFTER_REFUND_TRANSACTION, new RefundTransactionEvent(compact('transaction', 'refundTransaction', 'amount')));
+            // Check the remaining amount now that we hold the lock
+            $refundableAmount = $transaction->getRefundableAmount();
+
+            if ($refundableAmount <= 0 || ($amount !== null && $amount > $refundableAmount)) {
+                throw new RefundException(Craft::t('commerce', 'Can not refund amount greater than the remaining amount'));
+            }
+
+            // Raise 'beforeRefundTransaction' event
+            if ($this->hasEventHandlers(self::EVENT_BEFORE_REFUND_TRANSACTION)) {
+                $this->trigger(self::EVENT_BEFORE_REFUND_TRANSACTION, new RefundTransactionEvent(compact('transaction', 'amount')));
+            }
+
+            $refundTransaction = $this->_refund($transaction, $amount, $note);
+
+            /// Raise 'afterRefundTransaction' event
+            if ($this->hasEventHandlers(self::EVENT_AFTER_REFUND_TRANSACTION)) {
+                $this->trigger(self::EVENT_AFTER_REFUND_TRANSACTION, new RefundTransactionEvent(compact('transaction', 'refundTransaction', 'amount')));
+            }
+
+            return $refundTransaction;
+        } finally {
+            $mutex->release($refundLockName);
         }
-
-        return $refundTransaction;
     }
 
     /**
