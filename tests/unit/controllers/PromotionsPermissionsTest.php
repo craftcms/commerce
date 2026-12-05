@@ -13,6 +13,7 @@ use craft\commerce\controllers\DiscountsController;
 use craft\commerce\controllers\SalesController;
 use craft\commerce\db\Table;
 use craft\commerce\Plugin;
+use craft\commerce\services\Sales;
 use craft\db\Query;
 use craft\elements\User;
 use craft\helpers\Json;
@@ -48,6 +49,8 @@ class PromotionsPermissionsTest extends Unit
      */
     protected Request $request;
 
+    private Sales $_originalSalesService;
+
     public function _fixtures(): array
     {
         return [
@@ -71,6 +74,19 @@ class PromotionsPermissionsTest extends Unit
         $this->request->enableCsrfValidation = false;
         $this->request->headers->set('Accept', 'application/json');
         $this->request->headers->set('X-Http-Method-Override', 'POST');
+
+        // The store fixtures add more stores, which would make SalesController refuse every request
+        // before its permission checks. Only sales eligibility is stubbed; the sale mutations stay real.
+        $this->_originalSalesService = Plugin::getInstance()->getSales();
+        Plugin::getInstance()->set('sales', $this->make(Sales::class, [
+            'canUseSales' => true,
+        ]));
+    }
+
+    protected function _after(): void
+    {
+        Plugin::getInstance()->set('sales', $this->_originalSalesService);
+        parent::_after();
     }
 
     public function testSaleReorderDeniedWithoutEditSales(): void
