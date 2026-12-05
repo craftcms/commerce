@@ -570,6 +570,7 @@ JS;
     {
         $this->requirePostRequest();
         $this->requireAcceptsJson();
+        $this->requirePermission('commerce-editDiscounts');
 
         $ids = Json::decode($this->request->getRequiredBodyParam('ids'));
         $key = $this->request->getBodyParam('startPosition');
@@ -598,6 +599,7 @@ JS;
     {
         $this->requirePostRequest();
         $this->requireAcceptsJson();
+        $this->requirePermission('commerce-editDiscounts');
 
         $id = $this->request->getRequiredBodyParam('id');
         $page = $this->request->getRequiredBodyParam('page');
