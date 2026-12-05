@@ -53,9 +53,69 @@ class PaymentsTest extends Unit
         }
 
         // The refund lock is released after a rejected refund
+        self::assertFalse(Craft::$app->getMutex()->isAcquired('commerceRefundTransaction:999999'));
+    }
+
+    public function testRefundTransactionReadsTheRemainingAmountWhileHoldingTheLock(): void
+    {
+        $mutex = Craft::$app->getMutex();
+        $lockHeldDuringCheck = null;
+
+        // A concurrent refund only sees the first refund's saved balance if the balance is read after acquiring the lock
+        $this->tester->mockMethods(Plugin::getInstance(), 'transactions', [
+            'refundableAmountForTransaction' => function() use ($mutex, &$lockHeldDuringCheck) {
+                $lockHeldDuringCheck = $mutex->isAcquired('commerceRefundTransaction:999999');
+                return 0.0;
+            },
+        ]);
+
+        try {
+            Plugin::getInstance()->getPayments()->refundTransaction($this->_refundableTransaction(), 100.0);
+            self::fail('Expected a RefundException.');
+        } catch (RefundException $exception) {
+            self::assertSame(Craft::t('commerce', 'Can not refund amount greater than the remaining amount'), $exception->getMessage());
+        }
+
+        self::assertTrue($lockHeldDuringCheck);
+        self::assertFalse($mutex->isAcquired('commerceRefundTransaction:999999'));
+    }
+
+    public function testRefundTransactionFailsWhenAnotherRefundHoldsTheLock(): void
+    {
+        $remainingAmountChecked = false;
+
+        $this->tester->mockMethods(Plugin::getInstance(), 'transactions', [
+            'refundableAmountForTransaction' => function() use (&$remainingAmountChecked) {
+                $remainingAmountChecked = true;
+                return 100.0;
+            },
+        ]);
+
+        // Simulate a refund of the same transaction already in progress
         $mutex = Craft::$app->getMutex();
         self::assertTrue($mutex->acquire('commerceRefundTransaction:999999'));
-        $mutex->release('commerceRefundTransaction:999999');
+
+        try {
+            Plugin::getInstance()->getPayments()->refundTransaction($this->_refundableTransaction(), 50.0);
+            self::fail('Expected a RefundException.');
+        } catch (RefundException $exception) {
+            self::assertSame(Craft::t('commerce', 'Couldn’t refund transaction.'), $exception->getMessage());
+        } finally {
+            $mutex->release('commerceRefundTransaction:999999');
+        }
+
+        // Neither the remaining amount nor the gateway is reached without the lock
+        self::assertFalse($remainingAmountChecked);
+    }
+
+    private function _refundableTransaction(): Transaction
+    {
+        return new Transaction([
+            'id' => 999999,
+            'type' => TransactionRecord::TYPE_PURCHASE,
+            'status' => TransactionRecord::STATUS_SUCCESS,
+            'paymentAmount' => 100,
+        ]);
     }
 
     public function refundTransactionRejectsDataProvider(): array
@@ -93,9 +153,8 @@ class PaymentsTest extends Unit
             self::assertSame(Craft::t('commerce', 'Couldn’t refund transaction.'), $exception->getMessage());
         }
 
-        $mutex = Craft::$app->getMutex();
-        self::assertTrue($mutex->acquire('commerceRefundTransaction:999999'));
-        $mutex->release('commerceRefundTransaction:999999');
+        // The refund lock is released after a rejected refund
+        self::assertFalse(Craft::$app->getMutex()->isAcquired('commerceRefundTransaction:999999'));
     }
 
     public function refundTransactionRejectsNegativeAmountsDataProvider(): array
