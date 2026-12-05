@@ -14,8 +14,10 @@ use craft\commerce\base\ShippingRuleInterface;
 use craft\commerce\controllers\OrdersController;
 use craft\commerce\elements\Order;
 use craft\commerce\events\RegisterAvailableShippingMethodsEvent;
+use craft\commerce\helpers\Currency;
 use craft\commerce\Plugin;
 use craft\commerce\services\ShippingMethods;
+use craft\commerce\services\Stores;
 use craft\helpers\Json;
 use craft\web\Request;
 use craftcommercetests\fixtures\OrdersFixture;
@@ -196,6 +198,50 @@ class OrdersControllerTest extends Unit
 
         self::assertEquals(400, $response->statusCode);
         self::assertSame('Bad order ID.', $response->data['message']);
+    }
+
+    /**
+     * A payment above the outstanding balance is capped, even when the current store’s currency has fewer decimals.
+     */
+    public function testPaymentAmountDataCapsPaymentUsingOrderCurrency(): void
+    {
+        $ordersFixture = $this->tester->grabFixture('orders');
+        /** @var Order $order */
+        $order = $ordersFixture->getElement('completed-new');
+
+        $plugin = Plugin::getInstance();
+        $stores = $plugin->getStores();
+
+        // Same store, but with a currency that has no decimals
+        $currentStore = clone $stores->getCurrentStore();
+        $currentStore->setCurrency('JPY');
+
+        try {
+            $plugin->set('stores', $this->make(Stores::class, [
+                'getCurrentStore' => $currentStore,
+            ]));
+
+            $outstandingBalance = Order::find()->id($order->id)->one()->getOutstandingBalance();
+            $paymentAmount = $outstandingBalance + 0.4;
+            self::assertSame(Currency::round($outstandingBalance, 'JPY'), Currency::round($paymentAmount, 'JPY'));
+
+            $this->request->getHeaders()->set('Accept', 'application/json');
+            $this->request->getHeaders()->set('X-Http-Method-Override', 'POST');
+            $this->request->setBodyParams([
+                'paymentCurrency' => $order->currency,
+                'paymentAmount' => (string)$paymentAmount,
+                'locale' => 'en-US',
+                'orderId' => $order->id,
+            ]);
+
+            $response = $this->controller->runAction('payment-amount-data');
+        } finally {
+            $plugin->set('stores', $stores);
+        }
+
+        self::assertEquals(200, $response->statusCode);
+        self::assertEqualsWithDelta($outstandingBalance, $response->data['baseCurrencyPaymentAmount'], 0.00001);
+        self::assertNotEmpty($response->data['message']);
     }
 
     public function testGetShippingMethodOptionsReturnsOptions(): void
