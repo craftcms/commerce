@@ -375,6 +375,11 @@ class Payments extends Component
                 throw new RefundException(Craft::t('commerce', 'Couldn’t refund transaction.'));
             }
 
+            // Validate the amount as _refund() will round it
+            if ($amount !== null) {
+                $amount = Currency::round($amount, $transaction->currency);
+            }
+
             // Check the remaining amount now that we hold the lock
             $refundableAmount = $transaction->getRefundableAmount();
 

@@ -42,6 +42,8 @@ class PaymentsTest extends Unit
             'type' => TransactionRecord::TYPE_PURCHASE,
             'status' => TransactionRecord::STATUS_SUCCESS,
             'paymentAmount' => 100,
+            'currency' => 'USD',
+            'paymentCurrency' => 'USD',
         ]);
 
         try {
@@ -108,6 +110,42 @@ class PaymentsTest extends Unit
         self::assertFalse($remainingAmountChecked);
     }
 
+    public function testRefundTransactionValidatesTheRoundedAmount(): void
+    {
+        $this->tester->mockMethods(Plugin::getInstance(), 'transactions', [
+            'refundableAmountForTransaction' => 40.6,
+        ]);
+
+        // _refund() rounds the amount with the transaction's currency, so 40.6 would become a 41 refund
+        $transaction = $this->_refundableTransaction();
+        $transaction->currency = 'JPY';
+
+        try {
+            Plugin::getInstance()->getPayments()->refundTransaction($transaction, 40.6);
+            self::fail('Expected a RefundException.');
+        } catch (RefundException $exception) {
+            self::assertSame(Craft::t('commerce', 'Can not refund amount greater than the remaining amount'), $exception->getMessage());
+        }
+    }
+
+    public function testRefundTransactionAllowsAnAmountThatRoundsToTheRemainingAmount(): void
+    {
+        $this->tester->mockMethods(Plugin::getInstance(), 'transactions', [
+            'refundableAmountForTransaction' => 0.3,
+        ]);
+
+        // 0.1 + 0.2 is slightly more than 0.3 as a float, but rounds to 0.3
+        try {
+            Plugin::getInstance()->getPayments()->refundTransaction($this->_refundableTransaction(), 0.1 + 0.2);
+            self::fail('Expected a RefundException from the missing gateway.');
+        } catch (RefundException $exception) {
+            // The test transaction has no gateway, so the refund fails after the remaining amount check passes
+            self::assertNotSame(Craft::t('commerce', 'Can not refund amount greater than the remaining amount'), $exception->getMessage());
+        }
+
+        self::assertFalse(Craft::$app->getMutex()->isAcquired('commerceRefundTransaction:999999'));
+    }
+
     private function _refundableTransaction(): Transaction
     {
         return new Transaction([
@@ -115,6 +153,8 @@ class PaymentsTest extends Unit
             'type' => TransactionRecord::TYPE_PURCHASE,
             'status' => TransactionRecord::STATUS_SUCCESS,
             'paymentAmount' => 100,
+            'currency' => 'USD',
+            'paymentCurrency' => 'USD',
         ]);
     }
 
@@ -143,6 +183,8 @@ class PaymentsTest extends Unit
             'type' => TransactionRecord::TYPE_PURCHASE,
             'status' => TransactionRecord::STATUS_SUCCESS,
             'paymentAmount' => 100,
+            'currency' => 'USD',
+            'paymentCurrency' => 'USD',
         ]);
 
         try {
