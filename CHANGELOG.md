@@ -4,6 +4,8 @@
 
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) CSRF vulnerability. (GHSA-j4cf-j9q4-q925)
+- The `commerce/inventory/item-save`, `commerce/inventory/update-levels` and `commerce/inventory/save-inventory-movement` actions now require POST requests. (GHSA-j4cf-j9q4-q925)
 
 ## 5.7.9 - 2026-11-18
 
