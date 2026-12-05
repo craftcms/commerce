@@ -4,6 +4,8 @@
 
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-hhxx-m8gw-q8w4)
+- Shipping rules can now only be saved, reordered, or deleted by users who can manage the store they belong to, and a shipping rule’s shipping method must belong to the submitted store. (GHSA-hhxx-m8gw-q8w4)
 
 ## 5.7.9 - 2026-11-18
 

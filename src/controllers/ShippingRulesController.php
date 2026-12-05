@@ -143,8 +143,19 @@ class ShippingRulesController extends BaseShippingSettingsController
 
         if (!$duplicate) {
             $shippingRule->id = $this->request->getBodyParam('id');
+
+            if ($shippingRule->id && $existingRule = Plugin::getInstance()->getShippingRules()->getShippingRuleById((int)$shippingRule->id)) {
+                $this->requireStoreAccess($existingRule->storeId);
+            }
         }
         $shippingRule->storeId = $this->request->getBodyParam('storeId');
+        $this->requireStoreAccess($shippingRule->storeId);
+
+        // The rule belongs to its shipping method's store, so the method must be in the store being edited
+        $methodId = $this->request->getBodyParam('methodId');
+        if ($methodId && !Plugin::getInstance()->getShippingMethods()->getShippingMethodById((int)$methodId, (int)$shippingRule->storeId)) {
+            throw new BadRequestHttpException('Invalid shipping method ID: ' . $methodId);
+        }
 
         $moneyInputs = [
             'baseRate',
@@ -164,7 +175,7 @@ class ShippingRulesController extends BaseShippingSettingsController
 
         $shippingRule->name = $this->request->getBodyParam('name');
         $shippingRule->description = $this->request->getBodyParam('description');
-        $shippingRule->methodId = $this->request->getBodyParam('methodId');
+        $shippingRule->methodId = $methodId;
         $shippingRule->enabled = (bool)$this->request->getBodyParam('enabled');
         $shippingRule->orderConditionFormula = trim($this->request->getBodyParam('orderConditionFormula', ''));
         $shippingRule->percentageRate = Localization::normalizeNumber($this->request->getBodyParam('percentageRate'));
@@ -222,6 +233,13 @@ class ShippingRulesController extends BaseShippingSettingsController
         $this->requireAcceptsJson();
 
         $ids = Json::decode($this->request->getRequiredBodyParam('ids'));
+
+        foreach ($ids as $id) {
+            if ($rule = Plugin::getInstance()->getShippingRules()->getShippingRuleById((int)$id)) {
+                $this->requireStoreAccess($rule->storeId);
+            }
+        }
+
         Plugin::getInstance()->getShippingRules()->reorderShippingRules($ids);
 
         return $this->asSuccess();
@@ -251,6 +269,8 @@ class ShippingRulesController extends BaseShippingSettingsController
         if (!$rule) {
             throw new Exception('Cannot find shipping rule to delete');
         }
+
+        $this->requireStoreAccess($rule->storeId);
 
         if (!Plugin::getInstance()->getShippingRules()->deleteShippingRuleById($id)) {
             return $this->asFailure(Craft::t('commerce', 'Could not delete shipping rule'));
