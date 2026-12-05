@@ -98,11 +98,14 @@ class PromotionsPermissionsTest extends Unit
 
     public function testAddPurchasableToSaleDeniedWithoutEditSales(): void
     {
-        $sale = $this->tester->grabFixture('sales')->data['percentageSale'];
+        $sales = $this->tester->grabFixture('sales')->data;
+        $sale = $sales['percentageSale'];
         $before = $this->_salePurchasableIds($sale['id']);
+        $newIds = array_values(array_diff($this->_salePurchasableIds($sales['allRelationships']['id']), $before));
+        self::assertNotEmpty($newIds, 'The fixture needs a purchasable that is not already in the sale.');
         $this->_actAs(self::VIEWER_PERMISSIONS);
         $this->request->setBodyParams([
-            'ids' => $this->tester->grabFixture('sales')->data['allRelationships']['_purchasableIds'] ?? [],
+            'ids' => $newIds,
             'saleId' => $sale['id'],
         ]);
 
@@ -132,11 +135,22 @@ class PromotionsPermissionsTest extends Unit
     {
         $this->_actAs([...self::VIEWER_PERMISSIONS, 'commerce-editDiscounts']);
         $id = $this->tester->grabFixture('discounts')->data['discount_with_coupon']['id'];
-        $this->request->setBodyParams(['ids' => Json::encode([$id]), 'startPosition' => 1]);
+        self::assertNotSame(7, $this->_discountSortOrder($id));
+        $this->request->setBodyParams(['ids' => Json::encode([$id]), 'startPosition' => 7]);
 
         $response = $this->_discountsController()->runAction('reorder');
 
         self::assertSame(200, $response->statusCode);
+        self::assertSame(7, $this->_discountSortOrder($id));
+    }
+
+    private function _discountSortOrder(int $discountId): int
+    {
+        return (int)(new Query())
+            ->from(Table::DISCOUNTS)
+            ->select(['sortOrder'])
+            ->where(['id' => $discountId])
+            ->scalar();
     }
 
     private function _actAs(array $permissions): void
