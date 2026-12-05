@@ -374,6 +374,36 @@ class ShippingRulesControllerTest extends Unit
     }
 
     /**
+     * A nested ID can't pass the access check under one ID and reorder another.
+     */
+    public function testReorderRejectsNestedIds(): void
+    {
+        [, $ukRule] = $this->_createUkStoreRule();
+        $ukPriority = (new Query())
+            ->from(Table::SHIPPINGRULES)
+            ->select(['priority'])
+            ->where(['id' => $ukRule->id])
+            ->scalar();
+        $this->_actAsPrimaryStoreManager();
+        $this->request->headers->set('Accept', 'application/json');
+        $this->request->headers->set('X-Http-Method-Override', 'POST');
+
+        $this->request->setBodyParams(['ids' => Json::encode([[$ukRule->id]])]);
+
+        try {
+            $this->controller->runAction('reorder');
+            self::fail('Nested shipping rule IDs should be rejected.');
+        } catch (BadRequestHttpException) {
+        }
+
+        self::assertEquals($ukPriority, (new Query())
+            ->from(Table::SHIPPINGRULES)
+            ->select(['priority'])
+            ->where(['id' => $ukRule->id])
+            ->scalar());
+    }
+
+    /**
      * Logs in a non-admin shipping manager who can only edit the primary store's site.
      */
     private function _actAsPrimaryStoreManager(): void
@@ -414,6 +444,8 @@ class ShippingRulesControllerTest extends Unit
         $rule = new ShippingRule([
             'name' => 'UK Rule',
             'methodId' => $method->id,
+            // Not 1, so a reorder to the first position is detectable
+            'priority' => 5,
             'storeId' => $ukStore->id,
             'enabled' => true,
             'baseRate' => 0,

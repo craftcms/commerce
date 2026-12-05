@@ -234,13 +234,27 @@ class ShippingRulesController extends BaseShippingSettingsController
 
         $ids = Json::decode($this->request->getRequiredBodyParam('ids'));
 
+        if (!is_array($ids)) {
+            throw new BadRequestHttpException('Invalid shipping rule IDs.');
+        }
+
+        // Authorize and reorder the exact same integer IDs
+        $ruleIds = [];
         foreach ($ids as $id) {
-            if ($rule = Plugin::getInstance()->getShippingRules()->getShippingRuleById((int)$id)) {
+            if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
+                throw new BadRequestHttpException('Invalid shipping rule IDs.');
+            }
+
+            $ruleIds[] = (int)$id;
+        }
+
+        foreach ($ruleIds as $id) {
+            if ($rule = Plugin::getInstance()->getShippingRules()->getShippingRuleById($id)) {
                 $this->requireStoreAccess($rule->storeId);
             }
         }
 
-        Plugin::getInstance()->getShippingRules()->reorderShippingRules($ids);
+        Plugin::getInstance()->getShippingRules()->reorderShippingRules($ruleIds);
 
         return $this->asSuccess();
     }
