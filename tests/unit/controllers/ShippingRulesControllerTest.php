@@ -348,7 +348,24 @@ class ShippingRulesControllerTest extends Unit
     public function testReorderForbiddenWithOtherStoreRule(): void
     {
         [, $ukRule] = $this->_createUkStoreRule();
-        $usRuleId = $this->tester->grabFixture('shipping')->data['us-only']['id'];
+
+        // An allowed rule goes first, with a priority that reordering it to the first position would change
+        $usRule = new ShippingRule([
+            'name' => 'US Rule',
+            'methodId' => $this->tester->grabFixture('shipping')->data['us-only']['methodId'],
+            'storeId' => 1,
+            'priority' => 7,
+            'enabled' => true,
+            'baseRate' => 0,
+            'perItemRate' => 0,
+            'weightRate' => 0,
+            'percentageRate' => 0,
+            'minRate' => 0,
+            'maxRate' => 0,
+        ]);
+        self::assertTrue(Plugin::getInstance()->getShippingRules()->saveShippingRule($usRule, false));
+        $usRuleId = $usRule->id;
+
         $priorities = (new Query())
             ->from(Table::SHIPPINGRULES)
             ->select(['id', 'priority'])
@@ -358,7 +375,7 @@ class ShippingRulesControllerTest extends Unit
         $this->request->headers->set('Accept', 'application/json');
         $this->request->headers->set('X-Http-Method-Override', 'POST');
 
-        $this->request->setBodyParams(['ids' => Json::encode([$ukRule->id, $usRuleId])]);
+        $this->request->setBodyParams(['ids' => Json::encode([$usRuleId, $ukRule->id])]);
 
         try {
             $this->controller->runAction('reorder');
