@@ -2668,7 +2668,8 @@ class Order extends Element implements HasStoreInterface
     /**
      * Returns the customer whose customer-specific prices and promotions can apply to the order.
      *
-     * On site requests, a credentialed customer is only returned for a cart if they are the logged-in user.
+     * On web requests, a credentialed customer is only returned for a cart if they are the logged-in user, or if the
+     * logged-in user is managing orders from the control panel.
      *
      * @return User|null
      * @since 5.7.10
@@ -2677,17 +2678,30 @@ class Order extends Element implements HasStoreInterface
     {
         $customer = $this->getCustomer();
 
-        if (
-            $customer &&
-            !$this->isCompleted &&
-            $customer->getIsCredentialed() &&
-            Craft::$app->getRequest()->getIsSiteRequest() &&
-            $customer->id != Craft::$app->getUser()->getIdentity()?->id
-        ) {
+        if (!$customer || $this->isCompleted || !$customer->getIsCredentialed()) {
+            return $customer;
+        }
+
+        $request = Craft::$app->getRequest();
+        if ($request->getIsConsoleRequest()) {
+            return $customer;
+        }
+
+        $currentUser = Craft::$app->getUser()->getIdentity();
+        if (!$currentUser) {
             return null;
         }
 
-        return $customer;
+        if ($currentUser->id == $customer->id) {
+            return $customer;
+        }
+
+        // Public actions are also reachable via the control panel trigger, so a control panel request alone isn't enough
+        if ($request->getIsCpRequest() && $currentUser->can('commerce-manageOrders')) {
+            return $customer;
+        }
+
+        return null;
     }
 
     /**

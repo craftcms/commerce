@@ -118,7 +118,7 @@ class OrderCustomerTest extends Unit
 
     /**
      * @param bool $isSiteRequest
-     * @param string|null $loggedInEmail
+     * @param string|null $loggedInEmail `'order-manager'` for an admin who isn't the customer
      * @param bool $isCompleted
      * @param bool $expectCustomer
      * @return void
@@ -136,8 +136,15 @@ class OrderCustomerTest extends Unit
         Craft::$app->set('request', $this->make(Request::class, [
             'getIsConsoleRequest' => false,
             'getIsSiteRequest' => $isSiteRequest,
+            'getIsCpRequest' => !$isSiteRequest,
         ]));
-        Craft::$app->getUser()->setIdentity($loggedInEmail ? Craft::$app->getUsers()->getUserByUsernameOrEmail($loggedInEmail) : null);
+        if ($loggedInEmail === 'order-manager') {
+            $identity = clone Craft::$app->getUsers()->getUserByUsernameOrEmail('customer2@crafttest.com');
+            $identity->admin = true;
+        } else {
+            $identity = $loggedInEmail ? Craft::$app->getUsers()->getUserByUsernameOrEmail($loggedInEmail) : null;
+        }
+        Craft::$app->getUser()->setIdentity($identity);
 
         try {
             self::assertSame($customer->id, $order->getCustomer()?->id);
@@ -158,7 +165,9 @@ class OrderCustomerTest extends Unit
             'site-other-user-cart' => [true, 'customer2@crafttest.com', false, false],
             'site-customer-logged-in' => [true, 'customer1@crafttest.com', false, true],
             'site-guest-completed-order' => [true, null, true, true],
-            'cp-request' => [false, null, false, true],
+            'cp-guest' => [false, null, false, false],
+            'cp-order-manager' => [false, 'order-manager', false, true],
+            'cp-customer-logged-in' => [false, 'customer1@crafttest.com', false, true],
         ];
     }
 
@@ -175,6 +184,7 @@ class OrderCustomerTest extends Unit
         Craft::$app->set('request', $this->make(Request::class, [
             'getIsConsoleRequest' => false,
             'getIsSiteRequest' => true,
+            'getIsCpRequest' => false,
         ]));
 
         try {
@@ -221,6 +231,7 @@ class OrderCustomerTest extends Unit
         Craft::$app->set('request', $this->make(Request::class, [
             'getIsConsoleRequest' => false,
             'getIsSiteRequest' => true,
+            'getIsCpRequest' => false,
         ]));
         Craft::$app->getUser()->setIdentity($loggedInEmail ? $users->getUserByUsernameOrEmail($loggedInEmail) : null);
 
