@@ -7,6 +7,7 @@
 
 namespace craftcommercetests\unit\controllers;
 
+use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use Craft;
 use craft\commerce\base\ShippingMethodInterface;
@@ -346,6 +347,25 @@ class OrdersControllerTest extends Unit
         $this->_runFulfill(-3);
     }
 
+    public function testFulfillRejectsRepeatedFulfillmentLevel(): void
+    {
+        $this->_mockInventory(fulfilledQuantity: 2, expectExecute: false);
+        $ids = $this->_fulfillmentLevelIds();
+        $row = [
+            'quantity' => -2,
+            'lineItemId' => $ids['lineItemId'],
+            'inventoryItemId' => $ids['inventoryItemId'],
+            'inventoryLocationId' => $ids['inventoryLocationId'],
+        ];
+
+        $this->request->getHeaders()->set('Accept', 'application/json');
+        $this->request->getHeaders()->set('X-Http-Method-Override', 'POST');
+        $this->request->setBodyParams(['fulfillment' => [$row, $row]]);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->controller->runAction('fulfill');
+    }
+
     public function testFulfillAllowedWithEditOrdersPermission(): void
     {
         $this->_mockInventory(fulfilledQuantity: 0, expectExecute: true);
@@ -396,12 +416,7 @@ class OrdersControllerTest extends Unit
         Plugin::getInstance()->set('inventory', $this->make(Inventory::class, [
             'getInventoryFulfillmentLevels' => fn() => collect([$level]),
             'getFulfillableQuantity' => fn() => 10,
-            'executeInventoryMovements' => function() use ($expectExecute) {
-                if (!$expectExecute) {
-                    self::fail('executeInventoryMovements() should not be called for a rejected fulfillment.');
-                }
-                return true;
-            },
+            'executeInventoryMovements' => $expectExecute ? Expected::once(true) : Expected::never(),
         ]));
     }
 

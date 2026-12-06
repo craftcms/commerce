@@ -265,6 +265,7 @@ class OrdersController extends Controller
         $fulfillments = $this->request->getBodyParam('fulfillment');
         $movements = [];
         $fulfillmentLevelsByOrderId = [];
+        $seenLevelKeys = [];
         foreach ($fulfillments as $fulfillment) {
             $qty = (int)$fulfillment['quantity'];
             if ($qty != 0) {
@@ -285,9 +286,14 @@ class OrdersController extends Controller
                     $level->inventoryLocationId === (int)$fulfillment['inventoryLocationId']
                 );
 
-                if (!$fulfillmentLevel || $qty < -$fulfillmentLevel->fulfilledQuantity) {
+                // Each fulfillment level may only appear once, so the limit above can't be applied twice
+                $levelKey = $fulfillmentLevel ? "$fulfillmentLevel->lineItemId-$fulfillmentLevel->inventoryItemId-$fulfillmentLevel->inventoryLocationId" : null;
+
+                if (!$fulfillmentLevel || $qty < -$fulfillmentLevel->fulfilledQuantity || isset($seenLevelKeys[$levelKey])) {
                     throw new BadRequestHttpException('Invalid fulfillment.');
                 }
+
+                $seenLevelKeys[$levelKey] = true;
 
                 $inventoryLocation = Plugin::getInstance()->getInventoryLocations()->getInventoryLocationById($fulfillmentLevel->inventoryLocationId);
 
