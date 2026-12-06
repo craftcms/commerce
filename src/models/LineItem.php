@@ -577,7 +577,7 @@ class LineItem extends Model implements HasStoreInterface
         if ($this->type === LineItemType::Purchasable && $this->purchasableId) {
             $order = $this->getOrder();
             /** @var PurchasableInterface|null $purchasable */
-            $purchasable = Plugin::getInstance()->getPurchasables()->getPurchasableById($this->purchasableId, $order?->orderSiteId, $order?->getCustomer()?->id);
+            $purchasable = Plugin::getInstance()->getPurchasables()->getPurchasableById($this->purchasableId, $order?->orderSiteId, $order?->getPricingCustomer()?->id);
             if ($purchasable && !empty($purchasableRules = $purchasable->getLineItemRules($this))) {
                 foreach ($purchasableRules as $rule) {
                     $rules[] = $this->_normalizePurchasableRule($rule, $purchasable);
@@ -841,7 +841,7 @@ class LineItem extends Model implements HasStoreInterface
         if (!isset($this->_purchasable) && isset($this->purchasableId)) {
             $order = $this->getOrder();
             /** @var PurchasableInterface|null $purchasable */
-            $purchasable = Plugin::getInstance()->getPurchasables()->getPurchasableById($this->purchasableId, $order?->orderSiteId, $order?->getCustomer()?->id);
+            $purchasable = Plugin::getInstance()->getPurchasables()->getPurchasableById($this->purchasableId, $order?->orderSiteId, $order?->getPricingCustomer()?->id);
 
             // If we are still using sales we need to make sure that the promotional price is set.
             if (!Plugin::getInstance()->getCatalogPricingRules()->canUseCatalogPricingRules()) {

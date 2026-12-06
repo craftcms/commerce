@@ -8,8 +8,10 @@
 namespace unit\elements\order;
 
 use Codeception\Test\Unit;
+use Craft;
 use craft\commerce\elements\Order;
 use craft\services\Deprecator;
+use craft\web\Request;
 use craftcommercetests\fixtures\OrdersFixture;
 use UnitTester;
 use yii\base\Exception;
@@ -108,5 +110,73 @@ class OrderCustomerTest extends Unit
             'existing-credentialed-user' => ['email' => 'customer1@crafttest.com'],
             'existing-inactive-user' => ['email' => 'inactive.user@crafttest.com'],
         ];
+    }
+
+    /**
+     * @param bool $isSiteRequest
+     * @param string|null $loggedInEmail
+     * @param bool $isCompleted
+     * @param bool $expectCustomer
+     * @return void
+     * @dataProvider pricingCustomerDataProvider
+     */
+    public function testGetPricingCustomer(bool $isSiteRequest, ?string $loggedInEmail, bool $isCompleted, bool $expectCustomer): void
+    {
+        $customer = Craft::$app->getUsers()->getUserByUsernameOrEmail('customer1@crafttest.com');
+        $order = new Order();
+        $order->setCustomer($customer);
+        $order->isCompleted = $isCompleted;
+
+        $originalRequest = Craft::$app->getRequest();
+        $originalIdentity = Craft::$app->getUser()->getIdentity();
+        Craft::$app->set('request', $this->make(Request::class, [
+            'getIsConsoleRequest' => false,
+            'getIsSiteRequest' => $isSiteRequest,
+        ]));
+        Craft::$app->getUser()->setIdentity($loggedInEmail ? Craft::$app->getUsers()->getUserByUsernameOrEmail($loggedInEmail) : null);
+
+        try {
+            self::assertSame($customer->id, $order->getCustomer()?->id);
+            self::assertSame($expectCustomer ? $customer->id : null, $order->getPricingCustomer()?->id);
+        } finally {
+            Craft::$app->getUser()->setIdentity($originalIdentity);
+            Craft::$app->set('request', $originalRequest);
+        }
+    }
+
+    /**
+     * @return array[]
+     */
+    public function pricingCustomerDataProvider(): array
+    {
+        return [
+            'site-guest-cart' => [true, null, false, false],
+            'site-other-user-cart' => [true, 'customer2@crafttest.com', false, false],
+            'site-customer-logged-in' => [true, 'customer1@crafttest.com', false, true],
+            'site-guest-completed-order' => [true, null, true, true],
+            'cp-request' => [false, null, false, true],
+        ];
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetPricingCustomerForUncredentialedCustomer(): void
+    {
+        $customer = Craft::$app->getUsers()->getUserByUsernameOrEmail('inactive.user@crafttest.com');
+        $order = new Order();
+        $order->setCustomer($customer);
+
+        $originalRequest = Craft::$app->getRequest();
+        Craft::$app->set('request', $this->make(Request::class, [
+            'getIsConsoleRequest' => false,
+            'getIsSiteRequest' => true,
+        ]));
+
+        try {
+            self::assertSame($customer->id, $order->getPricingCustomer()?->id);
+        } finally {
+            Craft::$app->set('request', $originalRequest);
+        }
     }
 }

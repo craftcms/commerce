@@ -2666,6 +2666,31 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
+     * Returns the customer whose customer-specific prices and promotions can apply to the order.
+     *
+     * On site requests, a credentialed customer is only returned for a cart if they are the logged-in user.
+     *
+     * @return User|null
+     * @since 5.7.10
+     */
+    public function getPricingCustomer(): ?User
+    {
+        $customer = $this->getCustomer();
+
+        if (
+            $customer &&
+            !$this->isCompleted &&
+            $customer->getIsCredentialed() &&
+            Craft::$app->getRequest()->getIsSiteRequest() &&
+            $customer->id != Craft::$app->getUser()->getIdentity()?->id
+        ) {
+            return null;
+        }
+
+        return $customer;
+    }
+
+    /**
      * Sets the order's customer.
      *
      * @param User|null $customer

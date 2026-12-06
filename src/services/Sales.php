@@ -447,7 +447,7 @@ class Sales extends Component
         }
 
         if ($order) {
-            $user = $order->getCustomer();
+            $user = $order->getPricingCustomer();
 
             if (!$sale->allGroups) {
                 // User group condition means we have to have a real user

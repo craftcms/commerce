@@ -471,7 +471,7 @@ class Discounts extends Component
             return false;
         }
 
-        if ($discount->hasCustomerCondition() && (!$order->getCustomer() || !$discount->getCustomerCondition()->matchElement($order->getCustomer()))) {
+        if ($discount->hasCustomerCondition() && (!$order->getPricingCustomer() || !$discount->getCustomerCondition()->matchElement($order->getPricingCustomer()))) {
             $explanation = Craft::t('commerce', 'Coupon can not apply discount to this order due to customer mismatch.');
             return false;
         }
@@ -661,7 +661,7 @@ class Discounts extends Component
             return false;
         }
 
-        if ($discount->hasCustomerCondition() && (!$order->getCustomer() || !$discount->getCustomerCondition()->matchElement($order->getCustomer()))) {
+        if ($discount->hasCustomerCondition() && (!$order->getPricingCustomer() || !$discount->getCustomerCondition()->matchElement($order->getPricingCustomer()))) {
             return false;
         }
 
