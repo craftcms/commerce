@@ -10,6 +10,10 @@ namespace unit\elements\order;
 use Codeception\Test\Unit;
 use Craft;
 use craft\commerce\elements\Order;
+use craft\commerce\enums\LineItemType;
+use craft\commerce\models\LineItem;
+use craft\commerce\Plugin;
+use craft\commerce\services\Purchasables;
 use craft\services\Deprecator;
 use craft\web\Request;
 use craftcommercetests\fixtures\OrdersFixture;
@@ -178,5 +182,68 @@ class OrderCustomerTest extends Unit
         } finally {
             Craft::$app->set('request', $originalRequest);
         }
+    }
+
+    /**
+     * A cart whose customer isn't eligible for customer-specific pricing must be priced for guests,
+     * not for whoever is logged in.
+     *
+     * @param string|null $loggedInEmail
+     * @param string|null $customerEmail
+     * @param int|false|null|string $expected `'customer'` for the customer's ID
+     * @return void
+     * @dataProvider lineItemForCustomerDataProvider
+     */
+    public function testLineItemPurchasableForCustomer(?string $loggedInEmail, ?string $customerEmail, int|false|null|string $expected): void
+    {
+        $users = Craft::$app->getUsers();
+        $customer = $customerEmail ? $users->getUserByUsernameOrEmail($customerEmail) : null;
+        $order = new Order();
+        $order->setCustomer($customer);
+
+        $lineItem = new LineItem();
+        $lineItem->type = LineItemType::Purchasable;
+        $lineItem->purchasableId = 1;
+        $lineItem->setOrder($order);
+
+        $captured = 'not called';
+        $plugin = Plugin::getInstance();
+        $originalPurchasables = $plugin->getPurchasables();
+        $plugin->set('purchasables', $this->make(Purchasables::class, [
+            'getPurchasableById' => function(int $purchasableId, ?int $siteId = null, int|false|null $forCustomer = null) use (&$captured) {
+                $captured = $forCustomer;
+                return null;
+            },
+        ]));
+
+        $originalRequest = Craft::$app->getRequest();
+        $originalIdentity = Craft::$app->getUser()->getIdentity();
+        Craft::$app->set('request', $this->make(Request::class, [
+            'getIsConsoleRequest' => false,
+            'getIsSiteRequest' => true,
+        ]));
+        Craft::$app->getUser()->setIdentity($loggedInEmail ? $users->getUserByUsernameOrEmail($loggedInEmail) : null);
+
+        try {
+            $lineItem->getPurchasable();
+            self::assertSame($expected === 'customer' ? $customer->id : $expected, $captured);
+        } finally {
+            Craft::$app->getUser()->setIdentity($originalIdentity);
+            Craft::$app->set('request', $originalRequest);
+            $plugin->set('purchasables', $originalPurchasables);
+        }
+    }
+
+    /**
+     * @return array[]
+     */
+    public function lineItemForCustomerDataProvider(): array
+    {
+        return [
+            'other-user-logged-in' => ['customer2@crafttest.com', 'customer1@crafttest.com', false],
+            'guest' => [null, 'customer1@crafttest.com', false],
+            'customer-logged-in' => ['customer1@crafttest.com', 'customer1@crafttest.com', 'customer'],
+            'no-customer' => [null, null, null],
+        ];
     }
 }

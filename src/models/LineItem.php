@@ -577,7 +577,7 @@ class LineItem extends Model implements HasStoreInterface
         if ($this->type === LineItemType::Purchasable && $this->purchasableId) {
             $order = $this->getOrder();
             /** @var PurchasableInterface|null $purchasable */
-            $purchasable = Plugin::getInstance()->getPurchasables()->getPurchasableById($this->purchasableId, $order?->orderSiteId, $order?->getPricingCustomer()?->id);
+            $purchasable = Plugin::getInstance()->getPurchasables()->getPurchasableById($this->purchasableId, $order?->orderSiteId, $this->_getPricingCustomerId($order));
             if ($purchasable && !empty($purchasableRules = $purchasable->getLineItemRules($this))) {
                 foreach ($purchasableRules as $rule) {
                     $rules[] = $this->_normalizePurchasableRule($rule, $purchasable);
@@ -841,7 +841,7 @@ class LineItem extends Model implements HasStoreInterface
         if (!isset($this->_purchasable) && isset($this->purchasableId)) {
             $order = $this->getOrder();
             /** @var PurchasableInterface|null $purchasable */
-            $purchasable = Plugin::getInstance()->getPurchasables()->getPurchasableById($this->purchasableId, $order?->orderSiteId, $order?->getPricingCustomer()?->id);
+            $purchasable = Plugin::getInstance()->getPurchasables()->getPurchasableById($this->purchasableId, $order?->orderSiteId, $this->_getPricingCustomerId($order));
 
             // If we are still using sales we need to make sure that the promotional price is set.
             if (!Plugin::getInstance()->getCatalogPricingRules()->canUseCatalogPricingRules()) {
@@ -1086,6 +1086,28 @@ class LineItem extends Model implements HasStoreInterface
     /**
      * @throws InvalidConfigException
      */
+    /**
+     * Returns the `forCustomer` value to load the purchasable with for the given order.
+     *
+     * `false` (guest prices) is returned when the order has a customer who isn't eligible for customer-specific pricing,
+     * so that the logged-in user's prices aren't applied instead.
+     *
+     * @param Order|null $order
+     * @return int|false|null
+     */
+    private function _getPricingCustomerId(?Order $order): int|false|null
+    {
+        if ($order === null) {
+            return null;
+        }
+
+        if ($pricingCustomer = $order->getPricingCustomer()) {
+            return $pricingCustomer->id;
+        }
+
+        return $order->getCustomerId() ? false : null;
+    }
+
     private function _getAdjustmentsTotalByType(string $type, bool $included = false): float|int
     {
         $amount = 0;
