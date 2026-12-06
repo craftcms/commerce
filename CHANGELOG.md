@@ -2,11 +2,10 @@
 
 ## Unreleased
 
-- Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
-- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
-- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-rfrf-g467-qm82)
-- On front-end requests, customer-specific catalog pricing rules, sales, and discount and shipping method customer conditions now only apply to a cart whose customer has an account if that customer is logged in. (GHSA-rfrf-g467-qm82)
-- Added `craft\commerce\elements\Order::getPricingCustomer()`. (GHSA-rfrf-g467-qm82)
+- Added `craft\commerce\elements\Order::getPricingCustomer()`.
+- On front-end requests, customer-specific catalog pricing rules, sales, and discount and shipping method customer conditions now only apply to a cart whose customer has an account if that customer is logged in.
+- Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-rfrf-g467-qm82)
 
 ## 5.7.9 - 2026-11-18
 
