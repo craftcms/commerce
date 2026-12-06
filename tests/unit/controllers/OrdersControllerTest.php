@@ -84,6 +84,7 @@ class OrdersControllerTest extends Unit
     protected function _after(): void
     {
         $this->request->setIsCpRequest(null);
+        $this->request->getHeaders()->remove('X-Http-Method-Override');
 
         parent::_after();
     }
@@ -181,14 +182,19 @@ class OrdersControllerTest extends Unit
      *
      * @dataProvider customerLookupActionsDataProvider
      */
-    public function testCustomerLookupActionsRequireCpRequest(string $action, array $queryParams): void
+    public function testCustomerLookupActionsRequireCpRequest(string $action, array $queryParams, bool $post = false): void
     {
         $this->request->setIsCpRequest(false);
         $this->request->getHeaders()->set('Accept', 'application/json');
+        if ($post) {
+            // Send a POST so the action's own `requirePostRequest()` can't be what rejects it
+            $this->request->getHeaders()->set('X-Http-Method-Override', 'POST');
+        }
         $this->request->setQueryParams($queryParams);
         $this->request->setBodyParams($queryParams);
 
         $this->expectException(BadRequestHttpException::class);
+        $this->expectExceptionMessage('Request must be a control panel request');
         $this->controller->runAction($action);
     }
 
@@ -198,7 +204,7 @@ class OrdersControllerTest extends Unit
             'customer-search with a term' => ['customer-search', ['query' => 'customer1']],
             'customer-search with an empty term' => ['customer-search', ['query' => '']],
             'get-customer-addresses' => ['get-customer-addresses', ['id' => 1]],
-            'create-customer' => ['create-customer', ['email' => 'customer1@crafttest.com']],
+            'create-customer' => ['create-customer', ['email' => 'customer1@crafttest.com'], true],
         ];
     }
 
