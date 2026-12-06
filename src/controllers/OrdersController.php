@@ -264,18 +264,40 @@ class OrdersController extends Controller
 
         $fulfillments = $this->request->getBodyParam('fulfillment');
         $movements = [];
+        $fulfillmentLevelsByOrderId = [];
         foreach ($fulfillments as $fulfillment) {
             $qty = (int)$fulfillment['quantity'];
             if ($qty != 0) {
-                $inventoryLocation = Plugin::getInstance()->getInventoryLocations()->getInventoryLocationById($fulfillment['inventoryLocationId']);
+                $lineItem = Plugin::getInstance()->getLineItems()->getLineItemById((int)$fulfillment['lineItemId']);
+                $order = $lineItem?->getOrder();
+
+                if (!$order) {
+                    throw new BadRequestHttpException('Invalid line item ID.');
+                }
+
+                $this->enforceEditOrderPermissions($order);
+
+                // Only allow the order’s own fulfillment levels, and don’t unfulfill more than has been fulfilled
+                $fulfillmentLevelsByOrderId[$order->id] ??= Plugin::getInstance()->getInventory()->getInventoryFulfillmentLevels($order);
+                $fulfillmentLevel = $fulfillmentLevelsByOrderId[$order->id]->first(fn(InventoryFulfillmentLevel $level) =>
+                    $level->lineItemId === $lineItem->id &&
+                    $level->inventoryItemId === (int)$fulfillment['inventoryItemId'] &&
+                    $level->inventoryLocationId === (int)$fulfillment['inventoryLocationId']
+                );
+
+                if (!$fulfillmentLevel || $qty < -$fulfillmentLevel->fulfilledQuantity) {
+                    throw new BadRequestHttpException('Invalid fulfillment.');
+                }
+
+                $inventoryLocation = Plugin::getInstance()->getInventoryLocations()->getInventoryLocationById($fulfillmentLevel->inventoryLocationId);
 
                 $movement = new InventoryFulfillMovement();
                 $movement->fromInventoryLocation = $inventoryLocation;
-                $movement->inventoryItemId = $fulfillment['inventoryItemId'];
+                $movement->inventoryItemId = $fulfillmentLevel->inventoryItemId;
                 $movement->toInventoryLocation = $inventoryLocation;
                 $movement->fromInventoryTransactionType = InventoryTransactionType::COMMITTED;
                 $movement->toInventoryTransactionType = InventoryTransactionType::FULFILLED;
-                $movement->lineItemId = $fulfillment['lineItemId'];
+                $movement->lineItemId = $lineItem->id;
                 $movement->quantity = $qty;
                 $movement->userId = Craft::$app->getUser()->getId();
                 $movements[] = $movement;
