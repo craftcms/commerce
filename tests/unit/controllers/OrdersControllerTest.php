@@ -22,6 +22,7 @@ use craftcommercetests\fixtures\OrdersFixture;
 use Illuminate\Support\Collection;
 use UnitTester;
 use yii\base\Event;
+use yii\web\BadRequestHttpException;
 use yii\web\Response;
 
 /**
@@ -77,6 +78,16 @@ class OrdersControllerTest extends Unit
         $this->request->enableCsrfValidation = false;
     }
 
+    /**
+     * @inheritDoc
+     */
+    protected function _after(): void
+    {
+        $this->request->setIsCpRequest(null);
+
+        parent::_after();
+    }
+
     public function testPurchasablesTable(): void
     {
         $this->request->getHeaders()->set('Accept', 'application/json');
@@ -122,6 +133,7 @@ class OrdersControllerTest extends Unit
 
     public function testCustomerSearch(): void
     {
+        $this->request->setIsCpRequest(true);
         $this->request->getHeaders()->set('Accept', 'application/json');
 
         Craft::$app->getRequest()->setQueryParams(['query' => 'customer1']);
@@ -145,6 +157,49 @@ class OrdersControllerTest extends Unit
         }
 
         self::assertEquals('customer1@crafttest.com', $customer['email']);
+    }
+
+    public function testGetCustomerAddresses(): void
+    {
+        $customer = Craft::$app->getUsers()->getUserByUsernameOrEmail('customer1');
+        self::assertNotNull($customer);
+
+        $this->request->setIsCpRequest(true);
+        $this->request->getHeaders()->set('Accept', 'application/json');
+        $this->request->setQueryParams(['id' => $customer->id]);
+
+        $response = $this->controller->runAction('get-customer-addresses');
+
+        self::assertEquals(200, $response->statusCode);
+        self::assertArrayHasKey('addresses', $response->data);
+        self::assertArrayHasKey('total', $response->data);
+    }
+
+    /**
+     * Customer lookups expose user records and address books, so they must only be
+     * reachable from the control panel, where `accessCp` is enforced.
+     *
+     * @dataProvider customerLookupActionsDataProvider
+     */
+    public function testCustomerLookupActionsRequireCpRequest(string $action, array $queryParams): void
+    {
+        $this->request->setIsCpRequest(false);
+        $this->request->getHeaders()->set('Accept', 'application/json');
+        $this->request->setQueryParams($queryParams);
+        $this->request->setBodyParams($queryParams);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->controller->runAction($action);
+    }
+
+    public static function customerLookupActionsDataProvider(): array
+    {
+        return [
+            'customer-search with a term' => ['customer-search', ['query' => 'customer1']],
+            'customer-search with an empty term' => ['customer-search', ['query' => '']],
+            'get-customer-addresses' => ['get-customer-addresses', ['id' => 1]],
+            'create-customer' => ['create-customer', ['email' => 'customer1@crafttest.com']],
+        ];
     }
 
     public function testGetIndexSourcesBadgeCounts(): void

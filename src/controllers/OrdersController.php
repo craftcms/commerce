@@ -843,6 +843,7 @@ JS, []);
      */
     public function actionCustomerSearch(): Response
     {
+        $this->requireCpRequest();
         $this->requireAcceptsJson();
 
         $query = $this->request->getQueryParam('query');
@@ -872,6 +873,7 @@ JS, []);
      */
     public function actionGetCustomerAddresses(): Response
     {
+        $this->requireCpRequest();
         $this->requireAcceptsJson();
 
         $id = $this->request->getRequiredParam('id');
@@ -972,6 +974,7 @@ JS, []);
      */
     public function actionCreateCustomer(): Response
     {
+        $this->requireCpRequest();
         $this->requireAcceptsJson();
         $this->requirePostRequest();
 
