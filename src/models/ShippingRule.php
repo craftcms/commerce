@@ -369,7 +369,7 @@ class ShippingRule extends Model implements ShippingRuleInterface, HasStoreInter
             return false;
         }
 
-        $customer = $order->getCustomer();
+        $customer = $order->getPricingCustomer();
         // If there is no customer on the order and there are customer conditions, we can't match.
         if (!$customer && !empty($this->getCustomerCondition()->getConditionRules())) {
             return false;

@@ -14,6 +14,7 @@ use craft\commerce\enums\LineItemType;
 use craft\commerce\models\LineItem;
 use craft\commerce\Plugin;
 use craft\commerce\services\Purchasables;
+use craft\elements\User;
 use craft\services\Deprecator;
 use craft\web\Request;
 use craftcommercetests\fixtures\OrdersFixture;
@@ -118,7 +119,7 @@ class OrderCustomerTest extends Unit
 
     /**
      * @param bool $isSiteRequest
-     * @param string|null $loggedInEmail `'order-manager'` for an admin who isn't the customer
+     * @param string|null $loggedInEmail `'order-manager'` for an admin who isn't the customer, `'cp-user'` for a non-customer without order permissions
      * @param bool $isCompleted
      * @param bool $expectCustomer
      * @return void
@@ -141,6 +142,12 @@ class OrderCustomerTest extends Unit
         if ($loggedInEmail === 'order-manager') {
             $identity = clone Craft::$app->getUsers()->getUserByUsernameOrEmail('customer2@crafttest.com');
             $identity->admin = true;
+        } elseif ($loggedInEmail === 'cp-user') {
+            // A logged-in non-customer without "commerce-manageOrders", independent of the edition
+            $identity = $this->make(User::class, [
+                'id' => Craft::$app->getUsers()->getUserByUsernameOrEmail('customer2@crafttest.com')->id,
+                'can' => fn(string $permission) => false,
+            ]);
         } else {
             $identity = $loggedInEmail ? Craft::$app->getUsers()->getUserByUsernameOrEmail($loggedInEmail) : null;
         }
@@ -167,6 +174,7 @@ class OrderCustomerTest extends Unit
             'site-guest-completed-order' => [true, null, true, true],
             'cp-guest' => [false, null, false, false],
             'cp-order-manager' => [false, 'order-manager', false, true],
+            'cp-user-without-manage-orders' => [false, 'cp-user', false, false],
             'cp-customer-logged-in' => [false, 'customer1@crafttest.com', false, true],
         ];
     }
