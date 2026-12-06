@@ -1384,11 +1384,14 @@ SQL;
                 return false;
             }
 
-            if (Craft::$app->getRequest()->getIsSiteRequest()) {
+            // Public actions are also reachable via the control panel trigger, so only order managers are exempt there
+            $request = Craft::$app->getRequest();
+            if (!$request->getIsConsoleRequest()) {
                 $currentUser = Craft::$app->getUser()->getIdentity();
                 $isCustomerCurrentUser = ($currentUser && $currentUser->id == $user->id);
+                $isOrderManager = ($currentUser && $request->getIsCpRequest() && $currentUser->can('commerce-manageOrders'));
 
-                if (!$isCustomerCurrentUser) {
+                if (!$isCustomerCurrentUser && !$isOrderManager) {
                     return false;
                 }
             }

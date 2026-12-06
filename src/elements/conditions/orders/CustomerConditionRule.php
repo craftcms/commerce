@@ -99,6 +99,6 @@ class CustomerConditionRule extends BaseMultiSelectConditionRule implements Elem
     public function matchElement(ElementInterface $element): bool
     {
         /** @var Order $element */
-        return $this->matchValue((string)$element->getCustomerId());
+        return $this->matchValue((string)$element->getPricingCustomer()?->id);
     }
 }

@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Added `craft\commerce\elements\Order::getPricingCustomer()`.
-- On front-end requests, customer-specific catalog pricing rules, sales, and discount and shipping method customer conditions now only apply to a cart whose customer has an account if that customer is logged in.
+- Customer-specific catalog pricing rules, sales, discount per-user limits, and discount, shipping method, shipping rule and order “Customer” conditions now only apply to a cart whose customer has an account if that customer is logged in, or if the current user has the “Manage orders” permission and is in the control panel.
+- The `forCustomer` argument on GraphQL variant queries is now ignored on the public schema unless it’s the current user’s ID or the current user has the “Manage orders” permission.
 - Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-rfrf-g467-qm82)
 

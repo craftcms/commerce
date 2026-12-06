@@ -23,6 +23,7 @@ use craft\commerce\test\mockclasses\Purchasable;
 use craft\db\Query;
 use craft\elements\Category;
 use craft\elements\User;
+use craft\web\Request;
 use craftcommercetests\fixtures\CategoriesFixture;
 use craftcommercetests\fixtures\CustomerFixture;
 use craftcommercetests\fixtures\DiscountsFixture;
@@ -211,6 +212,42 @@ class DiscountsTest extends Unit
         );
 
         Craft::$app->getDb()->createCommand()->truncateTable(Table::CUSTOMER_DISCOUNTUSES)->execute();
+    }
+
+    /**
+     * A guest can't use a customer's per-user-limited coupon through a control panel action URL.
+     *
+     * @throws Exception
+     */
+    public function testCouponPerUserLimitOnCpRequestByGuest(): void
+    {
+        $this->updateOrderCoupon([
+            'perUserLimit' => '5',
+        ]);
+
+        $originalRequest = Craft::$app->getRequest();
+        Craft::$app->set('request', $this->make(Request::class, [
+            'getIsConsoleRequest' => false,
+            'getIsSiteRequest' => false,
+            'getIsCpRequest' => true,
+        ]));
+
+        try {
+            $this->orderCouponAvailableTest(
+                ['couponCode' => 'discount_1', 'customerId' => $this->_user->id],
+                true
+            );
+
+            Craft::$app->getUser()->setIdentity(null);
+            $this->orderCouponAvailableTest(
+                ['couponCode' => 'discount_1', 'customerId' => $this->_user->id],
+                false,
+                'This coupon is for registered users and limited to 5 uses.'
+            );
+        } finally {
+            Craft::$app->getUser()->setIdentity($this->_user);
+            Craft::$app->set('request', $originalRequest);
+        }
     }
 
     /**

@@ -247,7 +247,9 @@ class Purchasables extends Component
      */
     public function deletePurchasableById(int $purchasableId): bool
     {
-        $this->_purchasableById?->pull($purchasableId);
+        $this->_purchasableById?->forget(
+            $this->_purchasableById->keys()->filter(fn($key) => str_starts_with((string)$key, "$purchasableId-"))->all()
+        );
 
         return Craft::$app->getElements()->deleteElementById($purchasableId);
     }
@@ -263,12 +265,18 @@ class Purchasables extends Component
      */
     public function getPurchasableById(int $purchasableId, ?int $siteId = null, int|false|null $forCustomer = null): ?PurchasableInterface
     {
-        // @TODO Verify that returning the memoized purchasable regardless of the requested $siteId / $forCustomer is safe, or scope the cache key by those args
-        if ($this->_purchasableById !== null && $this->_purchasableById->has($purchasableId)) {
-            return $this->_purchasableById->get($purchasableId);
+        $siteId ??= Craft::$app->getSites()->getCurrentSite()->id;
+        // Prices depend on the site and customer, so they're part of the key
+        $cacheKey = sprintf('%d-%d-%s', $purchasableId, $siteId, match (true) {
+            $forCustomer === false => 'false',
+            $forCustomer === null => 'null',
+            default => (string)$forCustomer,
+        });
+
+        if ($this->_purchasableById !== null && $this->_purchasableById->has($cacheKey)) {
+            return $this->_purchasableById->get($cacheKey);
         }
 
-        $siteId ??= Craft::$app->getSites()->getCurrentSite()->id;
         $elementType = Craft::$app->getElements()->getElementTypeById($purchasableId);
 
         if ($elementType === null || !class_exists($elementType)) {
@@ -296,7 +304,7 @@ class Purchasables extends Component
             $this->_purchasableById = collect();
         }
 
-        $this->_purchasableById->put($purchasableId, $purchasable);
+        $this->_purchasableById->put($cacheKey, $purchasable);
 
         return $purchasable;
     }
