@@ -7,7 +7,6 @@
 
 namespace craft\commerce\gql\resolvers\elements;
 
-use Craft;
 use craft\commerce\db\Table;
 use craft\commerce\elements\db\VariantQuery;
 use craft\commerce\elements\Product as ProductElement;
@@ -51,14 +50,6 @@ class Variant extends ElementResolver
             } else {
                 // Catch custom field queries
                 $query->$key($value);
-            }
-        }
-
-        // Anyone can query the public schema, so only let it return another customer's prices to order managers
-        if ($query instanceof VariantQuery && is_int($query->forCustomer) && Craft::$app->getGql()->getActiveSchema()->isPublic) {
-            $currentUser = Craft::$app->getUser()->getIdentity();
-            if ($query->forCustomer !== $currentUser?->id && !$currentUser?->can('commerce-manageOrders')) {
-                $query->forCustomer = null;
             }
         }
 
