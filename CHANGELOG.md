@@ -2,10 +2,9 @@
 
 ## Unreleased
 
-- Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
-- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
-- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-264r-5gjh-r683)
-- Store management save actions now return a 404 when an existing record’s ID doesn’t belong to the posted store, rather than moving it to that store. (GHSA-264r-5gjh-r683)
+- Store management save actions now return a 404 when an existing record’s ID doesn’t belong to the posted store, rather than moving it to that store.
+- Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-264r-5gjh-r683)
 
 ## 5.7.9 - 2026-11-18
 
