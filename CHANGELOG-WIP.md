@@ -1,5 +1,9 @@
 # Release Notes for Craft Commerce 5.8 (WIP)
 
+### Store Management
+
+- Added the “Line Item SKU” order condition rule. ([#4486](https://github.com/craftcms/commerce/pull/4486))
+
 ### Development
 
 - GraphQL requests authenticated with OAuth access tokens can now query and mutate Commerce data that the authenticated user has access to. ([craftcms/cms#20147](https://github.com/craftcms/cms/pull/20147))
@@ -84,9 +88,12 @@
 - Added `craft\commerce\records\Checkout`.
 - Added `craft\commerce\services\Checkout`, which issues cart-scoped checkout tokens and runs the checkout GraphQL API.
 - Added `craft\commerce\services\Checkouts`, and `craft\commerce\Plugin::getCheckout()` and `getCheckouts()`.
+- Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
+- Added `craft\commerce\elements\db\OrderQuery::lineItemSku()`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 
 ### System
 
 - `productType` is now a reserved product field handle.
 - `lineItems`, `orderStatus`, and `store` are now reserved order field handles.
 - Craft Commerce now requires Craft CMS 5.12.0 or later.
+- Added Arabic, Croatian, Czech, Danish, Greek, Hebrew, Hungarian, Icelandic, Indonesian, Korean, Kyrgyz, Norwegian Nynorsk, Persian, Polish, Russian, Simplified Chinese, Spanish, Swedish, Swiss German, Thai, Turkish, Ukrainian, and Welsh translations.
