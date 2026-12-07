@@ -35,6 +35,7 @@ use craft\helpers\UrlHelper;
 use craft\i18n\Locale;
 use craft\web\View;
 use yii\base\InvalidConfigException;
+use yii\db\Expression;
 use yii\db\Exception;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
@@ -634,13 +635,65 @@ JS;
 
         $this->requireStoreAccess((int)$discount->storeId);
 
-        // @TODO Scope discount move-to-page operations by `storeId` so reordering only affects the active store
-
-        if (AdminTable::moveToPage(Table::DISCOUNTS, $id, $page, $perPage)) {
+        if ($this->_moveDiscountToPage($discount, (int)$page, (int)$perPage)) {
             return $this->asSuccess(Craft::t('commerce', 'Discounts reordered.'));
         }
 
         return $this->asFailure(Craft::t('commerce', 'Couldn’t reorder discounts.'));
+    }
+
+    /**
+     * Moves a discount to the start of a page, shifting only the discounts in its own store.
+     *
+     * This is `AdminTable::moveToPage()` with every query limited to the discount’s store.
+     */
+    private function _moveDiscountToPage(DiscountRecord $discount, int $page, int $perPage): bool
+    {
+        $storeCondition = ['storeId' => $discount->storeId];
+        $total = (new Query())->from(Table::DISCOUNTS)->where($storeCondition)->count();
+
+        if ($perPage < 1 || $page < 1 || $page > ceil($total / $perPage)) {
+            return false;
+        }
+
+        $currentSortOrder = (int)$discount->sortOrder;
+        $newSortOrder = ($page - 1) * $perPage + 1;
+
+        if ($currentSortOrder === $newSortOrder) {
+            return true;
+        }
+
+        $db = Craft::$app->getDb();
+        $transaction = $db->beginTransaction();
+
+        try {
+            if ($newSortOrder > $currentSortOrder) {
+                $db->createCommand()
+                    ->update(Table::DISCOUNTS,
+                        ['sortOrder' => new Expression('[[sortOrder]] - 1')],
+                        ['and', $storeCondition, ['>', 'sortOrder', $currentSortOrder], ['<=', 'sortOrder', $newSortOrder]]
+                    )
+                    ->execute();
+            } else {
+                $db->createCommand()
+                    ->update(Table::DISCOUNTS,
+                        ['sortOrder' => new Expression('[[sortOrder]] + 1')],
+                        ['and', $storeCondition, ['<', 'sortOrder', $currentSortOrder], ['>=', 'sortOrder', $newSortOrder]]
+                    )
+                    ->execute();
+            }
+
+            $db->createCommand()
+                ->update(Table::DISCOUNTS, ['sortOrder' => $newSortOrder], ['id' => $discount->id])
+                ->execute();
+
+            $transaction->commit();
+        } catch (Exception) {
+            $transaction->rollBack();
+            return false;
+        }
+
+        return true;
     }
 
     /**

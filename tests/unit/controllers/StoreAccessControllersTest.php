@@ -207,6 +207,32 @@ class StoreAccessControllersTest extends Unit
         self::assertEquals($before, $this->_row(Table::DISCOUNTS, $otherDiscount->id));
     }
 
+    public function testMovingADiscountToAPageOnlyShiftsItsOwnStore(): void
+    {
+        $discounts = Plugin::getInstance()->getDiscounts();
+        $ids = [];
+        foreach ([[$this->ownStoreId, 1], [$this->ownStoreId, 2], [$this->otherStoreId, 1], [$this->otherStoreId, 2]] as [$storeId, $sortOrder]) {
+            $discount = new Discount(['name' => 'Discount', 'storeId' => $storeId, 'enabled' => true]);
+            self::assertTrue($discounts->saveDiscount($discount), Json::encode($discount->getErrors()));
+            Craft::$app->getDb()->createCommand()->update(Table::DISCOUNTS, ['sortOrder' => $sortOrder], ['id' => $discount->id])->execute();
+            $ids[] = $discount->id;
+        }
+        [$own1, $own2, $other1, $other2] = $ids;
+
+        $this->_loginOwnStoreManager();
+
+        // Moving the manager's first discount to page 2 (one per page) used to shift every store's second discount
+        $this->_runAction(DiscountsController::class, 'move-to-page', ['id' => $own1, 'page' => 2, 'perPage' => 1]);
+
+        $sortOrders = (new Query())->select(['sortOrder'])->from(Table::DISCOUNTS)->where(['id' => $ids])->indexBy('id')->column();
+        self::assertEquals(2, $sortOrders[$own1]);
+        self::assertEquals(1, $sortOrders[$own2]);
+        self::assertEquals(1, $sortOrders[$other1]);
+        self::assertEquals(2, $sortOrders[$other2]);
+
+        $this->_assertRefused(ForbiddenHttpException::class, DiscountsController::class, 'move-to-page', ['id' => $other1, 'page' => 2, 'perPage' => 1]);
+    }
+
     private function _loginOwnStoreManager(): void
     {
         $user = new User(['username' => 'ownStoreManager', 'email' => 'own-store-manager@example.com']);
