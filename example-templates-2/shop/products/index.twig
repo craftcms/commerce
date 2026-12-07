@@ -1,0 +1,104 @@
+{% extends (_self|split('/')|first) ~ '/_private/layout' %}
+{#
+Lists products with Twig. “Add to cart” sends a `cartLinesAdd` mutation.
+#}
+
+{% set searchTerm = craft.app.request.getQueryParam('search') %}
+
+{% block main %}
+  <div class="sm:flex">
+    <div class="sm:w-1/3 w-full">
+      <h1 class="text-3xl">{{ 'Products'|t }}</h1>
+    </div>
+    <form method="get" class="flex-grow flex">
+      {{ input('text', 'search', searchTerm, {
+        placeholder: 'Search products…'|t,
+        class: 'flex-grow mr-4 border border-gray-200 hover:border-gray-500 rounded px-4 py-2',
+      }) }}
+      <button type="submit" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">{{ 'Search'|t }}</button>
+    </form>
+  </div>
+
+  {% paginate craft.products().limit(6).search(searchTerm) as pageInfo, products %}
+
+  <div class="my-6 grid gap-3 gap-y-9 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    {% for product in products %}
+      {% set productUrl = siteUrl(shopPath ~ '/products/product', { slug: product.slug }) %}
+      <div class="bg-gray-50 rounded hover:shadow-md">
+        <a href="{{ productUrl }}" class="block bg-gray-200 h-36 rounded-t"></a>
+        <div class="m-4">
+          <div class="flex justify-between text-lg mb-2">
+            <a class="leading-tight text-blue-600 hover:text-blue-800" href="{{ productUrl }}">{{ product.title }}</a>
+            <span>{{ product.defaultPriceAsCurrency }}</span>
+          </div>
+
+          <form data-add-to-cart data-product="{{ product.title }}" class="mt-6">
+            <div class="text-right text-xs text-gray-400">
+              {{ '{total} variant(s)'|t({ total: product.variants|length }) }}
+            </div>
+            <div style="overflow-y: auto; max-height: 6rem;">
+              {% for variant in product.variants %}
+                <label class="flex w-full items-center">
+                  {{ input('radio', 'purchasableId', variant.id, {
+                    checked: loop.first,
+                    disabled: not variant.availableForPurchase,
+                    class: not variant.getIsAvailable() ? 'opacity-10',
+                  }) }}
+                  <span class="pl-1">
+                    {{ variant.sku }}
+                    {% if variant.hasInventory and variant.inventoryTracked %}
+                      ({{ variant.stock ? '{stock} available'|t({ stock: variant.stock }) : 'out of stock'|t }})
+                    {% endif %}
+                  </span>
+                  <span class="ml-auto">
+                    {% if variant.onPromotion %}<del class="text-gray-400 text-xs">{{ variant.priceAsCurrency }}</del>{% endif %}
+                    {{ variant.salePriceAsCurrency }}
+                  </span>
+                </label>
+              {% endfor %}
+            </div>
+            <div class="mt-1 grid grid-cols-1 md:grid-cols-2 gap-1">
+              {{ input('number', 'qty', 1, {
+                min: 1,
+                step: 1,
+                class: 'border border-gray-200 hover:border-gray-500 px-4 py-2 rounded',
+              }) }}
+              <button type="submit" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">{{ 'Add to cart'|t }}</button>
+            </div>
+            <label class="block mt-1">
+              {{ input('checkbox', 'giftWrapped', 'yes') }}
+              {{ 'Gift wrap item'|t }}
+            </label>
+          </form>
+        </div>
+      </div>
+    {% else %}
+      <p>{{ 'No products found.'|t }}</p>
+    {% endfor %}
+  </div>
+
+  {% if pageInfo.totalPages > 1 %}
+    <div class="flex justify-between">
+      {% if pageInfo.prevUrl %}<a class="text-blue-600" href="{{ pageInfo.prevUrl }}">← {{ 'Previous'|t }}</a>{% else %}<span></span>{% endif %}
+      <span class="text-gray-500">{{ 'Page {current} of {total}'|t({ current: pageInfo.currentPage, total: pageInfo.totalPages }) }}</span>
+      {% if pageInfo.nextUrl %}<a class="text-blue-600" href="{{ pageInfo.nextUrl }}">{{ 'Next'|t }} →</a>{% else %}<span></span>{% endif %}
+    </div>
+  {% endif %}
+
+  <script>
+    document.querySelectorAll('[data-add-to-cart]').forEach(form => {
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const data = new FormData(form);
+        const line = {
+          purchasableId: Number(data.get('purchasableId')),
+          qty: Number(data.get('qty')),
+        };
+        if (data.get('giftWrapped')) {
+          line.options = {giftWrapped: 'yes'};
+        }
+        Storefront.run(form, () => Storefront.addLines([line]), `${form.dataset.product} added to cart.`);
+      });
+    });
+  </script>
+{% endblock %}
