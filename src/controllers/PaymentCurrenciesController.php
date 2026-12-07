@@ -13,6 +13,7 @@ use craft\commerce\errors\CurrencyException;
 use craft\commerce\helpers\DebugPanel;
 use craft\commerce\models\PaymentCurrency;
 use craft\commerce\Plugin;
+use craft\commerce\records\PaymentCurrency as PaymentCurrencyRecord;
 use craft\helpers\Cp;
 use craft\helpers\Html;
 use craft\i18n\Formatter;
@@ -21,6 +22,7 @@ use yii\base\InvalidConfigException;
 use yii\db\Exception as DbException;
 use yii\web\BadRequestHttpException;
 use yii\web\HttpException;
+use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
@@ -153,6 +155,12 @@ class PaymentCurrenciesController extends BaseStoreManagementController
         $currency->id = $this->request->getBodyParam('currencyId');
         $currency->storeId = $this->request->getBodyParam('storeId');
         $this->requireStoreAccess($currency->storeId);
+
+        // An existing payment currency has to belong to the posted store, so another store's payment currency can't be edited or moved
+        if ($currency->id && !Plugin::getInstance()->getPaymentCurrencies()->getPaymentCurrencyById((int)$currency->id, $currency->storeId)) {
+            throw new NotFoundHttpException('Payment currency not found');
+        }
+
         $currency->iso = $this->request->getBodyParam('iso');
         $currency->rate = $this->request->getBodyParam('rate', 1);
 
@@ -179,9 +187,10 @@ class PaymentCurrenciesController extends BaseStoreManagementController
 
         $id = $this->request->getRequiredBodyParam('id');
 
-        $currency = Plugin::getInstance()->getPaymentCurrencies()->getPaymentCurrencyById($id);
+        // Look it up in every store, not just the current one, so another store's payment currency can't skip the store check
+        $currency = PaymentCurrencyRecord::findOne((int)$id);
         if ($currency) {
-            $this->requireStoreAccess($currency->storeId);
+            $this->requireStoreAccess((int)$currency->storeId);
         }
 
         if (!Plugin::getInstance()->getPaymentCurrencies()->deletePaymentCurrencyById($id)) {

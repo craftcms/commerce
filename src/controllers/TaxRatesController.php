@@ -25,6 +25,7 @@ use yii\base\InvalidConfigException;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
 use yii\web\HttpException;
+use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
@@ -284,6 +285,12 @@ JS;
         $taxRate->id = $this->request->getBodyParam('taxRateId');
         $taxRate->storeId = $this->request->getBodyParam('storeId');
         $this->requireStoreAccess($taxRate->storeId);
+
+        // An existing tax rate has to belong to the posted store, so another store's tax rate can't be edited or moved
+        if ($taxRate->id && !Plugin::getInstance()->getTaxRates()->getTaxRateById((int)$taxRate->id, $taxRate->storeId)) {
+            throw new NotFoundHttpException('Tax rate not found');
+        }
+
         $taxRate->name = $this->request->getBodyParam('name');
         $taxRate->code = $this->request->getBodyParam('code');
         $taxRate->include = (bool)$this->request->getBodyParam('include');
@@ -328,9 +335,10 @@ JS;
 
         $id = $this->request->getRequiredBodyParam('id');
 
-        $taxRate = Plugin::getInstance()->getTaxRates()->getTaxRateById($id);
+        // Look it up in every store, not just the current one, so another store's tax rate can't skip the store check
+        $taxRate = TaxRateRecord::findOne((int)$id);
         if ($taxRate) {
-            $this->requireStoreAccess($taxRate->storeId);
+            $this->requireStoreAccess((int)$taxRate->storeId);
         }
 
         Plugin::getInstance()->getTaxRates()->deleteTaxRateById($id);

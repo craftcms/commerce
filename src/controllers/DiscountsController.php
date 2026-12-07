@@ -39,6 +39,7 @@ use yii\db\Exception;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
 use yii\web\HttpException;
+use yii\web\NotFoundHttpException;
 use yii\web\Response;
 use function explode;
 
@@ -409,6 +410,12 @@ JS;
 
         $discount->storeId = $this->request->getBodyParam('storeId');
         $this->requireStoreAccess($discount->storeId);
+
+        // An existing discount has to belong to the posted store, so another store's discount can't be edited or moved
+        if ($discount->id && !Plugin::getInstance()->getDiscounts()->getDiscountById((int)$discount->id, $discount->storeId)) {
+            throw new NotFoundHttpException('Discount not found');
+        }
+
         $discount->name = $this->request->getBodyParam('name');
         $discount->description = $this->request->getBodyParam('description');
         $discount->enabled = (bool)$this->request->getBodyParam('enabled');
@@ -572,10 +579,27 @@ JS;
         $this->requireAcceptsJson();
 
         $ids = Json::decode($this->request->getRequiredBodyParam('ids'));
+        if (!is_array($ids)) {
+            throw new BadRequestHttpException('Invalid discount IDs');
+        }
+
         $key = $this->request->getBodyParam('startPosition');
 
         $idsOrdered = [];
         foreach ($ids as $id) {
+            // Only accept integer IDs of discounts in stores the user can manage
+            if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
+                throw new BadRequestHttpException('Invalid discount IDs');
+            }
+
+            $discount = DiscountRecord::findOne((int)$id);
+            if (!$discount) {
+                throw new NotFoundHttpException('Discount not found');
+            }
+
+            $this->requireStoreAccess((int)$discount->storeId);
+            $id = (int)$id;
+
             // Temporary -1 because the `reorderDiscounts()` method will increment the key before saving.
             // @TODO Remove the `$key - 1` offset once `reorderDiscounts()` can be changed to not pre-increment the key (Commerce 6.0)
             $idsOrdered[$key - 1] = $id;
@@ -602,6 +626,13 @@ JS;
         $id = $this->request->getRequiredBodyParam('id');
         $page = $this->request->getRequiredBodyParam('page');
         $perPage = $this->request->getRequiredBodyParam('perPage');
+
+        $discount = DiscountRecord::findOne((int)$id);
+        if (!$discount) {
+            throw new NotFoundHttpException('Discount not found');
+        }
+
+        $this->requireStoreAccess((int)$discount->storeId);
 
         // @TODO Scope discount move-to-page operations by `storeId` so reordering only affects the active store
 
@@ -633,9 +664,10 @@ JS;
         }
 
         foreach ($ids as $id) {
-            $discount = Plugin::getInstance()->getDiscounts()->getDiscountById($id);
+            // Look it up in every store, not just the current one, so another store's discount can't skip the store check
+            $discount = DiscountRecord::findOne((int)$id);
             if ($discount) {
-                $this->requireStoreAccess($discount->storeId);
+                $this->requireStoreAccess((int)$discount->storeId);
             }
 
             Plugin::getInstance()->getDiscounts()->deleteDiscountById($id);
@@ -669,9 +701,10 @@ JS;
             return $this->asFailure(Craft::t('commerce', 'Type not in allowed options.'));
         }
 
-        $discount = Plugin::getInstance()->getDiscounts()->getDiscountById($id);
+        // Look it up in every store, not just the current one, so another store's discount can't skip the store check
+        $discount = DiscountRecord::findOne((int)$id);
         if ($discount) {
-            $this->requireStoreAccess($discount->storeId);
+            $this->requireStoreAccess((int)$discount->storeId);
         }
 
         match ($type) {
