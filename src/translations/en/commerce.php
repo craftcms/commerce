@@ -701,6 +701,7 @@ return [
     'Move' => 'Move',
     'Movement from deactivated inventory location' => 'Movement from deactivated inventory location',
     'Movement' => 'Movement',
+    'Must be signed in' => 'Must be signed in',
     'Must have at least one variant.' => 'Must have at least one variant.',
     'Name Field' => 'Name Field',
     'Name' => 'Name',

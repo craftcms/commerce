@@ -12,7 +12,12 @@ use Craft;
 use craft\commerce\controllers\CartController;
 use craft\commerce\elements\conditions\customers\CatalogPricingRuleCustomerCondition;
 use craft\commerce\elements\conditions\customers\DiscountCustomerCondition;
+use craft\commerce\elements\conditions\customers\ShippingMethodCustomerCondition;
+use craft\commerce\elements\conditions\customers\ShippingRuleCustomerCondition;
 use craft\commerce\elements\conditions\customers\SignedInConditionRule;
+use craft\commerce\elements\conditions\orders\CustomerConditionRule;
+use craft\commerce\elements\conditions\orders\DiscountOrderCondition;
+use craft\commerce\elements\conditions\orders\GatewayOrderCondition;
 use craft\commerce\elements\conditions\purchasables\SkuConditionRule;
 use craft\commerce\elements\conditions\users\DiscountGroupConditionRule;
 use craft\commerce\elements\conditions\variants\CatalogPricingRuleVariantCondition;
@@ -198,6 +203,86 @@ class CustomerConditionLoginTest extends Unit
 
         // The rule matches customers with an account when a store admin edits the order
         self::assertSame(74.39, $this->_cpOrderTotal($member));
+    }
+
+    /**
+     * @dataProvider requireCustomerLoginDataProvider
+     */
+    public function testGatewayCustomerConditionRule(bool $requireSignedIn): void
+    {
+        $member = $this->_member();
+        $condition = Craft::$app->getConditions()->createCondition([
+            'class' => GatewayOrderCondition::class,
+            'conditionRules' => [
+                ['class' => CustomerConditionRule::class, 'operator' => 'in', 'values' => [(string)$member->id], 'requireSignedIn' => $requireSignedIn],
+            ],
+        ]);
+        self::assertSame($requireSignedIn, $condition->getConfig()['conditionRules'][0]['requireSignedIn']);
+
+        $order = new Order(['storeId' => 1, 'customerId' => $member->id]);
+
+        // A guest who entered the member’s email, on a site URL and on a control panel URL
+        self::assertSame(!$requireSignedIn, $condition->matchElement($order));
+        Craft::$app->getRequest()->setIsCpRequest(true);
+        self::assertSame(!$requireSignedIn, $condition->matchElement($order));
+
+        // A store manager editing the order in the control panel
+        Craft::$app->getUser()->setIdentity(User::find()->admin()->one());
+        self::assertTrue($condition->matchElement($order));
+        Craft::$app->getRequest()->setIsCpRequest(false);
+
+        // The member themselves
+        Craft::$app->getUser()->setIdentity($member);
+        self::assertTrue($condition->matchElement($order));
+        Craft::$app->getUser()->setIdentity(null);
+
+        // Completed orders keep matching, such as when a gateway webhook completes them
+        $order->isCompleted = true;
+        self::assertTrue($condition->matchElement($order));
+    }
+
+    public function testCustomerConditionRuleIgnoresSignedInOutsideGateways(): void
+    {
+        $member = $this->_member();
+        $condition = Craft::$app->getConditions()->createCondition([
+            'class' => DiscountOrderCondition::class,
+            'storeId' => 1,
+            'conditionRules' => [
+                ['class' => CustomerConditionRule::class, 'operator' => 'in', 'values' => [(string)$member->id], 'requireSignedIn' => true],
+            ],
+        ]);
+
+        self::assertArrayNotHasKey('requireSignedIn', $condition->getConfig()['conditionRules'][0]);
+        self::assertTrue($condition->matchElement(new Order(['storeId' => 1, 'customerId' => $member->id])));
+    }
+
+    /**
+     * @dataProvider shippingCustomerConditionDataProvider
+     */
+    public function testShippingCustomerConditionSignedIn(string $conditionClass): void
+    {
+        $condition = Craft::$app->getConditions()->createCondition([
+            'class' => $conditionClass,
+            'conditionRules' => [
+                ['class' => SignedInConditionRule::class, 'value' => true],
+            ],
+        ]);
+        // Rules that aren’t selectable are dropped
+        self::assertCount(1, $condition->getConditionRules());
+
+        $member = $this->_member();
+        self::assertFalse($condition->matchElement($member));
+
+        Craft::$app->getUser()->setIdentity($member);
+        self::assertTrue($condition->matchElement($member));
+    }
+
+    public function shippingCustomerConditionDataProvider(): array
+    {
+        return [
+            'shipping method' => [ShippingMethodCustomerCondition::class],
+            'shipping rule' => [ShippingRuleCustomerCondition::class],
+        ];
     }
 
     public function testSaleUserGroups(): void
