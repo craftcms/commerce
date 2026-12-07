@@ -53,10 +53,12 @@ use craft\commerce\gql\interfaces\elements\Order as GqlOrderInterface;
 use craft\commerce\gql\interfaces\elements\Product as GqlProductInterface;
 use craft\commerce\gql\interfaces\elements\Transfer as GqlTransferInterface;
 use craft\commerce\gql\interfaces\elements\Variant as GqlVariantInterface;
+use craft\commerce\gql\mutations\Cart as GqlCartMutations;
 use craft\commerce\gql\mutations\Donation as GqlDonationMutations;
 use craft\commerce\gql\mutations\Order as GqlOrderMutations;
 use craft\commerce\gql\mutations\Product as GqlProductMutations;
 use craft\commerce\gql\mutations\Transfer as GqlTransferMutations;
+use craft\commerce\gql\queries\Cart as GqlCartQueries;
 use craft\commerce\gql\queries\Donation as GqlDonationQueries;
 use craft\commerce\gql\queries\Order as GqlOrderQueries;
 use craft\commerce\gql\queries\Product as GqlProductQueries;
@@ -148,6 +150,7 @@ use craft\events\DefineConsoleActionsEvent;
 use craft\events\DefineEditUserScreensEvent;
 use craft\events\DefineFieldLayoutFieldsEvent;
 use craft\events\DeleteSiteEvent;
+use craft\events\ExecuteGqlQueryEvent;
 use craft\events\PopulateElementsEvent;
 use craft\events\RebuildConfigEvent;
 use craft\events\RegisterCacheOptionsEvent;
@@ -1072,7 +1075,24 @@ class Plugin extends BasePlugin
                 GqlDonationQueries::getQueries(),
                 GqlTransferQueries::getQueries(),
                 GqlSettingsQueries::getQueries(),
+                GqlCartQueries::getQueries(),
             );
+        });
+
+        // Carts are per customer, but Craft’s result cache only varies by the user’s permissions
+        $cachingEnabled = null;
+        Event::on(Gql::class, Gql::EVENT_BEFORE_EXECUTE_GQL_QUERY, static function(ExecuteGqlQueryEvent $event) use (&$cachingEnabled) {
+            if (preg_match('/\b(cart|currentCart)\b/', $event->query)) {
+                $generalConfig = Craft::$app->getConfig()->getGeneral();
+                $cachingEnabled = $generalConfig->enableGraphqlCaching;
+                $generalConfig->enableGraphqlCaching = false;
+            }
+        });
+        Event::on(Gql::class, Gql::EVENT_AFTER_EXECUTE_GQL_QUERY, static function() use (&$cachingEnabled) {
+            if ($cachingEnabled !== null) {
+                Craft::$app->getConfig()->getGeneral()->enableGraphqlCaching = $cachingEnabled;
+                $cachingEnabled = null;
+            }
         });
     }
 
@@ -1088,6 +1108,7 @@ class Plugin extends BasePlugin
                 GqlOrderMutations::getMutations(),
                 GqlDonationMutations::getMutations(),
                 GqlTransferMutations::getMutations(),
+                GqlCartMutations::getMutations(),
             );
         });
     }
@@ -1194,6 +1215,24 @@ class Plugin extends BasePlugin
                 ];
             }
             $mutationComponents[Craft::t('commerce', 'Orders')] = $orderMutations;
+
+            // The storefront’s cart API, meant for the public schema. Every signed-in customer can use their own carts.
+            $cartComponents = [];
+            $cartMutations = [];
+            foreach (Plugin::getInstance()->getStores()->getAllStores() as $store) {
+                $storeName = $store->getName();
+                $cartComponents["carts.$store->uid:read"] = [
+                    'label' => Craft::t('commerce', 'Query for carts in the “{store}” store', ['store' => $storeName]),
+                    'authenticated' => true,
+                    'info' => Craft::t('commerce', 'Guest carts can be used by anyone with their number. Carts that belong to a customer with an account can only be used by that customer.'),
+                ];
+                $cartMutations["carts.$store->uid:save"] = [
+                    'label' => Craft::t('commerce', 'Edit carts in the “{store}” store', ['store' => $storeName]),
+                    'authenticated' => true,
+                ];
+            }
+            $queryComponents[Craft::t('commerce', 'Carts')] = $cartComponents;
+            $mutationComponents[Craft::t('commerce', 'Carts')] = $cartMutations;
 
             $queryComponents[Craft::t('commerce', 'Orders')] = $orderComponents + [
                 'settings.orderstatuses:read' => [
