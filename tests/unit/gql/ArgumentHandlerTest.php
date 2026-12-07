@@ -12,9 +12,9 @@ use Craft;
 use craft\commerce\gql\handlers\ForCustomer;
 use craft\commerce\gql\handlers\HasProduct;
 use craft\commerce\gql\handlers\HasVariant;
+use craft\elements\User;
 use craft\gql\ArgumentManager;
 use craft\gql\handlers\RelatedEntries;
-use craft\elements\User;
 use craft\models\GqlSchema;
 use UnitTester;
 
