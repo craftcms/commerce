@@ -616,6 +616,134 @@ class MutationsTest extends TestCase
         self::assertSame([['sku' => 'hct-white'], ['sku' => 'hct-blue']], $products[$first]);
     }
 
+    public function testGuestCartMutations(): void
+    {
+        $schema = $this->cartSchema();
+        $white = Variant::find()->sku('hct-white')->one()->id;
+        $blue = Variant::find()->sku('hct-blue')->one()->id;
+
+        $result = $this->execute($schema, "mutation {
+            cartCreate(email: \"guest-cart@example.com\", lines: [{purchasableId: $white, qty: 2}]) {
+                cart { number email lineItems { id sku qty } } userErrors { field message }
+            }
+        }");
+        $payload = $result['data']['cartCreate'] ?? null;
+        self::assertSame([], $payload['userErrors'] ?? null, json_encode($result));
+        $number = $payload['cart']['number'];
+        self::assertSame('guest-cart@example.com', $payload['cart']['email']);
+        $whiteLineId = $payload['cart']['lineItems'][0]['id'];
+
+        // Adding the same purchasable adds to its line; a new one gets its own
+        $lines = $this->execute($schema, "mutation {
+            cartLinesAdd(number: \"$number\", lines: [{purchasableId: $white, qty: 3}, {purchasableId: $blue}]) {
+                cart { lineItems { id sku qty } } userErrors { message }
+            }
+        }")['data']['cartLinesAdd']['cart']['lineItems'];
+        self::assertEquals(['hct-white' => 5, 'hct-blue' => 1], array_column($lines, 'qty', 'sku'));
+
+        // A quantity of 0 removes the line
+        $lines = $this->execute($schema, "mutation {
+            cartLinesUpdate(number: \"$number\", lines: [{id: $whiteLineId, qty: 0}]) { cart { lineItems { sku } } }
+        }")['data']['cartLinesUpdate']['cart']['lineItems'];
+        self::assertSame([['sku' => 'hct-blue']], $lines);
+
+        // Invalid input comes back as user errors and changes nothing
+        $payload = $this->execute($schema, "mutation {
+            cartShippingMethodUpdate(number: \"$number\", shippingMethodHandle: \"nope\") { cart { shippingMethodHandle } userErrors { field } }
+        }")['data']['cartShippingMethodUpdate'];
+        self::assertSame([['field' => 'shippingMethodHandle']], $payload['userErrors']);
+        self::assertNull(Order::find()->number($number)->one()->shippingMethodHandle);
+
+        // A partial address is enough for an estimate; a full one can be copied to the billing address
+        $cart = $this->execute($schema, "mutation {
+            cartAddressesUpdate(number: \"$number\", estimatedShippingAddress: {countryCode: \"US\", postalCode: \"97201\"}) {
+                cart { estimatedShippingAddress { countryCode postalCode } shippingAddress { countryCode } } userErrors { message }
+            }
+        }")['data']['cartAddressesUpdate'];
+        self::assertSame([], $cart['userErrors']);
+        self::assertSame(['countryCode' => 'US', 'postalCode' => '97201'], $cart['cart']['estimatedShippingAddress']);
+        self::assertNull($cart['cart']['shippingAddress']);
+
+        $result = $this->execute($schema, "mutation {
+            cartAddressesUpdate(number: \"$number\", billingSameAsShipping: true, shippingAddress: {
+                countryCode: \"US\", administrativeArea: \"OR\", locality: \"Portland\", postalCode: \"97201\", addressLine1: \"1 Main St\"
+            }) { cart { shippingAddress { locality } billingAddress { locality } } userErrors { message } }
+        }");
+        self::assertSame([], $result['data']['cartAddressesUpdate']['userErrors'] ?? null, json_encode($result));
+        self::assertSame(['shippingAddress' => ['locality' => 'Portland'], 'billingAddress' => ['locality' => 'Portland']], $result['data']['cartAddressesUpdate']['cart']);
+
+        // An invalid coupon is removed with a notice, which can then be cleared
+        $notices = $this->execute($schema, "mutation {
+            cartCouponCodeUpdate(number: \"$number\", couponCode: \"NOPE\") { cart { couponCode notices { type } } }
+        }")['data']['cartCouponCodeUpdate']['cart'];
+        self::assertSame(['couponCode' => null, 'notices' => [['type' => 'invalidCouponRemoved']]], $notices);
+        $notices = $this->execute($schema, "mutation { cartNoticesClear(number: \"$number\") { cart { notices { type } } } }");
+        self::assertSame([], $notices['data']['cartNoticesClear']['cart']['notices']);
+
+        // Anyone with a guest cart’s number can read it
+        self::assertSame($number, $this->execute($schema, "{ cart(number: \"$number\") { number } }")['data']['cart']['number']);
+    }
+
+    public function testCartsOfCustomersWithAccountsAreTheirsAlone(): void
+    {
+        $owner = Craft::$app->getUsers()->getUserByUsernameOrEmail('customer1@crafttest.com');
+        $other = Craft::$app->getUsers()->getUserByUsernameOrEmail('customer2@crafttest.com');
+        $white = Variant::find()->sku('hct-white')->one()->id;
+
+        $number = $this->execute($this->cartSchema($owner), "mutation {
+            cartCreate(lines: [{purchasableId: $white}]) { cart { number email } }
+        }")['data']['cartCreate']['cart']['number'];
+        self::assertSame($owner->id, Order::find()->number($number)->one()->getCustomerId());
+
+        $query = "{ cart(number: \"$number\") { number } }";
+        $mutation = "mutation { cartCouponCodeUpdate(number: \"$number\", couponCode: \"x\") { cart { number } } }";
+
+        foreach ([null, $other] as $requester) {
+            $schema = $this->cartSchema($requester);
+            self::assertNull($this->execute($schema, $query)['data']['cart']);
+            self::assertSame('No such cart exists', $this->execute($schema, $mutation)['errors'][0]['message'] ?? null);
+        }
+
+        $schema = $this->cartSchema($owner);
+        self::assertSame($number, $this->execute($schema, $query)['data']['cart']['number']);
+        self::assertSame($number, $this->execute($schema, '{ currentCart { number } }')['data']['currentCart']['number']);
+
+        // Signed-in customers’ email comes from their account
+        $payload = $this->execute($schema, "mutation {
+            cartEmailUpdate(number: \"$number\", email: \"else@example.com\") { userErrors { field } }
+        }")['data']['cartEmailUpdate'];
+        self::assertSame([['field' => 'email']], $payload['userErrors']);
+
+        // Completed orders aren’t carts, even to their customer
+        $completed = Order::find()->isCompleted()->customerId($owner->id)->one()->number;
+        self::assertNull($this->execute($schema, "{ cart(number: \"$completed\") { number } }")['data']['cart']);
+    }
+
+    public function testCartApiIsLimitedToTheSchemasStores(): void
+    {
+        $white = Variant::find()->sku('hct-white')->one()->id;
+        $number = $this->execute($this->cartSchema(), "mutation {
+            cartCreate(lines: [{purchasableId: $white}]) { cart { number } }
+        }")['data']['cartCreate']['cart']['number'];
+
+        $otherStore = Plugin::getInstance()->getStores()->getAllStores()->first(fn($store) => !$store->primary);
+        self::assertNotNull($otherStore);
+        $schema = $this->schema(["carts.$otherStore->uid:read", "carts.$otherStore->uid:save"]);
+        self::assertNull($this->execute($schema, "{ cart(number: \"$number\") { number } }")['data']['cart']);
+
+        // Without the scope, there’s no cart API at all
+        $result = $this->execute($this->schema([]), "{ cart(number: \"$number\") { number } }");
+        self::assertNotEmpty($result['errors'] ?? null);
+    }
+
+    private function cartSchema(?\craft\elements\User $user = null): GqlSchema
+    {
+        $storeUid = Plugin::getInstance()->getStores()->getPrimaryStore()->uid;
+        $schema = $this->schema(["carts.$storeUid:read", "carts.$storeUid:save"]);
+        $schema->user = $user;
+        return $schema;
+    }
+
     private function schema(array $scope): GqlSchema
     {
         $scope[] = 'sites.' . Craft::$app->getSites()->getPrimarySite()->uid . ':read';

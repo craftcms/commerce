@@ -18,6 +18,8 @@
 - Added “Checkouts” settings (Commerce → Settings → Checkouts), stored in project config, for configuring the hosted checkout’s appearance, return and “Continue shopping” URLs (the return URL can include `{number}`, `{shortNumber}`, and `{id}`), allowed stores, allowed gateways, partial payments, billing address requirement, and an order condition that stops payment for orders that don’t match.
 - Craft Commerce now creates a default checkout on install, with only the Dummy gateway allowed.
 - The hosted checkout shows line items’ thumbnails, using the “Thumbnail Source” of their variant’s field layout, or of their product’s if the variant doesn’t have one.
+- Added a storefront cart GraphQL API, enabled via new per-store “Carts” schema components meant for the public schema. It adds the `cart` and `currentCart` queries, a `Cart` type, and the `cartCreate`, `cartLinesAdd`, `cartLinesUpdate`, `cartLinesRemove`, `cartCouponCodeUpdate`, `cartEmailUpdate`, `cartAddressesUpdate`, `cartNoticesClear`, `cartShippingMethodUpdate`, `cartGatewayUpdate`, and `cartFieldsUpdate` mutations, which return the cart along with any `userErrors`. Guest carts can be used by anyone with their number; carts that belong to a customer with an account can only be used by that customer.
+- Added the `commerce/storefront/graphql` action, which runs the storefront cart API as the current session’s user and cart, for front ends that don’t use OAuth.
 
 ### Extensibility
 
@@ -33,10 +35,13 @@
 - Added `craft\commerce\gql\interfaces\elements\Donation`.
 - Added `craft\commerce\gql\interfaces\elements\Order`.
 - Added `craft\commerce\gql\interfaces\elements\Transfer`.
+- Added `craft\commerce\controllers\StorefrontController`.
+- Added `craft\commerce\gql\mutations\Cart`.
 - Added `craft\commerce\gql\mutations\Donation`.
 - Added `craft\commerce\gql\mutations\Order`.
 - Added `craft\commerce\gql\mutations\Product`.
 - Added `craft\commerce\gql\mutations\Transfer`.
+- Added `craft\commerce\gql\queries\Cart`.
 - Added `craft\commerce\gql\queries\Donation`.
 - Added `craft\commerce\gql\queries\Order`.
 - Added `craft\commerce\gql\queries\Settings`.
@@ -44,11 +49,14 @@
 - Added `craft\commerce\gql\resolvers\elements\Donation`.
 - Added `craft\commerce\gql\resolvers\elements\Order`.
 - Added `craft\commerce\gql\resolvers\elements\Transfer`.
+- Added `craft\commerce\gql\resolvers\mutations\Cart`.
 - Added `craft\commerce\gql\resolvers\mutations\Donation`.
 - Added `craft\commerce\gql\resolvers\mutations\Order`.
 - Added `craft\commerce\gql\resolvers\mutations\Product`.
 - Added `craft\commerce\gql\resolvers\mutations\Transfer`.
 - Added `craft\commerce\gql\resolvers\mutations\Variant`.
+- Added `craft\commerce\gql\types\Cart`.
+- Added `craft\commerce\gql\types\CartPayload`.
 - Added `craft\commerce\gql\types\elements\Donation`.
 - Added `craft\commerce\gql\types\elements\Order`.
 - Added `craft\commerce\gql\types\elements\Transfer`.
@@ -58,6 +66,7 @@
 - Added `craft\commerce\gql\types\generators\TransferType`.
 - Added `craft\commerce\gql\types\generators\VariantType::generateType()`.
 - Added `craft\commerce\gql\types\input\Address`.
+- Added `craft\commerce\gql\types\input\CartLine`.
 - Added `craft\commerce\gql\types\input\LineItem`.
 - Added `craft\commerce\gql\types\input\TransferDetail`.
 - Added `craft\commerce\gql\types\LineItem`.
