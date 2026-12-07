@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
+- When a customer logs in and a previous cart is restored for them, the cart now gets a new cart number.
+- Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
 - Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) session fixation vulnerability. (GHSA-573h-88w5-5pm4)
-- When a customer logs in and a previous cart is restored for them, the cart now gets a new cart number. (GHSA-573h-88w5-5pm4)
 
 ## 5.7.9 - 2026-11-18
 
