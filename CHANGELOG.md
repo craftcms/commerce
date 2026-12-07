@@ -4,6 +4,7 @@
 
 - Improved the performance of inventory level queries on MySQL. ([#4494](https://github.com/craftcms/commerce/issues/4494))
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a bug where links in the HTML versions of the default PDF download and cart recovery emails were double-encoded. ([#4506](https://github.com/craftcms/commerce/issues/4506))
 
 ## 5.7.9 - 2026-11-18
 
