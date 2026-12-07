@@ -266,10 +266,11 @@ class Purchasables extends Component
     public function getPurchasableById(int $purchasableId, ?int $siteId = null, int|false|null $forCustomer = null): ?PurchasableInterface
     {
         $siteId ??= Craft::$app->getSites()->getCurrentSite()->id;
+        // `null` means the current user, who can change during a request, so resolve it before keying the cache
+        $forCustomer ??= Craft::$app->getUser()->getIdentity()?->id ?? false;
         // Prices depend on the site and customer, so they're part of the key
         $cacheKey = sprintf('%d-%d-%s', $purchasableId, $siteId, match (true) {
             $forCustomer === false => 'false',
-            $forCustomer === null => 'null',
             default => (string)$forCustomer,
         });
 
