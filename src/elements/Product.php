@@ -2218,7 +2218,7 @@ JS, [
         if (!$this->getIsDraft()) {
             Plugin::getInstance()->getCatalogPricing()->createCatalogPricingJob([
                 'purchasableIds' => $this->getVariants()->pluck('id')->all(),
-                'storeId' => $this->storeId,
+                'storeId' => $this->getStore()->id,
             ]);
         }
 
