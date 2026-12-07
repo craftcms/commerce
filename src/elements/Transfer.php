@@ -178,7 +178,8 @@ class Transfer extends Element
             $this->setTransferStatus(TransferStatusType::RECEIVED);
         }
 
-        if ($this->getTotalReceived() > 0 && $this->getTotalReceived() < $this->getTotalQuantity()) {
+        // Compare each item rather than the totals, since a surplus on one item can make up the total while another is still outstanding
+        if ($this->getTotalReceived() > 0 && !$this->isAllReceived()) {
             $this->setTransferStatus(TransferStatusType::PARTIAL);
         }
     }

@@ -12,8 +12,11 @@ use Craft;
 use craft\base\Event;
 use craft\commerce\behaviors\CustomerBehavior;
 use craft\commerce\controllers\CartController;
+use craft\commerce\elements\Order;
 use craft\commerce\elements\Product;
 use craft\commerce\elements\Variant;
+use craft\commerce\gateways\Dummy;
+use craft\commerce\models\PaymentSource;
 use craft\commerce\models\Store;
 use craft\commerce\Plugin;
 use craft\commerce\services\Stores;
@@ -619,6 +622,85 @@ class CartTest extends Unit
                 false,
                 true,
             ],
+        ];
+    }
+
+    /**
+     * A saved payment source can only be set on a cart by the user it belongs to,
+     * even when the cart's customer is that user.
+     *
+     * @dataProvider paymentSourceOwnershipDataProvider
+     */
+    public function testPaymentSourceCanOnlyBeSetByItsOwner(string $currentUserHandle, bool $expectSet): void
+    {
+        $customerFixture = $this->tester->grabFixture('customer');
+        /** @var User $owner */
+        $owner = $customerFixture->getElement('customer1');
+        /** @var User $currentUser */
+        $currentUser = $customerFixture->getElement($currentUserHandle);
+
+        $gateways = Plugin::getInstance()->getGateways();
+        $gateway = $gateways->createGateway([
+            'type' => Dummy::class,
+            'name' => 'Payment Source Test Gateway',
+            'handle' => 'paymentSourceTestGateway',
+            'isFrontendEnabled' => true,
+        ]);
+        self::assertTrue($gateways->saveGateway($gateway));
+
+        $paymentSource = new PaymentSource([
+            'customerId' => $owner->id,
+            'gatewayId' => $gateway->id,
+            'token' => 'tok_test',
+            'description' => 'Test payment source',
+            'response' => '',
+        ]);
+        self::assertTrue(Plugin::getInstance()->getPaymentSources()->savePaymentSource($paymentSource));
+
+        // A cart whose customer is the payment source's owner, e.g. one a guest created with the owner's email
+        $cart = new Order([
+            'number' => Plugin::getInstance()->getCarts()->generateCartNumber(),
+            'orderSiteId' => Craft::$app->getSites()->getCurrentSite()->id,
+            'storeId' => Plugin::getInstance()->getStores()->getCurrentStore()->id,
+        ]);
+        $cart->setCustomer($owner);
+        self::assertTrue(Craft::$app->getElements()->saveElement($cart, false));
+
+        Craft::$app->getUser()->setIdentity(Craft::$app->getUsers()->getUserById($currentUser->id));
+        // CartController::init() caches the current user, so create the controller after logging in
+        $this->cartController = new CartController('cart', Plugin::getInstance());
+
+        $this->request->headers->set('Accept', 'application/json');
+        $this->request->headers->set('X-Http-Method-Override', 'POST');
+        $this->request->setBodyParams([
+            'number' => $cart->number,
+            'paymentSourceId' => $paymentSource->id,
+        ]);
+
+        $this->cartController->runAction('update-cart');
+
+        /** @var Order $savedCart */
+        $savedCart = Order::find()->id($cart->id)->isCompleted(false)->one();
+        if ($expectSet) {
+            self::assertSame($paymentSource->id, $savedCart->paymentSourceId);
+        } else {
+            self::assertNull($savedCart->paymentSourceId);
+        }
+
+        Craft::$app->getUser()->setIdentity(null);
+        Craft::$app->getElements()->deleteElement($savedCart, true);
+        Plugin::getInstance()->getPaymentSources()->deletePaymentSourceById($paymentSource->id);
+        $gateways->archiveGatewayById($gateway->id);
+    }
+
+    /**
+     * @return array[]
+     */
+    public function paymentSourceOwnershipDataProvider(): array
+    {
+        return [
+            'owner' => ['customer1', true],
+            'another customer' => ['customer2', false],
         ];
     }
 }
