@@ -1,0 +1,18 @@
+# Release Notes for Craft Commerce 5.8 (WIP)
+
+### Store Management
+
+- Added the “Commerce 6 Ready” utility, which lists what needs to be fixed or updated before upgrading to Commerce 6. ([#4416](https://github.com/craftcms/commerce/pull/4416))
+- The “Purchasable Categories” catalog pricing rule condition now selects entries, unless categories are already selected. ([#4416](https://github.com/craftcms/commerce/pull/4416))
+- Added the “Line Item SKU” order condition rule. ([#4486](https://github.com/craftcms/commerce/pull/4486))
+
+### Extensibility
+
+- Added `craft\commerce\utilities\Commerce6Ready`. ([#4416](https://github.com/craftcms/commerce/pull/4416))
+- Added `craft\commerce\elements\conditions\purchasables\CatalogPricingRulePurchasableCategoryConditionRule::getElementType()`. ([#4416](https://github.com/craftcms/commerce/pull/4416))
+- Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
+- Added `craft\commerce\elements\db\OrderQuery::lineItemSku()`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
+
+### System
+
+- Added Arabic, Croatian, Czech, Danish, Greek, Hebrew, Hungarian, Icelandic, Indonesian, Korean, Kyrgyz, Norwegian Nynorsk, Persian, Polish, Russian, Simplified Chinese, Spanish, Swedish, Swiss German, Thai, Turkish, Ukrainian, and Welsh translations.
