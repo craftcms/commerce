@@ -569,7 +569,9 @@ class Carts extends Component
         if ($currentCartInSession) {
             // Give the cart to the current customer if they are logging in and there are items in the cart
             // Call get cart as this will switch the user and save it if needed
+            // This session already holds the cart's number, so it keeps it.
             $this->getCart();
+            return;
         } elseif ($previousCartsWithLineItems) {
             // Restore previous cart that has line items
             $this->_cart = $previousCartsWithLineItems;
