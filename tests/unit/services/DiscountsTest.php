@@ -215,11 +215,11 @@ class DiscountsTest extends Unit
     }
 
     /**
-     * A guest can't use a customer's per-user-limited coupon through a control panel action URL.
+     * On a control panel request, only the customer or an order manager can use a customer's per-user-limited coupon.
      *
      * @throws Exception
      */
-    public function testCouponPerUserLimitOnCpRequestByGuest(): void
+    public function testCouponPerUserLimitOnCpRequest(): void
     {
         $this->updateOrderCoupon([
             'perUserLimit' => '5',
@@ -239,6 +239,26 @@ class DiscountsTest extends Unit
             );
 
             Craft::$app->getUser()->setIdentity(null);
+            $this->orderCouponAvailableTest(
+                ['couponCode' => 'discount_1', 'customerId' => $this->_user->id],
+                false,
+                'This coupon is for registered users and limited to 5 uses.'
+            );
+
+            // Logged-in non-customers, stubbed so the result doesn't depend on the edition
+            Craft::$app->getUser()->setIdentity($this->make(User::class, [
+                'id' => $this->_user->id + 1000,
+                'can' => fn(string $permission) => $permission === 'commerce-manageOrders',
+            ]));
+            $this->orderCouponAvailableTest(
+                ['couponCode' => 'discount_1', 'customerId' => $this->_user->id],
+                true
+            );
+
+            Craft::$app->getUser()->setIdentity($this->make(User::class, [
+                'id' => $this->_user->id + 1000,
+                'can' => fn(string $permission) => false,
+            ]));
             $this->orderCouponAvailableTest(
                 ['couponCode' => 'discount_1', 'customerId' => $this->_user->id],
                 false,
