@@ -119,7 +119,7 @@ class OrderCustomerTest extends Unit
 
     /**
      * @param bool $isSiteRequest
-     * @param string|null $loggedInEmail `'order-manager'` for an admin who isn't the customer, `'cp-user'` for a non-customer without order permissions
+     * @param string|null $loggedInEmail `'order-manager'` for an admin who isn't the customer, `'cp-user'` for a non-customer without order permissions, `'manager-without-cp'` for one with "commerce-manageOrders" but not "accessCp"
      * @param bool $isCompleted
      * @param bool $expectCustomer
      * @return void
@@ -142,6 +142,12 @@ class OrderCustomerTest extends Unit
         if ($loggedInEmail === 'order-manager') {
             $identity = clone Craft::$app->getUsers()->getUserByUsernameOrEmail('customer2@crafttest.com');
             $identity->admin = true;
+        } elseif ($loggedInEmail === 'manager-without-cp') {
+            // Has "commerce-manageOrders" but not "accessCp"
+            $identity = $this->make(User::class, [
+                'id' => Craft::$app->getUsers()->getUserByUsernameOrEmail('customer2@crafttest.com')->id,
+                'can' => fn(string $permission) => $permission === 'commerce-manageOrders',
+            ]);
         } elseif ($loggedInEmail === 'cp-user') {
             // A logged-in non-customer without "commerce-manageOrders", independent of the edition
             $identity = $this->make(User::class, [
@@ -175,11 +181,14 @@ class OrderCustomerTest extends Unit
             'cp-guest' => [false, null, false, false],
             'cp-order-manager' => [false, 'order-manager', false, true],
             'cp-user-without-manage-orders' => [false, 'cp-user', false, false],
+            'cp-order-manager-without-access-cp' => [false, 'manager-without-cp', false, false],
             'cp-customer-logged-in' => [false, 'customer1@crafttest.com', false, true],
         ];
     }
 
     /**
+     * A customer without an account can't log in, so anyone could have entered their email address.
+     *
      * @return void
      */
     public function testGetPricingCustomerForUncredentialedCustomer(): void
@@ -196,7 +205,7 @@ class OrderCustomerTest extends Unit
         ]));
 
         try {
-            self::assertSame($customer->id, $order->getPricingCustomer()?->id);
+            self::assertNull($order->getPricingCustomer());
         } finally {
             Craft::$app->set('request', $originalRequest);
         }

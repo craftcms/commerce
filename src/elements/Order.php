@@ -2668,8 +2668,8 @@ class Order extends Element implements HasStoreInterface
     /**
      * Returns the customer whose customer-specific prices and promotions can apply to the order.
      *
-     * On web requests, a credentialed customer is only returned for a cart if they are the logged-in user, or if the
-     * logged-in user is managing orders from the control panel.
+     * On web requests, a cart's customer is only returned if they are the logged-in user, or if the logged-in user is
+     * managing orders from the control panel. Customers without an account can't log in, so they never qualify there.
      *
      * @return User|null
      * @since 5.7.10
@@ -2678,7 +2678,7 @@ class Order extends Element implements HasStoreInterface
     {
         $customer = $this->getCustomer();
 
-        if (!$customer || $this->isCompleted || !$customer->getIsCredentialed()) {
+        if (!$customer || $this->isCompleted) {
             return $customer;
         }
 
@@ -2697,7 +2697,7 @@ class Order extends Element implements HasStoreInterface
         }
 
         // Public actions are also reachable via the control panel trigger, so a control panel request alone isn't enough
-        if ($request->getIsCpRequest() && $currentUser->can('commerce-manageOrders')) {
+        if ($request->getIsCpRequest() && $currentUser->can('accessCp') && $currentUser->can('commerce-manageOrders')) {
             return $customer;
         }
 

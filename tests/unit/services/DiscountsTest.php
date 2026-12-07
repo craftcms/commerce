@@ -248,7 +248,7 @@ class DiscountsTest extends Unit
             // Logged-in non-customers, stubbed so the result doesn't depend on the edition
             Craft::$app->getUser()->setIdentity($this->make(User::class, [
                 'id' => $this->_user->id + 1000,
-                'can' => fn(string $permission) => $permission === 'commerce-manageOrders',
+                'can' => fn(string $permission) => in_array($permission, ['accessCp', 'commerce-manageOrders'], true),
             ]));
             $this->orderCouponAvailableTest(
                 ['couponCode' => 'discount_1', 'customerId' => $this->_user->id],

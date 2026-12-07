@@ -1389,7 +1389,7 @@ SQL;
             if (!$request->getIsConsoleRequest()) {
                 $currentUser = Craft::$app->getUser()->getIdentity();
                 $isCustomerCurrentUser = ($currentUser && $currentUser->id == $user->id);
-                $isOrderManager = ($currentUser && $request->getIsCpRequest() && $currentUser->can('commerce-manageOrders'));
+                $isOrderManager = ($currentUser && $request->getIsCpRequest() && $currentUser->can('accessCp') && $currentUser->can('commerce-manageOrders'));
 
                 if (!$isCustomerCurrentUser && !$isOrderManager) {
                     return false;
