@@ -56,6 +56,7 @@ class CatalogPricingRulePurchasableCategoryConditionRule extends BaseConditionRu
      * Returns the element type the rule selects.
      *
      * Rules with categories selected keep selecting categories, so existing selections aren't lost.
+     * Rules with nothing selected select categories until no category groups are left.
      * Every other rule selects entries, which is the only option in Commerce 6.
      *
      * @return class-string<Category|Entry>
@@ -63,11 +64,11 @@ class CatalogPricingRulePurchasableCategoryConditionRule extends BaseConditionRu
      */
     public function getElementType(): string
     {
-        if (!empty($this->elementIds) && Category::find()->id($this->elementIds)->status(null)->site('*')->exists()) {
-            return Category::class;
-        }
+        $hasCategories = empty($this->elementIds)
+            ? !empty(Craft::$app->getCategories()->getAllGroupIds())
+            : Category::find()->id($this->elementIds)->status(null)->site('*')->exists();
 
-        return Entry::class;
+        return $hasCategories ? Category::class : Entry::class;
     }
 
 
