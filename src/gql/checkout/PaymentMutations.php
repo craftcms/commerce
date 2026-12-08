@@ -51,14 +51,14 @@ class PaymentMutations
         $lockName = "order:$number";
 
         if (!$mutex->acquire($lockName, 10)) {
-            throw new UserError('Your cart is busy. Please try again.');
+            throw new UserError(Craft::t('commerce', 'Your cart is busy. Please try again.'));
         }
 
         try {
             $cart = CartMutations::reloadCart($number);
 
             if ($cart->isCompleted) {
-                throw new UserError('This order has already been placed.');
+                throw new UserError(Craft::t('commerce', 'This order has already been placed.'));
             }
 
             $gateway = ArrayHelper::firstWhere(CartMutations::availableGateways($cart, $checkout), 'id', $cart->gatewayId);

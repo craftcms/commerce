@@ -76,7 +76,11 @@
                             <button
                                 type="button"
                                 class="px-2 py-0.5 text-zinc-600 hover:bg-zinc-50 disabled:opacity-40"
-                                :aria-label="`Decrease quantity of ${item.description}`"
+                                :aria-label="
+                                    t('Decrease quantity of {item}', {
+                                        item: item.description,
+                                    })
+                                "
                                 :disabled="item.qty <= 1"
                                 @click="updateQty(item.id, item.qty - 1)"
                             >
@@ -88,7 +92,11 @@
                             <button
                                 type="button"
                                 class="px-2 py-0.5 text-zinc-600 hover:bg-zinc-50"
-                                :aria-label="`Increase quantity of ${item.description}`"
+                                :aria-label="
+                                    t('Increase quantity of {item}', {
+                                        item: item.description,
+                                    })
+                                "
                                 @click="updateQty(item.id, item.qty + 1)"
                             >
                                 +
@@ -99,7 +107,7 @@
                             class="text-xs text-zinc-500 underline-offset-2 hover:text-zinc-800 hover:underline"
                             @click="removeItem(item.id)"
                         >
-                            Remove
+                            {{ t('Remove') }}
                         </button>
                     </div>
                 </div>
@@ -113,7 +121,7 @@
             v-if="!cart.lineItems.length"
             class="py-6 text-center text-sm text-zinc-500"
         >
-            Your cart is empty.
+            {{ t('Your cart is empty.') }}
         </p>
 
         <form class="mt-6" @submit.prevent="applyCoupon">
@@ -140,7 +148,7 @@
                 <button
                     type="button"
                     class="text-zinc-500 hover:text-zinc-800"
-                    aria-label="Remove discount code"
+                    :aria-label="t('Remove discount code')"
                     @click="updateCoupon(null)"
                 >
                     ✕
@@ -150,9 +158,9 @@
                 <input
                     v-model="coupon"
                     class="field"
-                    placeholder="Discount code"
+                    :placeholder="t('Discount code')"
                     autocomplete="off"
-                    aria-label="Discount code"
+                    :aria-label="t('Discount code')"
                     :aria-invalid="!!state.errors.couponCode"
                 />
                 <button
@@ -160,7 +168,7 @@
                     class="btn-secondary shrink-0"
                     :disabled="!coupon.trim()"
                 >
-                    Apply
+                    {{ t('Apply') }}
                 </button>
             </div>
             <p
@@ -174,7 +182,7 @@
 
         <dl class="mt-6 space-y-2 border-t border-zinc-200 pt-5 text-sm">
             <div class="flex justify-between">
-                <dt class="text-zinc-600">Subtotal</dt>
+                <dt class="text-zinc-600">{{ t('Subtotal') }}</dt>
                 <dd class="tabular-nums">{{ cart.itemSubtotal.formatted }}</dd>
             </div>
             <div
@@ -186,27 +194,27 @@
                 <dd class="tabular-nums">{{ d.amount.formatted }}</dd>
             </div>
             <div v-if="cart.requiresShipping" class="flex justify-between">
-                <dt class="text-zinc-600">Shipping</dt>
+                <dt class="text-zinc-600">{{ t('Shipping') }}</dt>
                 <dd class="tabular-nums">
                     {{
                         hasShippingChoice
                             ? cart.totalShippingCost.formatted
-                            : 'Calculated at next step'
+                            : t('Calculated at next step')
                     }}
                 </dd>
             </div>
             <div
-                v-for="t in taxAdjustments"
-                :key="t.name"
+                v-for="tax in taxAdjustments"
+                :key="tax.name"
                 class="flex justify-between"
             >
-                <dt class="text-zinc-600">{{ t.name }}</dt>
-                <dd class="tabular-nums">{{ t.amount.formatted }}</dd>
+                <dt class="text-zinc-600">{{ tax.name }}</dt>
+                <dd class="tabular-nums">{{ tax.amount.formatted }}</dd>
             </div>
             <div
                 class="flex items-baseline justify-between border-t border-zinc-200 pt-4 text-base font-semibold"
             >
-                <dt>Total</dt>
+                <dt>{{ t('Total') }}</dt>
                 <dd class="flex items-baseline gap-2">
                     <span class="text-xs font-normal text-zinc-500">{{
                         cart.currency
@@ -220,7 +228,11 @@
                 v-if="cart.totalTaxIncluded.amount"
                 class="text-right text-xs text-zinc-500"
             >
-                Including {{ cart.totalTaxIncluded.formatted }} in taxes
+                {{
+                    t('Including {amount} in taxes', {
+                        amount: cart.totalTaxIncluded.formatted,
+                    })
+                }}
             </p>
         </dl>
     </div>

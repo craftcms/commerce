@@ -45,7 +45,7 @@ class CartMutations
         $cart = self::$_carts[$number] ??= Plugin::getInstance()->getOrders()->getOrderByNumber($number);
 
         if (!$cart) {
-            throw new UserError('This cart no longer exists.');
+            throw new UserError(Craft::t('commerce', 'This cart no longer exists.'));
         }
 
         return $cart;
@@ -78,7 +78,7 @@ class CartMutations
         $mutex = Craft::$app->getMutex();
 
         if (!$mutex->acquire($lockName, 10)) {
-            throw new UserError('Your cart is busy. Please try again.');
+            throw new UserError(Craft::t('commerce', 'Your cart is busy. Please try again.'));
         }
 
         try {
@@ -86,7 +86,7 @@ class CartMutations
             $cart = self::loadCart($number);
 
             if ($cart->isCompleted) {
-                throw new UserError('This order has already been placed.');
+                throw new UserError(Craft::t('commerce', 'This order has already been placed.'));
             }
 
             $cart->setRecalculationMode(Order::RECALCULATION_MODE_ALL);
@@ -140,7 +140,7 @@ class CartMutations
         $lineItem = ArrayHelper::firstWhere($cart->getLineItems(), 'id', $id);
 
         if (!$lineItem) {
-            $cart->addError('lineItems', 'That item isn’t in your cart.');
+            $cart->addError('lineItems', Craft::t('commerce', 'That item isn’t in your cart.'));
             return false;
         }
 
@@ -165,7 +165,7 @@ class CartMutations
         $email = trim($email);
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $cart->addError('email', 'Enter a valid email address.');
+            $cart->addError('email', Craft::t('commerce', 'Enter a valid email address.'));
             return false;
         }
 
@@ -183,7 +183,7 @@ class CartMutations
             }
         } catch (Throwable $e) {
             Craft::warning($e->getMessage(), __METHOD__);
-            $cart->addError('email', 'We couldn’t use that email address.');
+            $cart->addError('email', Craft::t('commerce', 'We couldn’t use that email address.'));
             return false;
         }
 
@@ -203,7 +203,7 @@ class CartMutations
                 $notice = ArrayHelper::firstWhere($cart->getNotices(), 'attribute', 'couponCode');
                 // The notice reads “Coupon removed: …”, which doesn’t suit a code that was never applied
                 $reason = $notice ? trim(preg_replace('/^Coupon removed:\s*/i', '', $notice->message)) : '';
-                $cart->addError('couponCode', $reason !== '' ? $reason : 'That discount code isn’t valid.');
+                $cart->addError('couponCode', $reason !== '' ? $reason : Craft::t('commerce', 'That discount code isn’t valid.'));
 
                 return false;
             }
@@ -224,7 +224,7 @@ class CartMutations
         $gateway = ArrayHelper::firstWhere(self::availableGateways($cart, $checkout), 'id', $id);
 
         if (!$gateway) {
-            $cart->addError('gatewayId', 'That payment method isn’t available.');
+            $cart->addError('gatewayId', Craft::t('commerce', 'That payment method isn’t available.'));
             return false;
         }
 
@@ -259,7 +259,7 @@ class CartMutations
                 $source = $user ? ArrayHelper::firstWhere($user->getAddresses(), 'id', $args[$idKey]) : null;
 
                 if (!$source) {
-                    $cart->addError($dataKey, 'That saved address couldn’t be found.');
+                    $cart->addError($dataKey, Craft::t('commerce', 'That saved address couldn’t be found.'));
                     continue;
                 }
 

@@ -1,4 +1,5 @@
 <script setup>
+    import {t} from './i18n.js';
     import {computed, nextTick, reactive, ref, watch, onMounted} from 'vue';
     import {
         state,
@@ -204,7 +205,7 @@
     async function saveEmail() {
         emailError.value =
             email.value.trim() && !validEmail.value
-                ? 'Enter a valid email address.'
+                ? t('Enter a valid email address.')
                 : null;
         if (validEmail.value && email.value.trim() !== cart.value.email) {
             // Keep the server's complaint on screen, as the next update would otherwise replace it
@@ -212,7 +213,7 @@
             if (!ok)
                 emailError.value =
                     state.errors.email?.[0] ||
-                    'We couldn’t use that email address.';
+                    t('We couldn’t use that email address.');
         }
     }
 
@@ -271,8 +272,9 @@
                 a.postalCode === address.postalCode
         );
         if (!exists && !(await saveAddress({...address}))) {
-            state.banner =
-                'We couldn’t save this address to your address book.';
+            state.banner = t(
+                'We couldn’t save this address to your address book.'
+            );
         }
     }
 
@@ -368,7 +370,7 @@
         }
         payError.value =
             result?.message ||
-            'Your payment could not be processed. Please try again.';
+            t('Your payment could not be processed. Please try again.');
         paying.value = false;
         return false;
     }
@@ -392,11 +394,15 @@
         class="grid min-h-screen place-items-center p-6 text-center"
     >
         <div>
-            <h1 class="text-xl font-semibold">Your checkout session expired</h1>
+            <h1 class="text-xl font-semibold">
+                {{ t('Your checkout session expired') }}
+            </h1>
             <p class="mt-2 text-zinc-600">
-                Reload the page to pick up where you left off.
+                {{ t('Reload the page to pick up where you left off.') }}
             </p>
-            <button class="btn-primary mt-6" @click="reload">Reload</button>
+            <button class="btn-primary mt-6" @click="reload">
+                {{ t('Reload') }}
+            </button>
         </div>
     </div>
 
@@ -406,14 +412,14 @@
     >
         <div>
             <h1 class="text-xl font-semibold">
-                We couldn’t load your checkout
+                {{ t('We couldn’t load your checkout') }}
             </h1>
             <p v-if="state.banner" class="mt-2 text-zinc-600">
                 {{ state.banner }}
             </p>
-            <a :href="config.homeUrl" class="btn-secondary mt-6"
-                >Continue shopping</a
-            >
+            <a :href="config.homeUrl" class="btn-secondary mt-6">{{
+                t('Continue shopping')
+            }}</a>
         </div>
     </div>
 
@@ -421,7 +427,7 @@
         <div
             class="size-8 animate-spin rounded-full border-2 border-zinc-200 border-t-brand"
             role="status"
-            aria-label="Loading"
+            :aria-label="t('Loading')"
         />
     </div>
 
@@ -437,9 +443,11 @@
                 :aria-expanded="summaryOpen"
                 @click="summaryOpen = !summaryOpen"
             >
-                <span class="font-medium text-brand"
-                    >{{ summaryOpen ? 'Hide' : 'Show' }} order summary</span
-                >
+                <span class="font-medium text-brand">{{
+                    summaryOpen
+                        ? t('Hide order summary')
+                        : t('Show order summary')
+                }}</span>
                 <span class="text-base font-semibold tabular-nums">{{
                     cart.total.formatted
                 }}</span>
@@ -482,7 +490,7 @@
                                 stroke-linecap="round"
                                 stroke-linejoin="round"
                             /></svg
-                        >Secure checkout</span
+                        >{{ t('Secure checkout') }}</span
                     >
                 </header>
 
@@ -498,10 +506,10 @@
                     v-if="!cart.lineItems.length"
                     class="rounded-lg border border-dashed border-zinc-300 p-10 text-center"
                 >
-                    <p class="font-medium">Your cart is empty</p>
-                    <a :href="config.homeUrl" class="btn-secondary mt-4"
-                        >Continue shopping</a
-                    >
+                    <p class="font-medium">{{ t('Your cart is empty') }}</p>
+                    <a :href="config.homeUrl" class="btn-secondary mt-4">{{
+                        t('Continue shopping')
+                    }}</a>
                 </div>
 
                 <form v-else class="space-y-6" @submit.prevent="pay">
@@ -512,7 +520,7 @@
                     >
                         {{
                             cart.blockedReason ||
-                            'Your order can’t be checked out right now.'
+                            t('Your order can’t be checked out right now.')
                         }}
                     </div>
                     <ExpressPayments
@@ -530,7 +538,7 @@
                     >
                         <StepSummary
                             v-if="collapsed.contact"
-                            title="Contact"
+                            :title="t('Contact')"
                             @change="edit('contact')"
                             >{{ cart.email }}</StepSummary
                         >
@@ -542,20 +550,20 @@
                                     id="h-contact"
                                     class="text-lg font-semibold"
                                 >
-                                    Contact
+                                    {{ t('Contact') }}
                                 </h2>
                                 <a
                                     v-if="isGuest && config.loginUrl"
                                     :href="config.loginUrl"
                                     class="text-sm text-brand hover:underline"
-                                    >Log in</a
+                                    >{{ t('Log in') }}</a
                                 >
                             </div>
                             <input
                                 v-model="email"
                                 type="email"
                                 class="field"
-                                placeholder="Email"
+                                :placeholder="t('Email')"
                                 autocomplete="email"
                                 :aria-invalid="
                                     !!state.errors.email || !!emailError
@@ -590,7 +598,7 @@
                     >
                         <StepSummary
                             v-if="collapsed.delivery"
-                            title="Ship to"
+                            :title="t('Ship to')"
                             @change="edit('delivery')"
                         >
                             {{
@@ -608,7 +616,7 @@
                                 id="h-delivery"
                                 class="mb-3 text-lg font-semibold"
                             >
-                                Delivery
+                                {{ t('Delivery') }}
                             </h2>
 
                             <SavedAddressList
@@ -624,8 +632,11 @@
                                 v-if="!state.countries.length"
                                 class="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800"
                             >
-                                This store hasn’t been set up to ship anywhere
-                                yet. Add countries in the store’s settings.
+                                {{
+                                    t(
+                                        'This store hasn’t been set up to ship anywhere yet. Add countries in the store’s settings.'
+                                    )
+                                }}
                             </p>
                             <template v-else-if="shippingChoice === 'new'">
                                 <AddressFields
@@ -642,7 +653,9 @@
                                         type="checkbox"
                                         class="size-4 accent-brand"
                                     />
-                                    Save this address for next time</label
+                                    {{
+                                        t('Save this address for next time')
+                                    }}</label
                                 >
                             </template>
                             <p
@@ -669,13 +682,13 @@
                     >
                         <StepSummary
                             v-if="collapsed.shipping && selectedMethod"
-                            title="Method"
+                            :title="t('Method')"
                             @change="edit('shipping')"
                         >
                             {{ selectedMethod.name }} ·
                             {{
                                 selectedMethod.price.amount === 0
-                                    ? 'Free'
+                                    ? t('Free')
                                     : selectedMethod.price.formatted
                             }}
                         </StepSummary>
@@ -684,7 +697,7 @@
                                 id="h-shipping"
                                 class="mb-3 text-lg font-semibold"
                             >
-                                Shipping method
+                                {{ t('Shipping method') }}
                             </h2>
                             <div
                                 v-if="cart.shippingMethods.length"
@@ -711,7 +724,7 @@
                                     }}</span>
                                     <span class="tabular-nums">{{
                                         m.price.amount === 0
-                                            ? 'Free'
+                                            ? t('Free')
                                             : m.price.formatted
                                     }}</span>
                                 </label>
@@ -720,8 +733,11 @@
                                 v-else
                                 class="rounded-lg bg-zinc-50 px-4 py-3 text-sm text-zinc-600"
                             >
-                                No shipping methods are available for this
-                                address.
+                                {{
+                                    t(
+                                        'No shipping methods are available for this address.'
+                                    )
+                                }}
                             </p>
                             <p
                                 v-for="e in state.errors.shippingMethodHandle"
@@ -739,10 +755,10 @@
                             class="mb-3 flex items-baseline justify-between gap-3"
                         >
                             <h2 id="h-payment" class="text-lg font-semibold">
-                                Payment
+                                {{ t('Payment') }}
                             </h2>
                             <p class="text-xs text-zinc-500">
-                                Secure and encrypted
+                                {{ t('Secure and encrypted') }}
                             </p>
                         </div>
 
@@ -769,7 +785,7 @@
                             v-else-if="!cart.gateways.length"
                             class="rounded-lg bg-zinc-50 px-4 py-3 text-sm text-zinc-600"
                         >
-                            No payment methods are available.
+                            {{ t('No payment methods are available.') }}
                         </p>
 
                         <div
@@ -784,9 +800,9 @@
                                     :value="null"
                                     class="accent-brand"
                                 />
-                                <span class="flex-1 font-medium"
-                                    >Pay in full</span
-                                >
+                                <span class="flex-1 font-medium">{{
+                                    t('Pay in full')
+                                }}</span>
                                 <span class="tabular-nums">{{
                                     cart.outstandingBalance.formatted
                                 }}</span>
@@ -803,9 +819,11 @@
                                     :value="p.token"
                                     class="accent-brand"
                                 />
-                                <span class="flex-1 font-medium"
-                                    >Pay {{ p.percentage }}% now</span
-                                >
+                                <span class="flex-1 font-medium">{{
+                                    t('Pay {percentage}% now', {
+                                        percentage: p.percentage,
+                                    })
+                                }}</span>
                                 <span class="tabular-nums">{{
                                     p.amount.formatted
                                 }}</span>
@@ -817,8 +835,12 @@
                         >
                             {{
                                 cart.canCheckout
-                                    ? 'Enter your contact and delivery details to pay.'
-                                    : 'Payment isn’t available for this order.'
+                                    ? t(
+                                          'Enter your contact and delivery details to pay.'
+                                      )
+                                    : t(
+                                          'Payment isn’t available for this order.'
+                                      )
                             }}
                         </p>
                         <GatewayPayment
@@ -834,7 +856,7 @@
 
                         <div class="mt-6 border-t border-zinc-200 pt-6">
                             <h3 class="mb-3 text-base font-semibold">
-                                Billing address
+                                {{ t('Billing address') }}
                             </h3>
                             <div class="choice-group mb-3">
                                 <label
@@ -845,9 +867,9 @@
                                         type="radio"
                                         :value="true"
                                         class="accent-brand"
-                                    /><span class="font-medium"
-                                        >Same as shipping address</span
-                                    ></label
+                                    /><span class="font-medium">{{
+                                        t('Same as shipping address')
+                                    }}</span></label
                                 >
                                 <label class="choice"
                                     ><input
@@ -855,9 +877,9 @@
                                         type="radio"
                                         :value="false"
                                         class="accent-brand"
-                                    /><span class="font-medium"
-                                        >Use a different billing address</span
-                                    ></label
+                                    /><span class="font-medium">{{
+                                        t('Use a different billing address')
+                                    }}</span></label
                                 >
                             </div>
                             <template
@@ -894,7 +916,9 @@
                                             type="checkbox"
                                             class="size-4 accent-brand"
                                         />
-                                        Save this address for next time</label
+                                        {{
+                                            t('Save this address for next time')
+                                        }}</label
                                     >
                                 </template>
                                 <p
@@ -945,9 +969,11 @@
                             </svg>
                             {{
                                 paying
-                                    ? 'Processing…'
+                                    ? t('Processing…')
                                     : submitLabel ||
-                                      `Pay ${amountDue.formatted}`
+                                      t('Pay {amount}', {
+                                          amount: amountDue.formatted,
+                                      })
                             }}
                         </button>
                     </div>

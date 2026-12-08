@@ -41,9 +41,9 @@
 <template>
     <div class="grid grid-cols-2 gap-3">
         <div class="col-span-2">
-            <label class="sr-only" :for="`${prefix}-country`"
-                >Country/Region</label
-            >
+            <label class="sr-only" :for="`${prefix}-country`">{{
+                t('Country/Region')
+            }}</label>
             <select
                 :id="`${prefix}-country`"
                 class="field"
@@ -51,7 +51,7 @@
                 autocomplete="country"
                 @change="onCountry($event.target.value)"
             >
-                <option value="" disabled>Country/Region</option>
+                <option value="" disabled>{{ t('Country/Region') }}</option>
                 <option
                     v-for="c in state.countries"
                     :key="c.code"
@@ -67,7 +67,7 @@
                 <input
                     :id="`${prefix}-first`"
                     class="field"
-                    placeholder="First name"
+                    :placeholder="t('First name')"
                     autocomplete="given-name"
                     :value="model.firstName"
                     @input="set('firstName', $event.target.value)"
@@ -78,7 +78,7 @@
                 <input
                     :id="`${prefix}-last`"
                     class="field"
-                    placeholder="Last name"
+                    :placeholder="t('Last name')"
                     autocomplete="family-name"
                     :value="model.lastName"
                     @input="set('lastName', $event.target.value)"
@@ -88,7 +88,7 @@
             <div v-if="has('organization')" class="col-span-2">
                 <input
                     class="field"
-                    placeholder="Company (optional)"
+                    :placeholder="t('Company (optional)')"
                     autocomplete="organization"
                     :value="model.organization"
                     @input="set('organization', $event.target.value)"
@@ -98,7 +98,7 @@
             <div v-if="has('addressLine1')" class="col-span-2">
                 <input
                     class="field"
-                    placeholder="Address"
+                    :placeholder="t('Address')"
                     autocomplete="address-line1"
                     :value="model.addressLine1"
                     @input="set('addressLine1', $event.target.value)"
@@ -108,7 +108,7 @@
             <div v-if="has('addressLine2')" class="col-span-2">
                 <input
                     class="field"
-                    placeholder="Apartment, suite, etc. (optional)"
+                    :placeholder="t('Apartment, suite, etc. (optional)')"
                     autocomplete="address-line2"
                     :value="model.addressLine2"
                     @input="set('addressLine2', $event.target.value)"
@@ -118,7 +118,7 @@
             <div v-if="has('locality')" class="col-span-2 sm:col-span-1">
                 <input
                     class="field"
-                    placeholder="City"
+                    :placeholder="t('City')"
                     autocomplete="address-level2"
                     :value="model.locality"
                     @input="set('locality', $event.target.value)"
@@ -139,7 +139,9 @@
                         emit('change');
                     "
                 >
-                    <option value="" disabled>State / Province</option>
+                    <option value="" disabled>
+                        {{ t('State / Province') }}
+                    </option>
                     <option v-for="a in areas" :key="a.code" :value="a.code">
                         {{ a.name }}
                     </option>
@@ -147,7 +149,7 @@
                 <input
                     v-else
                     class="field"
-                    placeholder="State / Province"
+                    :placeholder="t('State / Province')"
                     autocomplete="address-level1"
                     :value="model.administrativeArea"
                     @input="set('administrativeArea', $event.target.value)"
@@ -157,7 +159,7 @@
             <div v-if="has('postalCode')" class="col-span-2 sm:col-span-1">
                 <input
                     class="field"
-                    placeholder="Postal code"
+                    :placeholder="t('Postal code')"
                     autocomplete="postal-code"
                     :value="model.postalCode"
                     @input="set('postalCode', $event.target.value)"

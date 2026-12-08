@@ -1,4 +1,5 @@
 <script setup>
+    import {t} from '../../i18n.js';
     import {onBeforeUnmount, onMounted, ref} from 'vue';
     import {loadModule, paymentContext, ui} from '../../gateway.js';
 
@@ -28,7 +29,9 @@
             emit('ready', {submitLabel: handle?.submitLabel ?? null});
         } catch (e) {
             element.value?.replaceChildren(
-                ui.alert(e.message || 'This payment method couldn’t be loaded.')
+                ui.alert(
+                    e.message || t('This payment method couldn’t be loaded.')
+                )
             );
             emit('error', e.message);
         }

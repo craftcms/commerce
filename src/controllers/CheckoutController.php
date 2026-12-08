@@ -81,6 +81,7 @@ class CheckoutController extends BaseFrontEndController
                 'token' => $this->request->getCsrfToken(),
             ],
             'cartNumber' => $cart->number,
+            'messages' => $plugin->getCheckout()->getMessages(),
             'isGuest' => $user === null,
             'siteName' => Craft::$app->getSites()->getCurrentSite()->getName(),
             'homeUrl' => $checkout->getContinueShoppingUrlForSite(),

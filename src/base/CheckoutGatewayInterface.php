@@ -26,8 +26,10 @@ use craft\commerce\models\Transaction;
  *   top of the checkout, and resolves to an object with optional `update(context)` and `destroy()`.
  *
  * The context gives the module the cart, the amount to pay, the gateway’s {@see getCheckoutConfig()}, the checkout’s
- * theme, UI helpers that render fields, notes and alerts in the checkout’s style, and `startPayment()` and
- * `completePayment()`, which call {@see \craft\commerce\gql\checkout\CheckoutSchema}’s payment mutations.
+ * theme, UI helpers that render fields, notes and alerts in the checkout’s style, `t()` for the checkout’s own
+ * translated messages, and `startPayment()` and `completePayment()`, which call
+ * {@see \craft\commerce\gql\checkout\CheckoutSchema}’s payment mutations. Gateways translate their own strings, such
+ * as by sending them in {@see getCheckoutConfig()}.
  *
  * @author Pixel & Tonic, Inc. <support@pixelandtonic.com>
  * @since 5.8.0

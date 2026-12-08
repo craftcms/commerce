@@ -1,4 +1,5 @@
 import {config} from './api.js';
+import {t} from './i18n.js';
 import {
   state,
   startPayment,
@@ -128,6 +129,7 @@ function base(gateway, amount) {
     amount,
     theme: theme(),
     ui,
+    t,
     completePayment,
   };
 }

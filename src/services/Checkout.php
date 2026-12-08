@@ -32,6 +32,95 @@ use yii\base\Component;
 class Checkout extends Component
 {
     /**
+     * The hosted checkout’s own messages, which [[getMessages()]] translates for the checkout page. Its JavaScript
+     * looks them up with `t()`.
+     */
+    public const MESSAGES = [
+        'Address',
+        'Apartment, suite, etc. (optional)',
+        'Apply',
+        'Billing address',
+        'Calculated at next step',
+        'Cancel',
+        'Card number',
+        'Change',
+        'City',
+        'Company (optional)',
+        'Confirm delete',
+        'Contact',
+        'Continue shopping',
+        'Country/Region',
+        'CVC',
+        'Decrease quantity of {item}',
+        'Delete',
+        'Delete saved address {address}',
+        'Delivery',
+        'Discount code',
+        'Edit',
+        'Edit address',
+        'Edit saved address',
+        'Edit saved address {address}',
+        'Email',
+        'Enter a valid email address.',
+        'Enter your contact and delivery details to pay.',
+        'Fill in the required address fields.',
+        'First name',
+        'Free',
+        'Hide order summary',
+        'Including {amount} in taxes',
+        'Increase quantity of {item}',
+        'Label',
+        'Label (optional), such as Home or Office',
+        'Last name',
+        'Loading',
+        'Log in',
+        'Method',
+        'MM / YYYY',
+        'No payment methods are available.',
+        'No shipping methods are available for this address.',
+        'Pay in full',
+        'Pay {amount}',
+        'Pay {percentage}% now',
+        'Payment',
+        'Payment isn’t available for this order.',
+        'Place order',
+        'Postal code',
+        'Processing…',
+        'Reload',
+        'Reload the page to pick up where you left off.',
+        'Remove',
+        'Remove discount code',
+        'Same as shipping address',
+        'Save address',
+        'Save this address for next time',
+        'Saving…',
+        'Secure and encrypted',
+        'Secure checkout',
+        'Ship to',
+        'Shipping',
+        'Shipping method',
+        'Show order summary',
+        'Something went wrong. Please try again.',
+        'State / Province',
+        'Subtotal',
+        'Test payment gateway. No card will be charged.',
+        'This payment method couldn’t be loaded.',
+        'This store hasn’t been set up to ship anywhere yet. Add countries in the store’s settings.',
+        'Total',
+        'Use a different billing address',
+        'Use a new address',
+        'We couldn’t load your checkout',
+        'We couldn’t save this address to your address book.',
+        'We couldn’t use that email address.',
+        'You won’t be charged now. We’ll send you the details for completing your payment after you place your order.',
+        'Your cart is empty',
+        'Your cart is empty.',
+        'Your checkout session expired',
+        'Your order can’t be checked out right now.',
+        'Your payment could not be processed. Please try again.',
+    ];
+
+    /**
      * @var int How long, in seconds, a checkout token remains valid for.
      */
     public int $tokenDuration = 7200;
@@ -101,6 +190,16 @@ class Checkout extends Component
     }
 
     /**
+     * Returns the hosted checkout’s messages translated into the current language, indexed by their English source.
+     *
+     * @return array<string, string>
+     */
+    public function getMessages(): array
+    {
+        return array_combine(self::MESSAGES, array_map(fn(string $message) => Craft::t('commerce', $message), self::MESSAGES));
+    }
+
+    /**
      * Returns the URL of the checkout GraphQL endpoint.
      *
      * @return string
@@ -134,7 +233,7 @@ class Checkout extends Component
         $context = $this->parseToken($token);
 
         if ($context === null) {
-            return ['errors' => [['message' => 'The checkout session has expired.', 'extensions' => ['code' => 'EXPIRED']]]];
+            return ['errors' => [['message' => Craft::t('commerce', 'The checkout session has expired.'), 'extensions' => ['code' => 'EXPIRED']]]];
         }
 
         // Thumbnails are transforms of assets, which have to exist by the time the response is sent

@@ -1,4 +1,5 @@
 <script setup>
+    import {t} from '../i18n.js';
     import {reactive, ref} from 'vue';
     import {state, saveAddress, deleteAddress} from '../store.js';
     import {blank, fromAddress, isComplete} from '../address.js';
@@ -52,7 +53,7 @@
     async function save() {
         const id = editingId.value;
         if (!isComplete(editForm)) {
-            errors.value = ['Fill in the required address fields.'];
+            errors.value = [t('Fill in the required address fields.')];
             return;
         }
 
@@ -109,10 +110,14 @@
                 <button
                     type="button"
                     class="mr-3 text-xs text-zinc-500 hover:text-brand"
-                    :aria-label="`Edit saved address ${a.addressLine1}`"
+                    :aria-label="
+                        t('Edit saved address {address}', {
+                            address: a.addressLine1,
+                        })
+                    "
                     @click.prevent="startEdit(a)"
                 >
-                    Edit
+                    {{ t('Edit') }}
                 </button>
                 <button
                     type="button"
@@ -122,10 +127,18 @@
                             ? 'font-medium text-red-600'
                             : 'text-zinc-500 hover:text-red-600'
                     "
-                    :aria-label="`Delete saved address ${a.addressLine1}`"
+                    :aria-label="
+                        t('Delete saved address {address}', {
+                            address: a.addressLine1,
+                        })
+                    "
                     @click.prevent="remove(a.id)"
                 >
-                    {{ pendingDelete === a.id ? 'Confirm delete' : 'Delete' }}
+                    {{
+                        pendingDelete === a.id
+                            ? t('Confirm delete')
+                            : t('Delete')
+                    }}
                 </button>
             </label>
             <label class="choice">
@@ -136,7 +149,7 @@
                     value="new"
                     class="accent-brand"
                 />
-                <span class="font-medium">Use a new address</span>
+                <span class="font-medium">{{ t('Use a new address') }}</span>
             </label>
         </div>
 
@@ -145,15 +158,15 @@
             v-if="editingId !== null"
             role="group"
             class="mb-3 space-y-3 rounded-lg border border-zinc-300 bg-zinc-50 p-4"
-            aria-label="Edit saved address"
+            :aria-label="t('Edit saved address')"
             @keydown.enter.prevent="save"
         >
-            <p class="text-sm font-medium">Edit address</p>
+            <p class="text-sm font-medium">{{ t('Edit address') }}</p>
             <input
                 v-model="editForm.title"
                 class="field"
-                placeholder="Label (optional), such as Home or Office"
-                aria-label="Label"
+                :placeholder="t('Label (optional), such as Home or Office')"
+                :aria-label="t('Label')"
             />
             <AddressFields
                 v-model="editForm"
@@ -170,10 +183,10 @@
                     :disabled="saving"
                     @click="save"
                 >
-                    {{ saving ? 'Saving…' : 'Save address' }}
+                    {{ saving ? t('Saving…') : t('Save address') }}
                 </button>
                 <button type="button" class="btn-secondary" @click="cancelEdit">
-                    Cancel
+                    {{ t('Cancel') }}
                 </button>
             </div>
         </div>

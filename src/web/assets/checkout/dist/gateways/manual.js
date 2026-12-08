@@ -1,1 +1,1 @@
-const a={async mount(e,{ui:o,startPayment:r}){return e.append(o.note("You won’t be charged now. We’ll send you the details for completing your payment after you place your order.")),{submitLabel:"Place order",submit:()=>r(),destroy:()=>e.replaceChildren()}}};export{a as default};
+const t={async mount(e,{ui:r,t:o,startPayment:a}){return e.append(r.note(o("You won’t be charged now. We’ll send you the details for completing your payment after you place your order."))),{submitLabel:o("Place order"),submit:()=>a(),destroy:()=>e.replaceChildren()}}};export{t as default};

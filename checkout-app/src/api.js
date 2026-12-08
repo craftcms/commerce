@@ -1,3 +1,4 @@
+import {t} from './i18n.js';
 const config = JSON.parse(
   document.getElementById('checkout-config').textContent
 );
@@ -62,7 +63,7 @@ async function send(url, headers, query, variables) {
   try {
     json = await response.json();
   } catch {
-    throw new Error('Something went wrong. Please try again.');
+    throw new Error(t('Something went wrong. Please try again.'));
   }
 
   if (json.errors?.length) {

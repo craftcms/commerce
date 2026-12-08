@@ -28,7 +28,7 @@
             class="shrink-0 font-medium text-brand hover:underline"
             @click="$emit('change')"
         >
-            Change
+            {{ t('Change') }}
         </button>
     </div>
 </template>

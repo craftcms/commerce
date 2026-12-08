@@ -2,26 +2,26 @@
  * The Dummy gateway’s checkout module. It takes any card details, and fails for card numbers that end in an odd digit.
  */
 export default {
-  async mount(element, {ui, config, startPayment}) {
+  async mount(element, {ui, t, config, startPayment}) {
     const card = config.testCard ?? {};
     element.append(
-      ui.note('Test payment gateway. No card will be charged.', 'warning'),
+      ui.note(t('Test payment gateway. No card will be charged.'), 'warning'),
       ui.grid([
         ui.field({
           name: 'firstName',
-          label: 'First name',
+          label: t('First name'),
           value: card.firstName,
           autocomplete: 'cc-given-name',
         }),
         ui.field({
           name: 'lastName',
-          label: 'Last name',
+          label: t('Last name'),
           value: card.lastName,
           autocomplete: 'cc-family-name',
         }),
         ui.field({
           name: 'number',
-          label: 'Card number',
+          label: t('Card number'),
           value: card.number,
           inputmode: 'numeric',
           autocomplete: 'cc-number',
@@ -29,13 +29,13 @@ export default {
         }),
         ui.field({
           name: 'expiry',
-          label: 'MM / YYYY',
+          label: t('MM / YYYY'),
           value: card.expiry,
           autocomplete: 'cc-exp',
         }),
         ui.field({
           name: 'cvv',
-          label: 'CVC',
+          label: t('CVC'),
           value: card.cvv,
           inputmode: 'numeric',
           autocomplete: 'cc-csc',
