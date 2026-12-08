@@ -20,7 +20,6 @@ use DateTime;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Override;
-use Tpetry\QueryExpressions\Language\Alias;
 
 /**
  * @extends ElementQuery<License>
@@ -72,9 +71,9 @@ class LicenseQuery extends ElementQuery
 
         parent::__construct(License::class, $config);
 
-        $this->query->leftJoin(new Alias(Table::VARIANTS, 'license_variants'), 'license_variants.id', '=', 'commerce_licenses.variantId');
-        $this->query->leftJoin(new Alias(Table::PRODUCTS, 'license_products'), 'license_products.id', '=', 'license_variants.primaryOwnerId');
-        $this->query->leftJoin(new Alias(CraftTable::USERS, 'license_users'), 'license_users.id', '=', 'commerce_licenses.userId');
+        $this->query->leftJoin(Table::VARIANTS . ' as license_variants', 'license_variants.id', '=', 'commerce_licenses.variantId');
+        $this->query->leftJoin(Table::PRODUCTS . ' as license_products', 'license_products.id', '=', 'license_variants.primaryOwnerId');
+        $this->query->leftJoin(CraftTable::USERS . ' as license_users', 'license_users.id', '=', 'commerce_licenses.userId');
 
         $this->query->addSelect([
             'commerce_licenses.variantId',
