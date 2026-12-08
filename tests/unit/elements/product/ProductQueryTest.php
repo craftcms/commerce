@@ -112,6 +112,30 @@ class ProductQueryTest extends Unit
     }
 
     /**
+     * @param array $criteria
+     * @param int $count
+     * @return void
+     * @dataProvider hasVariantCriteriaDataProvider
+     */
+    public function testHasVariantCriteria(array $criteria, int $count): void
+    {
+        self::assertCount($count, Product::find()->hasVariant($criteria)->all());
+    }
+
+    /**
+     * @return array[]
+     */
+    public function hasVariantCriteriaDataProvider(): array
+    {
+        return [
+            'specific-variant' => [['sku' => 'rad-hood'], 1],
+            'where-ignored' => [['where' => '0=1'], 2],
+            'sku-where-ignored' => [['sku' => 'rad-hood', 'where' => ['commerce_variants.sku' => 'hct-blue']], 1],
+            'nested-has-product-where-ignored' => [['hasProduct' => ['where' => '0=1']], 2],
+        ];
+    }
+
+    /**
      * @param int $count
      * @return void
      * @dataProvider shippingCategoryIdDataProvider

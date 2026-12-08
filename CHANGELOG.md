@@ -1,5 +1,10 @@
 # Release Notes for Craft Commerce
 
+## Unreleased
+
+- Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-fq7x-r2p3-q6vp)
+- Query builder params such as `where` are now ignored in criteria arrays passed to the `hasVariant` product query param and the `hasProduct` variant query param. Pass a variant or product query instead to use them. (GHSA-fq7x-r2p3-q6vp)
+
 ## 4.12.4 - 2026-09-15
 
 - Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. ([GHSA-wr49-2q4p-354w](https://github.com/craftcms/commerce/security/advisories/GHSA-wr49-2q4p-354w), [GHSA-jx83-gwwg-84gf](https://github.com/craftcms/commerce/security/advisories/GHSA-jx83-gwwg-84gf), [GHSA-w2cw-phpj-gcgw](https://github.com/craftcms/commerce/security/advisories/GHSA-w2cw-phpj-gcgw))
