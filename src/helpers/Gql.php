@@ -9,9 +9,12 @@ namespace craft\commerce\helpers;
 
 use craft\behaviors\DraftBehavior;
 use craft\commerce\elements\Product;
+use craft\commerce\gql\resolvers\mutations\Cart as CartResolver;
 use craft\commerce\models\ProductType;
 use craft\commerce\Plugin;
+use craft\elements\User;
 use craft\helpers\Gql as GqlHelper;
+use craft\helpers\StringHelper;
 use craft\models\GqlSchema;
 use yii\base\InvalidConfigException;
 
@@ -68,5 +71,36 @@ class Gql extends GqlHelper
             Plugin::getInstance()->getProductTypes()->getAllProductTypes(),
             fn(ProductType $productType) => static::isSchemaAwareOf("productTypes.$productType->uid", $schema),
         );
+    }
+
+    /**
+     * Returns the schema the storefront cart API runs with on the session endpoint (`commerce/storefront/graphql`).
+     *
+     * It has every store’s cart scopes. Signed-in customers can also manage their own address book with Craft’s
+     * `save_Address` and `deleteAddress` mutations, as they can with an OAuth token.
+     *
+     * @param User|null $user The session’s user
+     * @return GqlSchema
+     * @since 5.8.0
+     */
+    public static function storefrontSchema(?User $user): GqlSchema
+    {
+        $scope = [CartResolver::SESSION_SCOPE];
+        foreach (Plugin::getInstance()->getStores()->getAllStores() as $store) {
+            $scope[] = "carts.$store->uid:read";
+            $scope[] = "carts.$store->uid:save";
+        }
+
+        if ($user) {
+            $scope[] = 'addresses.all:save';
+            $scope[] = 'addresses.all:delete';
+        }
+
+        return new GqlSchema([
+            'name' => 'Commerce Storefront',
+            'uid' => StringHelper::UUID(),
+            'scope' => $scope,
+            'user' => $user,
+        ]);
     }
 }
