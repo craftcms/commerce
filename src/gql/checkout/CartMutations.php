@@ -8,6 +8,7 @@
 namespace craft\commerce\gql\checkout;
 
 use Craft;
+use craft\commerce\base\CheckoutGatewayInterface;
 use craft\commerce\base\GatewayInterface;
 use craft\commerce\elements\Order;
 use craft\commerce\models\Checkout;
@@ -48,6 +49,16 @@ class CartMutations
         }
 
         return $cart;
+    }
+
+    /**
+     * Loads the cart again, dropping the copy loaded earlier in the request.
+     */
+    public static function reloadCart(string $number): Order
+    {
+        unset(self::$_carts[$number]);
+
+        return self::loadCart($number);
     }
 
     /**
@@ -106,8 +117,8 @@ class CartMutations
     }
 
     /**
-     * Returns the gateways the customer can pay with. The checkout has its own payment form for each gateway type
-     * it supports, so gateways it doesn’t know about are left out. A checkout can narrow them further.
+     * Returns the gateways the customer can pay with: those that implement [[CheckoutGatewayInterface]], narrowed by the
+     * checkout’s own allowed gateways.
      *
      * @return GatewayInterface[]
      */
@@ -116,7 +127,7 @@ class CartMutations
         // Gateways are first narrowed by their own settings (enabled for the front end, and their order conditions),
         // then by the ones this checkout allows
         return Plugin::getInstance()->getGateways()->getAllCustomerEnabledGatewaysAndAvailableForUseWithOrder($cart)
-            ->filter(fn(GatewayInterface $g) => CheckoutSchema::gatewayType($g) !== null && (!$checkout || $checkout->allowsGateway($g)))
+            ->filter(fn(GatewayInterface $g) => $g instanceof CheckoutGatewayInterface && (!$checkout || $checkout->allowsGateway($g)))
             ->values()
             ->all();
     }
@@ -225,7 +236,7 @@ class CartMutations
     /**
      * Sets the cart’s addresses, either from submitted values or from the signed-in customer’s address book.
      *
-     * @param array<string, mixed> $args `shippingAddress`, `billingAddress`, `shippingAddressId`, `billingAddressId`, `billingSameAsShipping`
+     * @param array<string, mixed> $args `shippingAddress`, `billingAddress`, `shippingAddressId`, `billingAddressId`, `billingSameAsShipping`, `estimatedShippingAddress`
      */
     public static function updateAddresses(Order $cart, array $args, ?User $user): array
     {
@@ -267,6 +278,16 @@ class CartMutations
             }
 
             $attributes[] = $dataKey;
+        }
+
+        // Enough of an address to estimate shipping and tax with, without a full address’s required fields
+        if (array_key_exists('estimatedShippingAddress', $args)) {
+            $estimate = $args['estimatedShippingAddress'];
+            if ($estimate !== null && $existing = $cart->getEstimatedShippingAddress()) {
+                $existing->setAttributes($estimate);
+                $estimate = $existing;
+            }
+            $cart->setEstimatedShippingAddress($estimate);
         }
 
         if ($sameAsShipping && $cart->getShippingAddress()) {

@@ -76,8 +76,6 @@ class CheckoutController extends BaseFrontEndController
             'token' => $plugin->getCheckout()->createToken($cart, $user, $checkout),
             // Signed-in customers manage their address book with Craft’s own address mutations on the storefront endpoint
             'storefrontUrl' => UrlHelper::actionUrl('commerce/storefront/graphql'),
-            'payUrl' => UrlHelper::actionUrl('commerce/payments/pay'),
-            'completePaymentUrl' => UrlHelper::actionUrl('commerce/payments/complete-payment'),
             'csrf' => [
                 'name' => $this->request->csrfParam,
                 'token' => $this->request->getCsrfToken(),

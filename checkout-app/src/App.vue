@@ -18,10 +18,9 @@
     import {blank, fromAddress, isComplete} from './address.js';
     import OrderSummary from './components/OrderSummary.vue';
     import StepSummary from './components/StepSummary.vue';
-    import DummyForm from './components/payment/DummyForm.vue';
-    import ManualForm from './components/payment/ManualForm.vue';
-    import StripeForm from './components/payment/StripeForm.vue';
-    import {followRedirect, payErrorMessage, postPay} from './payment.js';
+    import GatewayPayment from './components/payment/GatewayPayment.vue';
+    import ExpressPayments from './components/payment/ExpressPayments.vue';
+    import {followRedirect} from './payment.js';
 
     const cart = computed(() => state.cart);
     const email = ref('');
@@ -36,9 +35,9 @@
     const summaryOpen = ref(false);
     const paying = ref(false);
     const payError = ref(null);
-    const payForm = ref(null);
-    const stripeForm = ref(null);
-    const stripeReady = ref(false);
+    const gatewayForm = ref(null);
+    const gatewayReady = ref(false);
+    const submitLabel = ref(null);
     const reload = () => window.location.reload();
 
     onMounted(async () => {
@@ -106,7 +105,7 @@
             addressDone.value &&
             shippingDone.value &&
             !!gateway.value &&
-            (gateway.value.type !== 'stripe' || stripeReady.value) &&
+            gatewayReady.value &&
             !state.busy &&
             !paying.value
     );
@@ -347,12 +346,31 @@
     });
 
     watch(paymentKey, () => {
-        stripeReady.value = false;
+        gatewayReady.value = false;
+        submitLabel.value = null;
         payError.value = null;
     });
 
     async function chooseGateway(id) {
         if (id !== cart.value.gatewayId) await updateGateway(id);
+    }
+
+    function onGatewayReady(e) {
+        gatewayReady.value = true;
+        submitLabel.value = e.submitLabel;
+    }
+
+    // Acts on a payment payload from a gateway module: on to the order once it’s paid, or back with the reason it wasn’t
+    function handleResult(result) {
+        if (result?.status === 'SUCCESS' || result?.status === 'REDIRECT') {
+            followRedirect(result);
+            return true;
+        }
+        payError.value =
+            result?.message ||
+            'Your payment could not be processed. Please try again.';
+        paying.value = false;
+        return false;
     }
 
     async function pay() {
@@ -361,32 +379,9 @@
         paying.value = true;
 
         try {
-            if (gateway.value.type === 'stripe') {
-                // Stripe sends the customer on itself when the payment goes through, so only a failure comes back
-                const error = await stripeForm.value.confirm();
-                if (error) {
-                    payError.value = error;
-                    paying.value = false;
-                }
-                return;
-            }
-
-            const body = new FormData(payForm.value);
-            if (selectedPartial.value)
-                body.set('paymentAmount', selectedPartial.value.token);
-            const {ok, json} = await postPay(body);
-
-            if (!ok) {
-                payError.value = payErrorMessage(json);
-                paying.value = false;
-                return;
-            }
-
-            followRedirect(json);
+            handleResult(await gatewayForm.value.submit());
         } catch (e) {
-            payError.value =
-                'Your payment could not be processed. Please try again.';
-            paying.value = false;
+            handleResult({status: 'FAILED', message: e?.message});
         }
     }
 </script>
@@ -509,12 +504,7 @@
                     >
                 </div>
 
-                <form
-                    v-else
-                    ref="payForm"
-                    class="space-y-6"
-                    @submit.prevent="pay"
-                >
+                <form v-else class="space-y-6" @submit.prevent="pay">
                     <div
                         v-if="!cart.canCheckout"
                         role="alert"
@@ -525,21 +515,10 @@
                             'Your order can’t be checked out right now.'
                         }}
                     </div>
-                    <input
-                        type="hidden"
-                        name="action"
-                        value="commerce/payments/pay"
-                    />
-                    <input
-                        type="hidden"
-                        name="gatewayId"
-                        :value="cart.gatewayId"
-                    />
-                    <input
-                        v-if="config.returnUrlHash"
-                        type="hidden"
-                        name="redirect"
-                        :value="config.returnUrlHash"
+                    <ExpressPayments
+                        v-if="cart.canCheckout"
+                        :gateways="cart.gateways"
+                        @result="handleResult"
                     />
                     <!-- Contact -->
                     <section
@@ -842,23 +821,16 @@
                                     : 'Payment isn’t available for this order.'
                             }}
                         </p>
-                        <template v-else-if="gateway">
-                            <DummyForm
-                                v-if="gateway.type === 'dummy'"
-                                :gateway="gateway"
-                            />
-                            <ManualForm v-else-if="gateway.type === 'manual'" />
-                            <StripeForm
-                                v-else-if="gateway.type === 'stripe'"
-                                ref="stripeForm"
-                                :key="paymentKey"
-                                :gateway="gateway"
-                                :cart="cart"
-                                :payment-amount="selectedPartial?.token"
-                                @ready="stripeReady = true"
-                                @error="payError = $event"
-                            />
-                        </template>
+                        <GatewayPayment
+                            v-else-if="gateway"
+                            ref="gatewayForm"
+                            :key="paymentKey"
+                            :gateway="gateway"
+                            :amount="amountDue"
+                            :payment-amount="selectedPartial?.token"
+                            @ready="onGatewayReady"
+                            @error="payError = $event"
+                        />
 
                         <div class="mt-6 border-t border-zinc-200 pt-6">
                             <h3 class="mb-3 text-base font-semibold">
@@ -974,9 +946,8 @@
                             {{
                                 paying
                                     ? 'Processing…'
-                                    : gateway?.type === 'manual'
-                                    ? 'Place order'
-                                    : `Pay ${amountDue.formatted}`
+                                    : submitLabel ||
+                                      `Pay ${amountDue.formatted}`
                             }}
                         </button>
                     </div>

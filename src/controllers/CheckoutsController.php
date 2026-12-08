@@ -8,7 +8,7 @@
 namespace craft\commerce\controllers;
 
 use Craft;
-use craft\commerce\gql\checkout\CheckoutSchema;
+use craft\commerce\base\CheckoutGatewayInterface;
 use craft\commerce\models\Checkout;
 use craft\commerce\Plugin;
 use craft\helpers\UrlHelper;
@@ -65,7 +65,7 @@ class CheckoutsController extends BaseAdminController
             'id' => $gateway->id,
             'name' => $gateway->name,
             'handle' => $gateway->handle,
-            'supported' => CheckoutSchema::gatewayType($gateway) !== null,
+            'supported' => $gateway instanceof CheckoutGatewayInterface,
             'frontendEnabled' => (bool)$gateway->getIsFrontendEnabled(),
             'cpEditUrl' => $gateway->getCpEditUrl(),
         ])->all();

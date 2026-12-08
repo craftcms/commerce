@@ -10,9 +10,15 @@ export default defineConfig({
     emptyOutDir: true,
     cssCodeSplit: false,
     rollupOptions: {
-      input: 'src/main.js',
+      input: {
+        checkout: 'src/main.js',
+        'gateways/dummy': 'src/gateways/dummy.js',
+        'gateways/manual': 'src/gateways/manual.js',
+      },
+      // Gateway modules are loaded on their own, so they keep their exports
+      preserveEntrySignatures: 'exports-only',
       output: {
-        entryFileNames: 'checkout.js',
+        entryFileNames: '[name].js',
         chunkFileNames: 'checkout-[name].js',
         assetFileNames: (asset) =>
           asset.names?.some((n) => n.endsWith('.css'))

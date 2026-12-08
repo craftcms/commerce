@@ -16,7 +16,7 @@ export const CART_FIELDS = `
   canCheckout blockedReason partialPayments { percentage token amount { ${MONEY} } }
   shippingAddress { ${ADDRESS} } billingAddress { ${ADDRESS} } billingSameAsShipping
   shippingMethodHandle shippingMethods { handle name price { ${MONEY} } }
-  gatewayId gateways { id handle name type fieldNamespace publishableKey supportsPartialPayment }
+  gatewayId gateways { id handle name supportsPartialPayment moduleUrl config }
 `;
 
 export class ExpiredError extends Error {}

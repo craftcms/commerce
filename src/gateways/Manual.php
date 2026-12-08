@@ -8,6 +8,7 @@
 namespace craft\commerce\gateways;
 
 use Craft;
+use craft\commerce\base\CheckoutGatewayInterface;
 use craft\commerce\base\Gateway;
 use craft\commerce\base\RequestResponseInterface;
 use craft\commerce\elements\Order;
@@ -17,6 +18,7 @@ use craft\commerce\models\payments\OffsitePaymentForm;
 use craft\commerce\models\PaymentSource;
 use craft\commerce\models\responses\Manual as ManualRequestResponse;
 use craft\commerce\models\Transaction;
+use craft\commerce\web\assets\checkout\CheckoutAsset;
 use craft\helpers\App;
 use craft\web\Response as WebResponse;
 
@@ -29,8 +31,32 @@ use craft\web\Response as WebResponse;
  * @property bool|string $onlyAllowForZeroPriceOrders
  * @property-read null|string $settingsHtml
  */
-class Manual extends Gateway
+class Manual extends Gateway implements CheckoutGatewayInterface
 {
+    /**
+     * @inheritdoc
+     */
+    public function getCheckoutModuleUrl(): string
+    {
+        return CheckoutAsset::moduleUrl('gateways/manual.js');
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function getCheckoutConfig(Order $order): array
+    {
+        return [];
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function getCheckoutPaymentAction(Transaction $transaction): ?array
+    {
+        return null;
+    }
+
     /**
      * @var bool
      */

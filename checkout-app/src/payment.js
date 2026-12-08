@@ -1,58 +1,20 @@
 import {config} from './api.js';
 
 /**
- * Posts to the payment action, as the current session’s cart.
+ * Sends the customer on once a payment has finished with them: to the gateway’s redirect (POSTing any data it needs),
+ * or to the order’s return URL.
  *
- * @param {FormData} body Extra fields, such as a gateway’s payment form
- * @returns {Promise<{ok: boolean, json: object}>}
+ * @param {{redirect: ?string, redirectData: ?string}} result A `startPayment` or `completePayment` payload
  */
-export async function postPay(body) {
-  body.set('action', 'commerce/payments/pay');
-  body.set(config.csrf.name, config.csrf.token);
+export function followRedirect(result) {
+  const data = result.redirectData ? JSON.parse(result.redirectData) : {};
 
-  const response = await fetch(config.payUrl, {
-    method: 'POST',
-    body,
-    headers: {Accept: 'application/json'},
-  });
-  let json = {};
-  try {
-    json = await response.json();
-  } catch {
-    // Handled below, as a failure
-  }
-
-  return {ok: response.ok && json.success !== false && !json.error, json};
-}
-
-/**
- * Returns a message for a failed payment response.
- */
-export function payErrorMessage(json) {
-  const fieldErrors = Object.values(json.paymentFormErrors || {}).flat();
-  return (
-    fieldErrors[0] ||
-    json.error ||
-    json.message ||
-    'Your payment could not be processed.'
-  );
-}
-
-/**
- * Sends the customer on once the payment action has finished with them: to the gateway’s redirect (POSTing any
- * data it needs), or to the order’s return URL.
- */
-export function followRedirect(json) {
-  if (
-    json.redirect &&
-    json.redirectData &&
-    Object.keys(json.redirectData).length
-  ) {
+  if (result.redirect && Object.keys(data).length) {
     const form = Object.assign(document.createElement('form'), {
       method: 'POST',
-      action: json.redirect,
+      action: result.redirect,
     });
-    for (const [name, value] of Object.entries(json.redirectData)) {
+    for (const [name, value] of Object.entries(data)) {
       form.appendChild(
         Object.assign(document.createElement('input'), {
           type: 'hidden',
@@ -66,5 +28,5 @@ export function followRedirect(json) {
     return;
   }
 
-  window.location.href = json.redirect || config.returnUrl || config.homeUrl;
+  window.location.href = result.redirect || config.returnUrl || config.homeUrl;
 }

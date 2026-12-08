@@ -9,16 +9,14 @@ namespace craft\commerce\gql\checkout;
 
 use Craft;
 use craft\base\ElementInterface;
-use craft\commerce\base\GatewayInterface;
+use craft\commerce\base\CheckoutGatewayInterface;
 use craft\commerce\elements\Order;
-use craft\commerce\gateways\Dummy;
-use craft\commerce\gateways\Manual;
-use craft\commerce\helpers\PaymentForm;
 use craft\commerce\helpers\Purchasable as PurchasableHelper;
 use craft\commerce\models\Checkout;
 use craft\commerce\models\LineItem;
 use craft\commerce\models\OrderAdjustment;
 use craft\commerce\models\ShippingMethodOption;
+use craft\helpers\Json;
 use GraphQL\Error\UserError;
 use GraphQL\Type\Definition\InputObjectType;
 use GraphQL\Type\Definition\ObjectType;
@@ -37,8 +35,6 @@ use Throwable;
  */
 class CheckoutSchema
 {
-    private const STRIPE_GATEWAY = 'craft\\commerce\\stripe\\gateways\\PaymentIntents';
-
     /**
      * Creates the schema.
      */
@@ -132,24 +128,19 @@ class CheckoutSchema
                 'id' => Type::nonNull(Type::int()),
                 'handle' => Type::nonNull(Type::string()),
                 'name' => Type::nonNull(Type::string()),
-                'type' => [
-                    'type' => Type::nonNull(Type::string()),
-                    'description' => 'The kind of payment form the checkout shows: `dummy`, `manual` or `stripe`.',
-                    'resolve' => fn(GatewayInterface $g) => self::gatewayType($g),
-                ],
-                'fieldNamespace' => [
-                    'type' => Type::nonNull(Type::string()),
-                    'description' => 'The namespace the payment action expects the gateway’s form fields under.',
-                    'resolve' => fn(GatewayInterface $g) => PaymentForm::getPaymentFormNamespace($g->handle),
-                ],
                 'supportsPartialPayment' => [
                     'type' => Type::nonNull(Type::boolean()),
-                    'resolve' => fn(GatewayInterface $g) => $g->supportsPartialPayment(),
+                    'resolve' => fn(CheckoutGatewayInterface $g) => $g->supportsPartialPayment(),
                 ],
-                'publishableKey' => [
-                    'type' => Type::string(),
-                    'description' => 'Stripe gateways only.',
-                    'resolve' => fn(GatewayInterface $g) => self::gatewayType($g) === 'stripe' && method_exists($g, 'getPublishableKey') ? $g->getPublishableKey() : null,
+                'moduleUrl' => [
+                    'type' => Type::nonNull(Type::string()),
+                    'description' => 'The URL of the ES module that renders the gateway’s payment UI.',
+                    'resolve' => fn(CheckoutGatewayInterface $g) => $g->getCheckoutModuleUrl(),
+                ],
+                'config' => [
+                    'type' => Type::nonNull(Type::string()),
+                    'description' => 'The gateway’s settings for its module, as JSON.',
+                    'resolve' => fn(CheckoutGatewayInterface $g, $args, array $ctx) => Json::encode((object)$g->getCheckoutConfig(CartMutations::loadCart($ctx['number']))),
                 ],
             ],
         ]);
@@ -254,6 +245,22 @@ class CheckoutSchema
             ],
         ]);
 
+        $paymentPayload = new ObjectType([
+            'name' => 'CheckoutPaymentPayload',
+            'fields' => [
+                'status' => [
+                    'type' => Type::nonNull(Type::string()),
+                    'description' => '`SUCCESS`, `ACTION` (the gateway’s module finishes the payment with `action`), `REDIRECT` (send the customer to `redirect`) or `FAILED`.',
+                ],
+                'message' => Type::string(),
+                'redirect' => Type::string(),
+                'redirectData' => ['type' => Type::string(), 'description' => 'Data to POST to `redirect`, as JSON.'],
+                'action' => ['type' => Type::string(), 'description' => 'What the gateway’s module needs to finish the payment, as JSON.'],
+                'transactionHash' => Type::string(),
+                'cart' => Type::nonNull($cart),
+            ],
+        ]);
+
         $payload = new ObjectType([
             'name' => 'CheckoutCartPayload',
             'fields' => [
@@ -304,6 +311,10 @@ class CheckoutSchema
                             'shippingAddressId' => Type::int(),
                             'billingAddressId' => Type::int(),
                             'billingSameAsShipping' => Type::boolean(),
+                            'estimatedShippingAddress' => [
+                                'type' => $addressInput,
+                                'description' => 'Enough of an address to see shipping methods and costs, such as the partial address a wallet’s payment sheet shares.',
+                            ],
                         ],
                         fn(Order $cart, array $a, array $ctx) => CartMutations::updateAddresses($cart, $a, $ctx['user']),
                     ),
@@ -319,6 +330,22 @@ class CheckoutSchema
                         ['id' => Type::nonNull(Type::int())],
                         fn(Order $cart, array $a, array $ctx) => CartMutations::updateGateway($cart, $a['id'], $ctx['checkout']),
                     ),
+                    'startPayment' => [
+                        'type' => Type::nonNull($paymentPayload),
+                        'description' => 'Pays for the cart with its gateway, passing `fields` (JSON) to the gateway’s payment form.',
+                        'args' => [
+                            'fields' => Type::string(),
+                            'paymentAmount' => ['type' => Type::string(), 'description' => 'A partial payment’s `token`.'],
+                            'returnUrl' => ['type' => Type::string(), 'description' => 'The signed URL to send the customer to after paying.'],
+                        ],
+                        'resolve' => fn($root, array $a, array $ctx) => PaymentMutations::startPayment($ctx, $a),
+                    ],
+                    'completePayment' => [
+                        'type' => Type::nonNull($paymentPayload),
+                        'description' => 'Finishes a payment once the gateway’s module has handled its `action`.',
+                        'args' => ['transactionHash' => Type::nonNull(Type::string())],
+                        'resolve' => fn($root, array $a, array $ctx) => PaymentMutations::completePayment($ctx, $a['transactionHash']),
+                    ],
                 ],
             ]),
         ]);
@@ -397,20 +424,6 @@ class CheckoutSchema
     private static function addressFieldName(mixed $field): string
     {
         return is_object($field) ? (string)($field->value ?? $field->name) : (string)$field;
-    }
-
-    /**
-     * Returns the kind of payment form the checkout has for a gateway, or `null` if it isn’t supported.
-     */
-    public static function gatewayType(GatewayInterface $gateway): ?string
-    {
-        return match (true) {
-            $gateway instanceof Dummy => 'dummy',
-            $gateway instanceof Manual => 'manual',
-            // Stripe is a separate plugin, so it’s matched by name rather than by class reference
-            is_a($gateway, self::STRIPE_GATEWAY) => 'stripe',
-            default => null,
-        };
     }
 
     /**

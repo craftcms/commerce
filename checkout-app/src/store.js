@@ -106,6 +106,7 @@ const TYPES = {
   shippingAddressId: 'Int',
   billingAddressId: 'Int',
   billingSameAsShipping: 'Boolean',
+  estimatedShippingAddress: 'CheckoutAddressInput',
 };
 
 // Only declares the variables that are actually passed, as GraphQL rejects unused ones
@@ -180,3 +181,42 @@ export async function deleteAddress(id) {
 }
 
 export {config};
+
+const PAYMENT = `status message redirect redirectData action transactionHash cart { ${CART_FIELDS} }`;
+
+/**
+ * Pays for the cart with its gateway. Resolves to the payment payload; failures resolve with a `FAILED` status.
+ */
+export async function startPayment({fields = {}, paymentAmount = null} = {}) {
+  return payment(
+    'startPayment',
+    `mutation($fields: String, $paymentAmount: String, $returnUrl: String) { startPayment(fields: $fields, paymentAmount: $paymentAmount, returnUrl: $returnUrl) { ${PAYMENT} } }`,
+    {
+      fields: JSON.stringify(fields),
+      paymentAmount,
+      returnUrl: config.returnUrlHash,
+    }
+  );
+}
+
+/**
+ * Finishes a payment once the gateway’s module has handled its action.
+ */
+export async function completePayment(transactionHash) {
+  return payment(
+    'completePayment',
+    `mutation($hash: String!) { completePayment(transactionHash: $hash) { ${PAYMENT} } }`,
+    {hash: transactionHash}
+  );
+}
+
+async function payment(name, query, vars) {
+  try {
+    const result = (await gql(query, vars))[name];
+    state.cart = result.cart;
+    return result;
+  } catch (e) {
+    if (e instanceof ExpiredError) state.expired = true;
+    return {status: 'FAILED', message: e.message};
+  }
+}

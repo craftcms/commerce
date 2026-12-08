@@ -18,7 +18,7 @@
 - Added the `save_<productType>_ProductDraft`, `createProductDraft`, and `publishProductDraft` GraphQL mutations, which work like their entry counterparts.
 - Products’ GraphQL data now includes `drafts`, `draftCreator`, `revisions`, `revisionCreator`, `currentRevision`, and other draft and revision fields, when drafts or revisions can be queried.
 - Added the `save_Order` and `deleteOrder` GraphQL mutations, enabled via new per-store “Edit orders” schema components. Orders’ line items, addresses, customers, and custom fields can be set, and orders can be marked as complete.
-- Added a hosted checkout: a single-page checkout built with Vue and Tailwind that talks to a cart-scoped GraphQL API, for guests and signed-in customers. Send customers to it with `{{ craft.commerce.checkout.url() }}`. It supports the Dummy, Manual, and Stripe (Payment Intents) gateways. Signed-in customers can pick, add, edit, and delete addresses in their address book, through Craft’s `save_Address` and `deleteAddress` mutations.
+- Added a hosted checkout: a single-page checkout built with Vue and Tailwind that talks to a cart-scoped GraphQL API, for guests and signed-in customers. Send customers to it with `{{ craft.commerce.checkout.url() }}`. It offers gateways that implement the new `CheckoutGatewayInterface`, which includes the Dummy and Manual gateways. Each gateway provides its own payment UI as a JavaScript module, and can add express payment buttons, such as Apple Pay and Google Pay, above the checkout. Signed-in customers can pick, add, edit, and delete addresses in their address book, through Craft’s `save_Address` and `deleteAddress` mutations.
 - Added “Checkouts” settings (Commerce → Settings → Checkouts), stored in project config, for configuring the hosted checkout’s appearance, return and “Continue shopping” URLs (the return URL can include `{number}`, `{shortNumber}`, and `{id}`), allowed stores, allowed gateways, partial payments, billing address requirement, and an order condition that stops payment for orders that don’t match.
 - Craft Commerce now creates a default checkout on install, with only the Dummy gateway allowed.
 - The hosted checkout shows line items’ thumbnails, using the “Thumbnail Source” of their variant’s field layout, or of their product’s if the variant doesn’t have one.
@@ -82,6 +82,8 @@
 - Added `craft\commerce\helpers\Gql::canQueryOrders()`.
 - Added `craft\commerce\helpers\Gql::storefrontSchema()`.
 - Added `craft\commerce\helpers\Purchasable::thumbnailAsset()` and `thumbnailUrl()`.
+- Added `craft\commerce\base\CheckoutGatewayInterface`, which gateways implement to take payments in the hosted checkout.
+- `craft\commerce\gateways\Dummy` and `craft\commerce\gateways\Manual` now implement `CheckoutGatewayInterface`.
 - Added `craft\commerce\models\Checkout`.
 - Added `craft\commerce\controllers\CheckoutController`.
 - Added `craft\commerce\controllers\CheckoutsController`.
