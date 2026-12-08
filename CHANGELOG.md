@@ -3,7 +3,6 @@
 ## Unreleased
 
 - Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-fq7x-r2p3-q6vp)
-- Query builder params such as `where` are now ignored in criteria arrays passed to the `hasVariant` product query param and the `hasProduct` variant query param. Pass a variant or product query instead to use them. (GHSA-fq7x-r2p3-q6vp)
 
 ## 4.12.4 - 2026-09-15
 
