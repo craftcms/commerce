@@ -36,7 +36,7 @@ class Commerce6Ready extends Utility
     public const MIN_PHP_VERSION = '8.5.0';
 
     /**
-     * Conditions that are stored in the database, by table, as `[label, condition columns, name column]`.
+     * Conditions that are stored in the database, by table, as `[label, condition columns, name column]`. Rows without a name column are named after their store.
      */
     private const CONDITION_COLUMNS = [
         Table::CATALOG_PRICING_RULES => ['Catalog pricing rule', ['productCondition', 'variantCondition', 'purchasableCondition', 'customerCondition'], 'name'],
@@ -153,7 +153,7 @@ class Commerce6Ready extends Utility
 
         foreach (self::CONDITION_COLUMNS as $table => [$label, $columns, $nameColumn]) {
             $rows = (new Query())
-                ->select(array_filter(['id', $nameColumn, in_array($table, [Table::CATALOG_PRICING_RULES, Table::DISCOUNTS], true) ? 'storeId' : null, ...$columns]))
+                ->select(array_filter(['id', $nameColumn, in_array($table, [Table::CATALOG_PRICING_RULES, Table::DISCOUNTS, Table::SHIPPINGMETHODS], true) ? 'storeId' : null, ...$columns]))
                 ->from($table)
                 ->where(['or', ...array_map(fn(string $column) => ['like', $column, 'Category'], $columns)])
                 ->all();
@@ -169,9 +169,11 @@ class Commerce6Ready extends Utility
 
                 if ($usesCategories) {
                     $items[] = [
-                        'label' => $nameColumn
-                            ? Craft::t('commerce', '{type} "{name}" conditions', ['type' => Craft::t('commerce', $label), 'name' => $row[$nameColumn]])
-                            : Craft::t('commerce', '{type} conditions', ['type' => Craft::t('commerce', $label)]),
+                        'label' => Craft::t('commerce', '{type} "{name}" conditions', [
+                            'type' => Craft::t('commerce', $label),
+                            // Store settings share their store's ID
+                            'name' => $nameColumn ? $row[$nameColumn] : Plugin::getInstance()->getStores()->getStoreById((int)$row['id'])?->getName(),
+                        ]),
                         'url' => self::conditionOwnerUrl($table, (int)$row['id'], isset($row['storeId']) ? (int)$row['storeId'] : null),
                     ];
                 }
@@ -264,7 +266,28 @@ class Commerce6Ready extends Utility
             Table::CATALOG_PRICING_RULES => Plugin::getInstance()->getCatalogPricingRules()->getCatalogPricingRuleById($id, $storeId)?->getCpEditUrl(),
             Table::DISCOUNTS => Plugin::getInstance()->getDiscounts()->getDiscountById($id, $storeId)?->getCpEditUrl(),
             Table::GATEWAYS => Plugin::getInstance()->getGateways()->getGatewayById($id)?->getCpEditUrl(),
+            Table::SHIPPINGMETHODS => Plugin::getInstance()->getShippingMethods()->getShippingMethodById($id, $storeId)?->getCpEditUrl(),
+            Table::SHIPPINGRULES => self::shippingRuleUrl($id),
+            Table::STORESETTINGS => Plugin::getInstance()->getStores()->getStoreById($id)?->getStoreSettingsUrl(),
             default => null,
         };
+    }
+
+    private static function shippingRuleUrl(int $id): ?string
+    {
+        $method = (new Query())
+            ->select(['m.id', 'm.storeId'])
+            ->from(['r' => Table::SHIPPINGRULES])
+            ->innerJoin(['m' => Table::SHIPPINGMETHODS], '[[m.id]] = [[r.methodId]]')
+            ->where(['r.id' => $id])
+            ->one();
+
+        if (!$method) {
+            return null;
+        }
+
+        $methodUrl = Plugin::getInstance()->getShippingMethods()->getShippingMethodById((int)$method['id'], (int)$method['storeId'])?->getCpEditUrl();
+
+        return $methodUrl ? "$methodUrl/shippingrules/$id" : null;
     }
 }

@@ -1456,7 +1456,6 @@ return [
     '{total} in total revenue' => '{total} in total revenue',
     '{total} orders' => '{total} orders',
     '{total} saleable across {locationCount} location(s)' => '{total} saleable across {locationCount} location(s)',
-    '{type} conditions' => '{type} conditions',
     '{type} "{name}"' => '{type} "{name}"',
     '{type} "{name}" conditions' => '{type} "{name}" conditions',
     '{uses} uses across {emails} email addresses' => '{uses} uses across {emails} email addresses',
