@@ -2,10 +2,9 @@
 
 ## Unreleased
 
-- Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
-- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
-- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-j949-mc34-pp8h)
-- The “Set default variant” element action now requires permission to view and save the variant’s product. (GHSA-j949-mc34-pp8h)
+- The “Set default variant” element action now requires permission to view and save the variant’s product.
+- Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39, GHSA-j949-mc34-pp8h)
 
 ## 5.7.9 - 2026-11-18
 
