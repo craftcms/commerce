@@ -14,6 +14,8 @@ use craft\commerce\base\Purchasable;
 use craft\elements\Category;
 use craft\elements\conditions\ElementConditionRuleInterface;
 use craft\elements\db\ElementQueryInterface;
+use craft\elements\Entry;
+use craft\helpers\ArrayHelper;
 use craft\helpers\Cp;
 use craft\helpers\Html;
 
@@ -79,14 +81,28 @@ class CatalogPricingRulePurchasableCategoryConditionRule extends BaseConditionRu
     {
         $id = 'cpr-purchasable-category';
 
-        $elements = !empty($this->elementIds) ? Category::find()->id($this->elementIds)->all() : [];
+        // Converting categories to entries keeps their IDs, so load each selected ID as whatever type it is now.
+        // Otherwise the picker would leave them out, and saving the rule would drop them.
+        $elements = [];
+        if (!empty($this->elementIds)) {
+            /** @var class-string<ElementInterface> $type */
+            foreach (Craft::$app->getElements()->getElementTypesByIds($this->elementIds) as $type) {
+                array_push($elements, ...$type::find()->id($this->elementIds)->status(null)->site('*')->unique()->all());
+            }
+            usort($elements, fn(ElementInterface $a, ElementInterface $b) => array_search($a->id, $this->elementIds) <=> array_search($b->id, $this->elementIds));
+        }
+
+        // Pick entries once none of the selected elements are categories
+        $hasCategories = empty($elements) || ArrayHelper::contains($elements, fn(ElementInterface $element) => $element instanceof Category);
+        $elementType = $hasCategories ? Category::class : Entry::class;
+
         return Html::hiddenLabel($this->getLabel(), $id) .
             Html::tag('div',
                 Html::tag('div',
                     Cp::elementSelectHtml([
                         'name' => 'elementIds',
                         'elements' => $elements,
-                        'elementType' => Category::class,
+                        'elementType' => $elementType,
                         'sources' => null,
                         'criteria' => null,
                         'single' => false,
