@@ -11,9 +11,11 @@ use Codeception\Test\Unit;
 use Craft;
 use craft\commerce\elements\Order;
 use craft\commerce\models\LineItem;
+use craft\commerce\models\Store;
 use craft\commerce\models\Transaction;
 use craft\commerce\Plugin;
 use craft\commerce\records\Transaction as TransactionRecord;
+use craft\commerce\services\Stores;
 use craftcommercetests\fixtures\PaymentCurrenciesFixture;
 use UnitTester;
 
@@ -101,6 +103,43 @@ class OrderPaymentAmountTest extends Unit
         // Setting a payment amount in excess of the outstanding balance is ignored and just set to the outstanding balance
         $this->order->setPaymentAmount(1000);
         self::assertEquals($this->order->getPaymentAmount(), $this->order->getOutstandingBalance());
+    }
+
+    /**
+     * The payment amount of an order from another store must use that store's
+     * payment currencies, not those of the store for the current site.
+     */
+    public function testPaymentAmountUsesOrderStore(): void
+    {
+        $plugin = Plugin::getInstance();
+        $stores = $plugin->getStores();
+
+        $order = new Order();
+        $order->storeId = $stores->getPrimaryStore()->id;
+        $order->currency = 'USD';
+
+        $lineItem = new LineItem();
+        $lineItem->price = 10;
+        $lineItem->qty = 3;
+        $order->setLineItems([$lineItem]);
+        $order->setPaymentCurrency('AUD');
+
+        // The current site belongs to a JPY store without the order's payment currencies.
+        $currentStore = new Store();
+        $currentStore->id = 999;
+        $currentStore->setCurrency('JPY');
+
+        try {
+            $plugin->set('stores', $this->make(Stores::class, [
+                'getCurrentStore' => $currentStore,
+            ]));
+
+            $order->setPaymentAmount(10.555);
+            self::assertSame(10.56, $order->getPaymentAmount());
+            self::assertTrue($order->isPaymentAmountPartial());
+        } finally {
+            $plugin->set('stores', $stores);
+        }
     }
 
     /**

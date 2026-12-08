@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+- Improved the performance of inventory level queries on MySQL. ([#4494](https://github.com/craftcms/commerce/issues/4494))
+- Fixed a bug where line item prices, promotional amounts, and subtotals were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a bug where shipping methods from an order’s store could be missing when working with the order from another store’s site, such as when editing a completed order in the control panel.
+- Fixed a bug where partial payment amounts on orders from other stores used the current store’s payment currencies. ([#4504](https://github.com/craftcms/commerce/pull/4504))
 - Fixed a bug where sale prices were rounded using the current store’s currency instead of the purchasable’s store currency.
 - Fixed a bug where control panel payments weren’t capped at the order’s outstanding balance if the current store’s currency had fewer decimals than the order’s currency.
 
