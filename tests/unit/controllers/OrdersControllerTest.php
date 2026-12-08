@@ -49,6 +49,11 @@ class OrdersControllerTest extends Unit
     protected Request $request;
 
     /**
+     * @var bool
+     */
+    private bool $_enableCsrfProtection;
+
+    /**
      * @return array
      */
     public function _fixtures(): array
@@ -76,6 +81,11 @@ class OrdersControllerTest extends Unit
         $this->controller = new OrdersController('orders', Plugin::getInstance());
         $this->request = Craft::$app->getRequest();
         $this->request->enableCsrfValidation = false;
+
+        // Control panel JSON responses add an `X-CSRF-Token` header, which needs request cookies
+        $generalConfig = Craft::$app->getConfig()->getGeneral();
+        $this->_enableCsrfProtection = $generalConfig->enableCsrfProtection;
+        $generalConfig->enableCsrfProtection = false;
     }
 
     /**
@@ -85,6 +95,7 @@ class OrdersControllerTest extends Unit
     {
         $this->request->setIsCpRequest(null);
         $this->request->getHeaders()->remove('X-Http-Method-Override');
+        Craft::$app->getConfig()->getGeneral()->enableCsrfProtection = $this->_enableCsrfProtection;
 
         parent::_after();
     }
