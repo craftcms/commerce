@@ -386,30 +386,35 @@ class CatalogPricingQueueTest extends Unit
     }
 
     /**
-     * Test that rows reserved for longer than twice the queue’s TTR are released and given a job.
+     * Test that rows reserved for longer than twice the queue’s TTR are reserved again, one job at a time.
      *
      * @see https://github.com/craftcms/commerce/issues/4505
      */
     public function testReserveReclaimsStaleReservedRows(): void
     {
         $catalogPricing = Plugin::getInstance()->getCatalogPricing();
-        $ukStoreId = Plugin::getInstance()->getStores()->getStoreByHandle('ukStore')->id;
-        $catalogPricing->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $this->_storeId]);
-        $catalogPricing->createCatalogPricingJob(['purchasableIds' => [2], 'storeId' => $ukStoreId]);
-        $staleRow = $catalogPricing->reserveCatalogPricingQueueRow();
-        $recentRow = $catalogPricing->reserveCatalogPricingQueueRow();
+        $rows = [];
+        foreach ([1, 2, 3] as $purchasableId) {
+            // Each row is reserved before the next is created, so they don't merge
+            $catalogPricing->createCatalogPricingJob(['purchasableIds' => [$purchasableId], 'storeId' => $this->_storeId]);
+            $rows[] = $catalogPricing->reserveCatalogPricingQueueRow();
+        }
 
         $cutoff = Craft::$app->getQueue()->ttr * 2;
-        $this->_setReservedAt($staleRow->id, $cutoff + 60);
-        $this->_setReservedAt($recentRow->id, $cutoff - 60);
+        $this->_setReservedAt($rows[0]->id, $cutoff + 60);
+        $this->_setReservedAt($rows[1]->id, $cutoff + 60);
+        $this->_setReservedAt($rows[2]->id, $cutoff - 60);
         $jobCount = (int)(new Query())->from(CraftTable::QUEUE)->count();
 
-        $reserved = $catalogPricing->reserveCatalogPricingQueueRow();
+        $first = $catalogPricing->reserveCatalogPricingQueueRow();
+        self::assertSame($rows[0]->id, $first?->id);
+        self::assertSame($jobCount + 1, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'A job should be queued for the other stale row');
 
-        self::assertNotNull($reserved, 'The stale row should be released and reserved again');
-        self::assertSame($staleRow->id, $reserved->id);
+        $second = $catalogPricing->reserveCatalogPricingQueueRow();
+        self::assertSame($rows[1]->id, $second?->id, 'A reclaimed row should not be stale anymore');
+        self::assertSame($jobCount + 1, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'No stale rows are left to queue a job for');
+
         self::assertNull($catalogPricing->reserveCatalogPricingQueueRow(), 'The recently reserved row should stay reserved');
-        self::assertSame($jobCount + 1, (int)(new Query())->from(CraftTable::QUEUE)->count());
     }
 
     private function _setReservedAt(int $id, int $secondsAgo): void

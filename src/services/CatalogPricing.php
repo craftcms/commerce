@@ -547,6 +547,8 @@ class CatalogPricing extends Component
     /**
      * Reserves one pending queue row for processing.
      *
+     * A row whose job died without releasing it counts as pending once it goes stale.
+     *
      * @return CatalogPricingQueueRecord|null
      * @since 5.7.0
      */
@@ -561,67 +563,67 @@ class CatalogPricing extends Component
             return null;
         }
 
+        $record = null;
+        $hasStaleRows = false;
+
         try {
-            $this->_releaseStaleCatalogPricingQueueRows();
+            $pendingCondition = ['or', ['reserved' => false], $this->_staleCatalogPricingQueueRowCondition()];
 
             $pendingId = (new Query())
                 ->select(['id'])
                 ->from(Table::CATALOG_PRICING_QUEUE)
-                ->where(['reserved' => false])
+                ->where($pendingCondition)
                 ->orderBy(['id' => SORT_ASC])
                 ->scalar();
 
-            if (!$pendingId) {
-                return null;
+            if ($pendingId) {
+                /** @var CatalogPricingQueueRecord|null $record */
+                $record = CatalogPricingQueueRecord::find()
+                    ->where(['id' => (int)$pendingId])
+                    ->andWhere($pendingCondition)
+                    ->one();
             }
 
-            /** @var CatalogPricingQueueRecord|null $record */
-            $record = CatalogPricingQueueRecord::findOne(['id' => (int)$pendingId, 'reserved' => false]);
+            if ($record) {
+                $record->reserved = true;
+                // Set explicitly so reclaiming a stale row restarts its clock
+                $record->dateUpdated = DateTimeHelper::now();
+                $record->save(false);
 
-            if (!$record) {
-                return null;
+                $hasStaleRows = (new Query())
+                    ->from(Table::CATALOG_PRICING_QUEUE)
+                    ->where($this->_staleCatalogPricingQueueRowCondition())
+                    ->exists();
             }
-
-            $record->reserved = true;
-            $record->save(false);
-
-            return $record;
         } finally {
             $mutex->release('catalogpricingqueue');
         }
+
+        // Stale rows have no job of their own, so chain one job at a time through them. Push after releasing
+        // the mutex, so the new job can't start and give up while this one still holds it. If the push fails,
+        // the rows stay stale and the next catalog pricing job picks up the chain.
+        if ($hasStaleRows) {
+            QueueHelper::push(Craft::createObject(CatalogPricingJob::class));
+        }
+
+        return $record;
     }
 
     /**
-     * Releases queue rows whose job died without releasing them, and queues a job for each one.
+     * Returns the condition for rows whose job died without releasing them.
      *
-     * Reserving a row saves it, and merges only touch unreserved rows, so a reserved row’s `dateUpdated` is
-     * when it was reserved. Queue workers stop a job once it passes its TTR, so a row reserved for twice
-     * that long no longer has a job working on it.
+     * Reserving a row sets its `dateUpdated`, and merges only touch unreserved rows, so a reserved row’s
+     * `dateUpdated` is when it was reserved. Queue workers stop a job once it passes its TTR, so a row
+     * reserved for twice that long no longer has a job working on it.
      *
      * @see https://github.com/craftcms/commerce/issues/4505
      */
-    private function _releaseStaleCatalogPricingQueueRows(): void
+    private function _staleCatalogPricingQueueRowCondition(): array
     {
         $ttr = Craft::$app->getQueue()->ttr;
         $cutoff = DateTimeHelper::currentUTCDateTime()->modify(sprintf('-%d seconds', $ttr * 2));
 
-        $staleIds = (new Query())
-            ->select(['id'])
-            ->from(Table::CATALOG_PRICING_QUEUE)
-            ->where(['reserved' => true])
-            ->andWhere(['<', 'dateUpdated', Db::prepareDateForDb($cutoff)])
-            ->column();
-
-        if (empty($staleIds)) {
-            return;
-        }
-
-        Db::update(Table::CATALOG_PRICING_QUEUE, ['reserved' => false], ['id' => $staleIds]);
-
-        // Each job processes one row. A job that finds no row to reserve exits without doing anything.
-        foreach ($staleIds as $ignored) {
-            QueueHelper::push(Craft::createObject(CatalogPricingJob::class));
-        }
+        return ['and', ['reserved' => true], ['<', 'dateUpdated', Db::prepareDateForDb($cutoff)]];
     }
 
     /**

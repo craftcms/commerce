@@ -331,11 +331,13 @@ class CatalogPricingTest extends Unit
      */
     public function testFailedJobRollsBackAndReleasesQueueRow(): void
     {
-        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+        // Pass IDs so prices are deleted rather than truncated: MySQL commits the test's transaction on truncate
+        $purchasableIds = (new Query())->select(['purchasableId'])->distinct()->from(Table::PURCHASABLES_STORES)->column();
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices($purchasableIds);
         CatalogPricingQueueRecord::deleteAll();
         $catalogPriceCount = $this->_countCatalogPrices();
 
-        $purchasableId = (int)(new Query())->select(['purchasableId'])->from(Table::PURCHASABLES_STORES)->scalar();
+        $purchasableId = (int)$purchasableIds[0];
         Plugin::getInstance()->getCatalogPricing()->createCatalogPricingJob(['purchasableIds' => [$purchasableId]]);
 
         // Fail the way Craft's queue does when it can't get its mutex, after the job has deleted the purchasable's prices
