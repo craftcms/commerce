@@ -5,6 +5,7 @@
 - Improved the performance of inventory level queries on MySQL. ([#4494](https://github.com/craftcms/commerce/issues/4494))
 - Fixed a bug where line item prices, promotional amounts, and subtotals were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a bug where partial payment amounts on orders from other stores used the current store’s payment currencies. ([#4504](https://github.com/craftcms/commerce/pull/4504))
 
 ## 5.7.9 - 2026-11-18
 

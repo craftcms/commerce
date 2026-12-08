@@ -2803,7 +2803,7 @@ class Order extends Element implements HasStoreInterface
      */
     public function setPaymentAmount(float $amount): void
     {
-        $paymentCurrency = Plugin::getInstance()->getPaymentCurrencies()->getPaymentCurrencyByIso($this->getPaymentCurrency());
+        $paymentCurrency = Plugin::getInstance()->getPaymentCurrencies()->getPaymentCurrencyByIso($this->getPaymentCurrency(), $this->getStore()->id);
         $amount = Currency::round($amount, $paymentCurrency);
 
         if ($amount > 0) {
@@ -2820,7 +2820,16 @@ class Order extends Element implements HasStoreInterface
      */
     public function isPaymentAmountPartial(): bool
     {
-        $paymentAmountInPrimaryCurrency = Plugin::getInstance()->getPaymentCurrencies()->convertCurrency($this->getPaymentAmount(), $this->getPaymentCurrency(), $this->currency, true);
+        $paymentAmountInPrimaryCurrency = $this->getPaymentAmount();
+
+        // Only convert if we have differing currencies
+        if ($this->currency !== $this->getPaymentCurrency()) {
+            $tellerFrom = Plugin::getInstance()->getCurrencies()->getTeller($this->getPaymentCurrency());
+            $paymentAmount = $tellerFrom->convertToMoney($paymentAmountInPrimaryCurrency);
+            $paymentAmountInOrderCurrency = Plugin::getInstance()->getPaymentCurrencies()->convertAmount($paymentAmount, $this->currency, $this->getStore()->id);
+
+            $paymentAmountInPrimaryCurrency = (float)$this->getTeller()->convertToString($paymentAmountInOrderCurrency);
+        }
 
         return $paymentAmountInPrimaryCurrency < $this->getOutstandingBalance();
     }
