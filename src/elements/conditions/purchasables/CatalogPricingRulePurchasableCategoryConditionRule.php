@@ -100,9 +100,20 @@ class CatalogPricingRulePurchasableCategoryConditionRule extends BaseConditionRu
     {
         $id = 'cpr-purchasable-category';
 
+        // Converting categories to entries keeps their IDs, so load each selected ID as whatever type it is now.
+        // Otherwise the picker would leave them out, and saving the rule would drop them.
+        $elements = [];
+        if (!empty($this->elementIds)) {
+            /** @var class-string<ElementInterface> $type */
+            foreach (Craft::$app->getElements()->getElementTypesByIds($this->elementIds) as $type) {
+                array_push($elements, ...$type::find()->id($this->elementIds)->status(null)->site('*')->unique()->all());
+            }
+            usort($elements, fn(ElementInterface $a, ElementInterface $b) => array_search($a->id, $this->elementIds) <=> array_search($b->id, $this->elementIds));
+        }
+
         $elementType = $this->getElementType();
         $isCategory = $elementType === Category::class;
-        $elements = !empty($this->elementIds) ? $elementType::find()->id($this->elementIds)->status(null)->all() : [];
+
         return Html::hiddenLabel($this->getLabel(), $id) .
             Html::tag('div',
                 Html::tag('div',
