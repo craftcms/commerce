@@ -8,9 +8,14 @@
 namespace unit\services;
 
 use Codeception\Test\Unit;
+use Craft;
 use craft\commerce\db\Table;
 use craft\commerce\Plugin;
 use craft\commerce\records\CatalogPricingQueue as CatalogPricingQueueRecord;
+use craft\db\Query;
+use craft\db\Table as CraftTable;
+use craft\helpers\DateTimeHelper;
+use craft\helpers\Db;
 use craftcommercetests\fixtures\StoreFixture;
 use UnitTester;
 
@@ -378,6 +383,39 @@ class CatalogPricingQueueTest extends Unit
 
         $released = CatalogPricingQueueRecord::findOne($reserved->id);
         self::assertFalse((bool)$released->reserved);
+    }
+
+    /**
+     * Test that rows reserved for longer than twice the queue’s TTR are released and given a job.
+     *
+     * @see https://github.com/craftcms/commerce/issues/4505
+     */
+    public function testReserveReclaimsStaleReservedRows(): void
+    {
+        $catalogPricing = Plugin::getInstance()->getCatalogPricing();
+        $ukStoreId = Plugin::getInstance()->getStores()->getStoreByHandle('ukStore')->id;
+        $catalogPricing->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $this->_storeId]);
+        $catalogPricing->createCatalogPricingJob(['purchasableIds' => [2], 'storeId' => $ukStoreId]);
+        $staleRow = $catalogPricing->reserveCatalogPricingQueueRow();
+        $recentRow = $catalogPricing->reserveCatalogPricingQueueRow();
+
+        $cutoff = Craft::$app->getQueue()->ttr * 2;
+        $this->_setReservedAt($staleRow->id, $cutoff + 60);
+        $this->_setReservedAt($recentRow->id, $cutoff - 60);
+        $jobCount = (int)(new Query())->from(CraftTable::QUEUE)->count();
+
+        $reserved = $catalogPricing->reserveCatalogPricingQueueRow();
+
+        self::assertNotNull($reserved, 'The stale row should be released and reserved again');
+        self::assertSame($staleRow->id, $reserved->id);
+        self::assertNull($catalogPricing->reserveCatalogPricingQueueRow(), 'The recently reserved row should stay reserved');
+        self::assertSame($jobCount + 1, (int)(new Query())->from(CraftTable::QUEUE)->count());
+    }
+
+    private function _setReservedAt(int $id, int $secondsAgo): void
+    {
+        $date = DateTimeHelper::currentUTCDateTime()->modify("-$secondsAgo seconds");
+        Db::update(Table::CATALOG_PRICING_QUEUE, ['dateUpdated' => Db::prepareDateForDb($date)], ['id' => $id], updateTimestamp: false);
     }
 
     /**

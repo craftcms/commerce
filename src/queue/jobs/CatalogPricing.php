@@ -33,6 +33,7 @@ class CatalogPricing extends BaseJob
         $catalogPricingService = Plugin::getInstance()->getCatalogPricing();
         $isConsolidatedJob = $this->storeId === null && $this->purchasableIds === null && $this->catalogPricingRuleIds === null;
         $catalogPricingRules = null;
+        $reservedRecord = null;
         $reservedRowId = null;
 
         // @TODO: remove these properties and behaviour at next breaking change
@@ -49,34 +50,38 @@ class CatalogPricing extends BaseJob
             }
 
             $reservedRowId = $reservedRecord->id;
-            $storeId = $reservedRecord->storeId;
-
-            if ($reservedRecord->type === CatalogPricingQueueRecord::TYPE_PURCHASABLE) {
-                // Specific purchasable IDs: regenerate against all applicable rules
-                $purchasableIds = $reservedRecord->getIds();
-            } elseif ($reservedRecord->type === CatalogPricingQueueRecord::TYPE_RULE) {
-                $catalogPricingRuleIds = $reservedRecord->getIds();
-            } else {
-                throw new \UnexpectedValueException("Unrecognized catalog pricing queue row type: {$reservedRecord->type}");
-            }
         }
 
-        if (!empty($catalogPricingRuleIds)) {
-            $catalogPricingRules = Plugin::getInstance()->getCatalogPricingRules()
-                ->getAllCatalogPricingRules($storeId)
-                ->whereIn('id', $catalogPricingRuleIds)
-                ->all();
-
-            if (empty($catalogPricingRules)) {
-                if ($reservedRowId) {
-                    $catalogPricingService->deleteCatalogPricingQueueRowById($reservedRowId);
-                }
-
-                return;
-            }
-        }
-
+        // Anything that fails from here on must release the reserved row, so a later job can process it
         try {
+            if ($reservedRecord) {
+                $storeId = $reservedRecord->storeId;
+
+                if ($reservedRecord->type === CatalogPricingQueueRecord::TYPE_PURCHASABLE) {
+                    // Specific purchasable IDs: regenerate against all applicable rules
+                    $purchasableIds = $reservedRecord->getIds();
+                } elseif ($reservedRecord->type === CatalogPricingQueueRecord::TYPE_RULE) {
+                    $catalogPricingRuleIds = $reservedRecord->getIds();
+                } else {
+                    throw new \UnexpectedValueException("Unrecognized catalog pricing queue row type: {$reservedRecord->type}");
+                }
+            }
+
+            if (!empty($catalogPricingRuleIds)) {
+                $catalogPricingRules = Plugin::getInstance()->getCatalogPricingRules()
+                    ->getAllCatalogPricingRules($storeId)
+                    ->whereIn('id', $catalogPricingRuleIds)
+                    ->all();
+
+                if (empty($catalogPricingRules)) {
+                    if ($reservedRowId) {
+                        $catalogPricingService->deleteCatalogPricingQueueRowById($reservedRowId);
+                    }
+
+                    return;
+                }
+            }
+
             $catalogPricingService->generateCatalogPrices($purchasableIds, $catalogPricingRules, queue: $queue);
 
             if ($reservedRowId) {
