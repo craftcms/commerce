@@ -13,7 +13,9 @@ use craft\commerce\elements\Order;
 use craft\commerce\elements\Variant;
 use craft\commerce\enums\LineItemType;
 use craft\commerce\models\LineItem;
+use craft\commerce\models\Store;
 use craft\commerce\Plugin;
+use craft\commerce\services\Stores;
 use craft\commerce\test\mockclasses\Purchasable;
 use craft\errors\SiteNotFoundException;
 use craft\helpers\Json;
@@ -58,6 +60,64 @@ class LineItemTest extends Unit
         self::assertSame(1.11, $lineItem->getPromotionalPrice());
         self::assertSame(1.11, $lineItem->getSalePrice());
         self::assertSame(2.22, $lineItem->getSubtotal());
+    }
+
+    /**
+     * Prices on an order from another store must round in the order's currency,
+     * not the currency of the store for the current site.
+     *
+     * @dataProvider orderCurrencyCases
+     */
+    public function testAmountsUseOrderCurrency(
+        string $orderCurrency,
+        string $currentCurrency,
+        float $price,
+        float $promotionalPrice,
+        int $qty,
+        float $expectedPrice,
+        float $expectedPromotionalPrice,
+        float $expectedPromotionalAmount,
+        float $expectedSubtotal,
+    ): void {
+        $plugin = Plugin::getInstance();
+        $stores = $plugin->getStores();
+
+        $currentStore = new Store();
+        $currentStore->setCurrency($currentCurrency);
+
+        $order = $this->make(Order::class, [
+            'currency' => $orderCurrency,
+        ]);
+        $lineItem = new LineItem();
+        $lineItem->setOrder($order);
+        $lineItem->setPrice($price);
+        $lineItem->setPromotionalPrice($promotionalPrice);
+        $lineItem->qty = $qty;
+
+        try {
+            $plugin->set('stores', $this->make(Stores::class, [
+                'getCurrentStore' => $currentStore,
+            ]));
+
+            self::assertSame($expectedPrice, $lineItem->getPrice());
+            self::assertSame($expectedPromotionalPrice, $lineItem->getPromotionalPrice());
+            self::assertSame($expectedPromotionalAmount, $lineItem->getPromotionalAmount());
+            self::assertSame($expectedSubtotal, $lineItem->getSubtotal());
+        } finally {
+            $plugin->set('stores', $stores);
+        }
+    }
+
+    public static function orderCurrencyCases(): array
+    {
+        return [
+            // Current site is JPY (0 decimals). A USD order must keep cents.
+            'usd order while current store is jpy' => ['USD', 'JPY', 1.239, 1.114, 2, 1.24, 1.11, 0.13, 2.22],
+            // Current site is USD (2 decimals). A yen order must not keep cents.
+            'jpy order while current store is usd' => ['JPY', 'USD', 1.5, 0.5, 2, 2.0, 1.0, 1.0, 2.0],
+            // Current site is USD. A 3-decimal currency must not collapse 1.234 to 1.23.
+            'kwd order while current store is usd' => ['KWD', 'USD', 1.234, 1.111, 1, 1.234, 1.111, 0.123, 1.111],
+        ];
     }
 
     /**
