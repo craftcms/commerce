@@ -573,7 +573,8 @@ class CatalogPricing extends Component
                 ->select(['id'])
                 ->from(Table::CATALOG_PRICING_QUEUE)
                 ->where($pendingCondition)
-                ->orderBy(['id' => SORT_ASC])
+                // Unreserved rows first: each has its own job, so a stale row must not take it
+                ->orderBy(['reserved' => SORT_ASC, 'id' => SORT_ASC])
                 ->scalar();
 
             if ($pendingId) {
@@ -603,7 +604,13 @@ class CatalogPricing extends Component
         // the mutex, so the new job can't start and give up while this one still holds it. If the push fails,
         // the rows stay stale and the next catalog pricing job picks up the chain.
         if ($hasStaleRows) {
-            QueueHelper::push(Craft::createObject(CatalogPricingJob::class));
+            try {
+                QueueHelper::push(Craft::createObject(CatalogPricingJob::class));
+            } catch (\Throwable $e) {
+                // The caller never gets the row, so release it here rather than leave it reserved until it goes stale
+                $this->releaseCatalogPricingQueueRowById($record->id);
+                throw $e;
+            }
         }
 
         return $record;

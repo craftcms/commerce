@@ -404,15 +404,23 @@ class CatalogPricingQueueTest extends Unit
         $this->_setReservedAt($rows[0]->id, $cutoff + 60);
         $this->_setReservedAt($rows[1]->id, $cutoff + 60);
         $this->_setReservedAt($rows[2]->id, $cutoff - 60);
+
+        // A newly queued row comes with its own job, which must not be spent on a stale row
+        $catalogPricing->createCatalogPricingJob(['purchasableIds' => [4], 'storeId' => $this->_storeId]);
+        $newRowId = (int)CatalogPricingQueueRecord::find()->select(['id'])->where(['reserved' => false])->scalar();
         $jobCount = (int)(new Query())->from(CraftTable::QUEUE)->count();
 
         $first = $catalogPricing->reserveCatalogPricingQueueRow();
-        self::assertSame($rows[0]->id, $first?->id);
-        self::assertSame($jobCount + 1, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'A job should be queued for the other stale row');
+        self::assertSame($newRowId, $first?->id, 'Unreserved rows should be reserved before stale rows');
+        self::assertSame($jobCount + 1, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'A job should be queued for the stale rows');
 
         $second = $catalogPricing->reserveCatalogPricingQueueRow();
-        self::assertSame($rows[1]->id, $second?->id, 'A reclaimed row should not be stale anymore');
-        self::assertSame($jobCount + 1, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'No stale rows are left to queue a job for');
+        self::assertSame($rows[0]->id, $second?->id);
+        self::assertSame($jobCount + 2, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'A job should be queued for the other stale row');
+
+        $third = $catalogPricing->reserveCatalogPricingQueueRow();
+        self::assertSame($rows[1]->id, $third?->id, 'A reclaimed row should not be stale anymore');
+        self::assertSame($jobCount + 2, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'No stale rows are left to queue a job for');
 
         self::assertNull($catalogPricing->reserveCatalogPricingQueueRow(), 'The recently reserved row should stay reserved');
     }
