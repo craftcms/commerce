@@ -2214,7 +2214,7 @@ class Order extends Element implements HasStoreInterface
 
         // Get all regular methods and add them to the list, for use only when the order is complete.
         if ($this->isCompleted) {
-            $allShippingMethods = Plugin::getInstance()->getShippingMethods()->getAllShippingMethods()
+            $allShippingMethods = Plugin::getInstance()->getShippingMethods()->getAllShippingMethods($this->storeId)
                 ->keyBy(fn(ShippingMethodInterface $sm) => $sm->getHandle())
                 ->filter(fn(ShippingMethodInterface $sm) => $sm->getIsEnabled())
                 ->all();
@@ -3653,7 +3653,7 @@ class Order extends Element implements HasStoreInterface
      */
     public function getShippingMethod(): ?ShippingMethod
     {
-        return Plugin::getInstance()->getShippingMethods()->getShippingMethodByHandle((string)$this->shippingMethodHandle);
+        return Plugin::getInstance()->getShippingMethods()->getShippingMethodByHandle((string)$this->shippingMethodHandle, $this->storeId);
     }
 
     /**
