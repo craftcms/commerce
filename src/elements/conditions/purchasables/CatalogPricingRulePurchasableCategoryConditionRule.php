@@ -92,8 +92,10 @@ class CatalogPricingRulePurchasableCategoryConditionRule extends BaseConditionRu
             usort($elements, fn(ElementInterface $a, ElementInterface $b) => array_search($a->id, $this->elementIds) <=> array_search($b->id, $this->elementIds));
         }
 
-        // Pick entries once none of the selected elements are categories
-        $hasCategories = empty($elements) || ArrayHelper::contains($elements, fn(ElementInterface $element) => $element instanceof Category);
+        // Pick entries once none of the selected elements are categories, or with nothing selected, once no category groups are left
+        $hasCategories = empty($elements)
+            ? !empty(Craft::$app->getCategories()->getAllGroupIds())
+            : ArrayHelper::contains($elements, fn(ElementInterface $element) => $element instanceof Category);
         $elementType = $hasCategories ? Category::class : Entry::class;
 
         return Html::hiddenLabel($this->getLabel(), $id) .
