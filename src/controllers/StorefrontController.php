@@ -8,10 +8,7 @@
 namespace craft\commerce\controllers;
 
 use Craft;
-use craft\commerce\gql\resolvers\mutations\Cart as CartResolver;
-use craft\commerce\Plugin;
-use craft\helpers\StringHelper;
-use craft\models\GqlSchema;
+use craft\commerce\helpers\Gql as GqlHelper;
 use yii\web\Response;
 
 /**
@@ -42,21 +39,8 @@ class StorefrontController extends BaseFrontEndController
         $variables = $this->request->getBodyParam('variables');
         $operationName = $this->request->getBodyParam('operationName');
 
-        $scope = [CartResolver::SESSION_SCOPE];
-        foreach (Plugin::getInstance()->getStores()->getAllStores() as $store) {
-            $scope[] = "carts.$store->uid:read";
-            $scope[] = "carts.$store->uid:save";
-        }
-
-        $schema = new GqlSchema([
-            'name' => 'Commerce Storefront',
-            'uid' => StringHelper::UUID(),
-            'scope' => $scope,
-            'user' => Craft::$app->getUser()->getIdentity(),
-        ]);
-
         $result = Craft::$app->getGql()->executeQuery(
-            $schema,
+            GqlHelper::storefrontSchema(Craft::$app->getUser()->getIdentity()),
             is_string($query) ? $query : '',
             is_array($variables) ? $variables : null,
             is_string($operationName) ? $operationName : null,

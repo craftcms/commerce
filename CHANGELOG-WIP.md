@@ -23,7 +23,7 @@
 - Craft Commerce now creates a default checkout on install, with only the Dummy gateway allowed.
 - The hosted checkout shows line items’ thumbnails, using the “Thumbnail Source” of their variant’s field layout, or of their product’s if the variant doesn’t have one.
 - Added a storefront cart GraphQL API, enabled via new per-store “Carts” schema components meant for the public schema. It adds the `cart` and `currentCart` queries, a `Cart` type, and the `cartCreate`, `cartLinesAdd`, `cartLinesUpdate`, `cartLinesRemove`, `cartCouponCodeUpdate`, `cartEmailUpdate`, `cartAddressesUpdate`, `cartNoticesClear`, `cartShippingMethodUpdate`, `cartGatewayUpdate`, and `cartFieldsUpdate` mutations, which return the cart along with any `userErrors`. Guest carts can be used by anyone with their number; carts that belong to a customer with an account can only be used by that customer.
-- Added the `commerce/storefront/graphql` action, which runs the storefront cart API as the current session’s user and cart, for front ends that don’t use OAuth.
+- Added the `commerce/storefront/graphql` action, which runs the storefront cart API as the current session’s user and cart, for front ends that don’t use OAuth. Signed-in customers can also manage their address book there with Craft’s `save_Address` and `deleteAddress` mutations.
 - Added `example-templates-2/`, example templates that list products with Twig and change the cart with the storefront cart GraphQL API, sending customers to the hosted checkout to pay.
 
 ### Extensibility
@@ -80,6 +80,7 @@
 - Added `craft\commerce\gql\types\Store`.
 - Added `craft\commerce\gql\types\TransferDetail`.
 - Added `craft\commerce\helpers\Gql::canQueryOrders()`.
+- Added `craft\commerce\helpers\Gql::storefrontSchema()`.
 - Added `craft\commerce\helpers\Purchasable::thumbnailAsset()` and `thumbnailUrl()`.
 - Added `craft\commerce\models\Checkout`.
 - Added `craft\commerce\controllers\CheckoutController`.
@@ -95,5 +96,5 @@
 
 - `productType` is now a reserved product field handle.
 - `lineItems`, `orderStatus`, and `store` are now reserved order field handles.
-- Craft Commerce now requires Craft CMS 5.12.0 or later.
+- Craft Commerce now requires Craft CMS 5.13.0 or later.
 - Added Arabic, Croatian, Czech, Danish, Greek, Hebrew, Hungarian, Icelandic, Indonesian, Korean, Kyrgyz, Norwegian Nynorsk, Persian, Polish, Russian, Simplified Chinese, Spanish, Swedish, Swiss German, Thai, Turkish, Ukrainian, and Welsh translations.

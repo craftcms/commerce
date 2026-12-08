@@ -22,7 +22,7 @@
   "prefer-stable": true,
   "require": {
     "php": "^8.2",
-    "craftcms/cms": "5.12.x-dev",
+    "craftcms/cms": "dev-feature/graphql-address-mutations as 5.13.0",
     "dompdf/dompdf": "^2.0.2 || ^3.0",
     "ibericode/vat": "^2.0",
     "iio/libmergepdf": "^4.0",

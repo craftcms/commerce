@@ -13,6 +13,7 @@ use craft\commerce\elements\Order;
 use craft\commerce\elements\Product;
 use craft\commerce\elements\Transfer;
 use craft\commerce\elements\Variant;
+use craft\commerce\helpers\Gql as GqlHelper;
 use craft\commerce\models\InventoryLocation;
 use craft\commerce\Plugin;
 use craft\db\Query;
@@ -734,6 +735,50 @@ class MutationsTest extends TestCase
         // Without the scope, there’s no cart API at all
         $result = $this->execute($this->schema([]), "{ cart(number: \"$number\") { number } }");
         self::assertNotEmpty($result['errors'] ?? null);
+    }
+
+    public function testStorefrontSchemaManagesTheCustomersAddressBook(): void
+    {
+        $owner = Craft::$app->getUsers()->getUserByUsernameOrEmail('customer1@crafttest.com');
+        $other = Craft::$app->getUsers()->getUserByUsernameOrEmail('customer2@crafttest.com');
+        $white = Variant::find()->sku('hct-white')->one()->id;
+        $schema = GqlHelper::storefrontSchema($owner);
+
+        // Guests get no address book mutations
+        $guest = $this->execute(GqlHelper::storefrontSchema(null), 'mutation { deleteAddress(id: 1) }');
+        self::assertNotEmpty($guest['errors'] ?? null);
+
+        // Craft’s own mutation saves to the customer’s address book…
+        $result = $this->execute($schema, 'mutation {
+            save_Address(title: "Home", countryCode: "US", administrativeArea: "OR", locality: "Portland", postalCode: "97201", addressLine1: "1 Main St") { id }
+        }');
+        $addressId = (int)($result['data']['save_Address']['id'] ?? 0);
+        self::assertNotSame(0, $addressId, json_encode($result));
+        $book = $this->execute($schema, '{ currentUser { addresses { id title } } }')['data']['currentUser']['addresses'];
+        self::assertContains(['id' => (string)$addressId, 'title' => 'Home'], $book);
+
+        // …and the cart API copies it onto the cart
+        $number = $this->execute($schema, "mutation { cartCreate(lines: [{purchasableId: $white}]) { cart { number } } }")['data']['cartCreate']['cart']['number'];
+        $payload = $this->execute($schema, "mutation {
+            cartAddressesUpdate(number: \"$number\", shippingAddressId: $addressId, billingSameAsShipping: true) {
+                cart { shippingAddress { id addressLine1 } billingAddress { addressLine1 } } userErrors { field }
+            }
+        }")['data']['cartAddressesUpdate'];
+        self::assertSame([], $payload['userErrors']);
+        self::assertSame('1 Main St', $payload['cart']['billingAddress']['addressLine1']);
+        self::assertNotSame((string)$addressId, $payload['cart']['shippingAddress']['id']);
+
+        // Another customer can’t change it or use it in their cart
+        $otherSchema = GqlHelper::storefrontSchema($other);
+        $result = $this->execute($otherSchema, "mutation { save_Address(id: $addressId, addressLine1: \"Taken\") { id } }");
+        self::assertSame('Unable to perform the action.', $result['errors'][0]['message'] ?? null);
+        $otherCart = $this->execute($otherSchema, "mutation { cartCreate(lines: [{purchasableId: $white}]) { cart { number } } }")['data']['cartCreate']['cart']['number'];
+        $payload = $this->execute($otherSchema, "mutation {
+            cartAddressesUpdate(number: \"$otherCart\", shippingAddressId: $addressId) { userErrors { field } }
+        }")['data']['cartAddressesUpdate'];
+        self::assertSame([['field' => 'shippingAddressId']], $payload['userErrors']);
+
+        self::assertTrue($this->execute($schema, "mutation { deleteAddress(id: $addressId) }")['data']['deleteAddress']);
     }
 
     private function cartSchema(?\craft\elements\User $user = null): GqlSchema
