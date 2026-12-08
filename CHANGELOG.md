@@ -3,8 +3,14 @@
 ## Unreleased
 
 - Improved the performance of inventory level queries on MySQL. ([#4494](https://github.com/craftcms/commerce/issues/4494))
+- Added `craft\commerce\queue\jobs\CatalogPricing::$priority`.
+- Added `craft\commerce\services\CatalogPricing::flushBufferedCatalogPricingIds()`.
+- Added `craft\commerce\services\CatalogPricing::hasUnreservedCatalogPricingQueueRows()`.
+- Added `craft\commerce\services\CatalogPricingRules::clearCaches()`.
 - Fixed a bug where line item prices, promotional amounts, and subtotals were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a bug where concurrent product saves and catalog pricing jobs could be slow or fail due to locking. ([#4003](https://github.com/craftcms/commerce/issues/4003), [#4141](https://github.com/craftcms/commerce/issues/4141), [#4389](https://github.com/craftcms/commerce/issues/4389))
+- Fixed a bug where saving a new product queued catalog pricing regeneration for its variants twice. ([#4389](https://github.com/craftcms/commerce/issues/4389))
 
 ## 5.7.9 - 2026-11-18
 
