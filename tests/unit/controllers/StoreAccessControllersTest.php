@@ -210,13 +210,18 @@ class StoreAccessControllersTest extends Unit
     public function testMovingADiscountToAPageOnlyShiftsItsOwnStore(): void
     {
         $discounts = Plugin::getInstance()->getDiscounts();
-        $ids = [];
+        $sortOrders = [];
         foreach ([[$this->ownStoreId, 1], [$this->ownStoreId, 2], [$this->otherStoreId, 1], [$this->otherStoreId, 2]] as [$storeId, $sortOrder]) {
             $discount = new Discount(['name' => 'Discount', 'storeId' => $storeId, 'enabled' => true]);
             self::assertTrue($discounts->saveDiscount($discount), Json::encode($discount->getErrors()));
-            Craft::$app->getDb()->createCommand()->update(Table::DISCOUNTS, ['sortOrder' => $sortOrder], ['id' => $discount->id])->execute();
-            $ids[] = $discount->id;
+            $sortOrders[$discount->id] = $sortOrder;
         }
+
+        // Set the sort orders once all are saved, since saveDiscount() renumbers its store's discounts
+        foreach ($sortOrders as $id => $sortOrder) {
+            Craft::$app->getDb()->createCommand()->update(Table::DISCOUNTS, ['sortOrder' => $sortOrder], ['id' => $id])->execute();
+        }
+        $ids = array_keys($sortOrders);
         [$own1, $own2, $other1, $other2] = $ids;
 
         $this->_loginOwnStoreManager();
