@@ -85,9 +85,9 @@ class Commerce6Ready extends Utility
      * Returns the upgrade checks.
      *
      * Each check has a `label`, a `ready` flag, `instructions` (Markdown), and a list of `items` that need
-     * attention, each with a `label` and optional `url` and `info`.
+     * attention, each with a `label` and optional `url`, `info` (a command to run), and `group`.
      *
-     * @return array<array{label: string, ready: bool, instructions: string, items: array<array{label: string, url?: string|null, info?: string|null}>}>
+     * @return array<array{label: string, ready: bool, instructions: string, items: array<array{label: string, url?: string|null, info?: string|null, group?: string}>}>
      */
     public static function checks(): array
     {
@@ -120,9 +120,10 @@ class Commerce6Ready extends Utility
 
         foreach (Craft::$app->getCategories()->getAllGroups() as $group) {
             $items[] = [
-                'label' => Craft::t('commerce', 'Category group "{name}"', ['name' => $group->name]),
+                'label' => Craft::t('commerce', 'Category group “{name}”', ['name' => $group->name]),
                 'url' => UrlHelper::cpUrl('settings/categories/' . $group->id),
                 'info' => "php craft entrify/categories $group->handle",
+                'group' => Craft::t('commerce', 'Convert each category group'),
             ];
         }
 
@@ -143,7 +144,8 @@ class Commerce6Ready extends Utility
 
             foreach ($rows as $row) {
                 $items[] = [
-                    'label' => Craft::t('commerce', '{type} "{name}"', ['type' => Craft::t('commerce', $label), 'name' => $row['name']]),
+                    'label' => Craft::t('commerce', '{type} “{name}”', ['type' => Craft::t('commerce', $label), 'name' => $row['name']]),
+                    'group' => Craft::t('commerce', 'Uses categories'),
                     'url' => $label === 'Discount'
                         ? Plugin::getInstance()->getDiscounts()->getDiscountById($row['id'], $row['storeId'])?->getCpEditUrl()
                         : Plugin::getInstance()->getSales()->getSaleById($row['id'])?->getCpEditUrl(),
@@ -169,11 +171,12 @@ class Commerce6Ready extends Utility
 
                 if ($usesCategories) {
                     $items[] = [
-                        'label' => Craft::t('commerce', '{type} "{name}" conditions', [
+                        'label' => Craft::t('commerce', '{type} “{name}” conditions', [
                             'type' => Craft::t('commerce', $label),
                             // Store settings share their store's ID
                             'name' => $nameColumn ? $row[$nameColumn] : Plugin::getInstance()->getStores()->getStoreById((int)$row['id'])?->getName(),
                         ]),
+                        'group' => Craft::t('commerce', 'Uses categories'),
                         'url' => self::conditionOwnerUrl($table, (int)$row['id'], isset($row['storeId']) ? (int)$row['storeId'] : null),
                     ];
                 }
@@ -216,8 +219,8 @@ class Commerce6Ready extends Utility
 
             $items[] = [
                 'label' => $gateway instanceof MissingGateway
-                    ? Craft::t('commerce', 'Gateway "{name}" (missing)', ['name' => $gateway->name])
-                    : Craft::t('commerce', 'Gateway "{name}" ({type})', ['name' => $gateway->name, 'type' => $gateway::displayName()]),
+                    ? Craft::t('commerce', 'Gateway “{name}” (missing)', ['name' => $gateway->name])
+                    : Craft::t('commerce', 'Gateway “{name}” ({type})', ['name' => $gateway->name, 'type' => $gateway::displayName()]),
                 'url' => $gateway->getCpEditUrl(),
             ];
         }
