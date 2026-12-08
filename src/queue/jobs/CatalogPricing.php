@@ -28,6 +28,22 @@ class CatalogPricing extends BaseJob
      */
     public ?int $storeId = null;
 
+    /**
+     * @var int|null The time to reserve the queue gave this job, set just before it runs
+     */
+    private ?int $_ttr = null;
+
+    /**
+     * Sets the time to reserve the queue gave this job, so its queue row stays reserved for that long.
+     *
+     * @param int $ttr
+     * @internal
+     */
+    public function setTtr(int $ttr): void
+    {
+        $this->_ttr = $ttr;
+    }
+
     public function execute($queue): void
     {
         $catalogPricingService = Plugin::getInstance()->getCatalogPricing();
@@ -43,7 +59,7 @@ class CatalogPricing extends BaseJob
 
         if ($isConsolidatedJob) {
             // New method of processing catalog pricing via queue table: reserve a row and process based on its type and IDs
-            $reservedRecord = $catalogPricingService->reserveCatalogPricingQueueRow();
+            $reservedRecord = $catalogPricingService->reserveCatalogPricingQueueRow($this->_ttr);
 
             if (!$reservedRecord) {
                 return;

@@ -547,12 +547,13 @@ class CatalogPricing extends Component
     /**
      * Reserves one pending queue row for processing.
      *
-     * A row whose job died without releasing it counts as pending once it goes stale.
+     * A row whose job died without releasing it counts as pending once its reservation expires.
      *
+     * @param int|null $ttr The time to reserve the queue gave the calling job, in seconds. Defaults to the queue’s `ttr`.
      * @return CatalogPricingQueueRecord|null
      * @since 5.7.0
      */
-    public function reserveCatalogPricingQueueRow(): ?CatalogPricingQueueRecord
+    public function reserveCatalogPricingQueueRow(?int $ttr = null): ?CatalogPricingQueueRecord
     {
         $mutex = Craft::$app->getMutex();
 
@@ -586,9 +587,10 @@ class CatalogPricing extends Component
             }
 
             if ($record) {
+                // Queue workers stop a job once it passes its TTR, so the row is free again after that
+                $ttr ??= Craft::$app->getQueue()->ttr;
                 $record->reserved = true;
-                // Set explicitly so reclaiming a stale row restarts its clock
-                $record->dateUpdated = DateTimeHelper::now();
+                $record->reservedUntil = DateTimeHelper::now()->modify(sprintf('+%d seconds', $ttr));
                 $record->save(false);
 
                 $hasStaleRows = (new Query())
@@ -619,18 +621,25 @@ class CatalogPricing extends Component
     /**
      * Returns the condition for rows whose job died without releasing them.
      *
-     * Reserving a row sets its `dateUpdated`, and merges only touch unreserved rows, so a reserved row’s
-     * `dateUpdated` is when it was reserved. Queue workers stop a job once it passes its TTR, so a row
-     * reserved for twice that long no longer has a job working on it.
+     * Rows reserved before `reservedUntil` existed fall back to the queue’s `ttr`. Reserving a row saved it,
+     * and merges only touch unreserved rows, so their `dateUpdated` is when they were reserved.
      *
      * @see https://github.com/craftcms/commerce/issues/4505
      */
     private function _staleCatalogPricingQueueRowCondition(): array
     {
-        $ttr = Craft::$app->getQueue()->ttr;
-        $cutoff = DateTimeHelper::currentUTCDateTime()->modify(sprintf('-%d seconds', $ttr * 2));
+        $now = DateTimeHelper::currentUTCDateTime();
+        $legacyCutoff = (clone $now)->modify(sprintf('-%d seconds', Craft::$app->getQueue()->ttr * 2));
 
-        return ['and', ['reserved' => true], ['<', 'dateUpdated', Db::prepareDateForDb($cutoff)]];
+        return [
+            'and',
+            ['reserved' => true],
+            [
+                'or',
+                ['<', 'reservedUntil', Db::prepareDateForDb($now)],
+                ['and', ['reservedUntil' => null], ['<', 'dateUpdated', Db::prepareDateForDb($legacyCutoff)]],
+            ],
+        ];
     }
 
     /**
@@ -644,6 +653,7 @@ class CatalogPricing extends Component
         $record = CatalogPricingQueueRecord::findOne($id);
         if ($record) {
             $record->reserved = false;
+            $record->reservedUntil = null;
             $record->save(false);
         }
     }

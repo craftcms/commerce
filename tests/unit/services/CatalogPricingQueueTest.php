@@ -11,13 +11,16 @@ use Codeception\Test\Unit;
 use Craft;
 use craft\commerce\db\Table;
 use craft\commerce\Plugin;
+use craft\commerce\queue\jobs\CatalogPricing as CatalogPricingJob;
 use craft\commerce\records\CatalogPricingQueue as CatalogPricingQueueRecord;
 use craft\db\Query;
 use craft\db\Table as CraftTable;
 use craft\helpers\DateTimeHelper;
 use craft\helpers\Db;
+use craft\queue\Queue;
 use craftcommercetests\fixtures\StoreFixture;
 use UnitTester;
+use yii\queue\ExecEvent;
 
 /**
  * CatalogPricingQueueTest
@@ -386,7 +389,7 @@ class CatalogPricingQueueTest extends Unit
     }
 
     /**
-     * Test that rows reserved for longer than twice the queue’s TTR are reserved again, one job at a time.
+     * Test that rows whose reservation expired are reserved again, one job at a time.
      *
      * @see https://github.com/craftcms/commerce/issues/4505
      */
@@ -394,19 +397,24 @@ class CatalogPricingQueueTest extends Unit
     {
         $catalogPricing = Plugin::getInstance()->getCatalogPricing();
         $rows = [];
-        foreach ([1, 2, 3] as $purchasableId) {
+        foreach ([1, 2, 3, 4] as $purchasableId) {
             // Each row is reserved before the next is created, so they don't merge
             $catalogPricing->createCatalogPricingJob(['purchasableIds' => [$purchasableId], 'storeId' => $this->_storeId]);
             $rows[] = $catalogPricing->reserveCatalogPricingQueueRow();
         }
 
-        $cutoff = Craft::$app->getQueue()->ttr * 2;
-        $this->_setReservedAt($rows[0]->id, $cutoff + 60);
-        $this->_setReservedAt($rows[1]->id, $cutoff + 60);
-        $this->_setReservedAt($rows[2]->id, $cutoff - 60);
+        $legacyCutoff = Craft::$app->getQueue()->ttr * 2;
+        // Reserved before `reservedUntil` existed, longer ago than twice the queue’s TTR
+        $this->_setReservation($rows[0]->id, null, $legacyCutoff + 60);
+        // Reservation expired
+        $this->_setReservation($rows[1]->id, -60, $legacyCutoff + 60);
+        // Reserved by a job with a longer TTR than the queue’s, still running
+        $this->_setReservation($rows[2]->id, 60, $legacyCutoff + 60);
+        // Reserved before `reservedUntil` existed, recently
+        $this->_setReservation($rows[3]->id, null, $legacyCutoff - 60);
 
         // A newly queued row comes with its own job, which must not be spent on a stale row
-        $catalogPricing->createCatalogPricingJob(['purchasableIds' => [4], 'storeId' => $this->_storeId]);
+        $catalogPricing->createCatalogPricingJob(['purchasableIds' => [5], 'storeId' => $this->_storeId]);
         $newRowId = (int)CatalogPricingQueueRecord::find()->select(['id'])->where(['reserved' => false])->scalar();
         $jobCount = (int)(new Query())->from(CraftTable::QUEUE)->count();
 
@@ -422,13 +430,53 @@ class CatalogPricingQueueTest extends Unit
         self::assertSame($rows[1]->id, $third?->id, 'A reclaimed row should not be stale anymore');
         self::assertSame($jobCount + 2, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'No stale rows are left to queue a job for');
 
-        self::assertNull($catalogPricing->reserveCatalogPricingQueueRow(), 'The recently reserved row should stay reserved');
+        self::assertNull($catalogPricing->reserveCatalogPricingQueueRow(), 'Rows with live reservations should stay reserved');
     }
 
-    private function _setReservedAt(int $id, int $secondsAgo): void
+    /**
+     * Test that a catalog pricing job reserves its row for the TTR the queue runs it with.
+     *
+     * @see https://github.com/craftcms/commerce/issues/4505
+     */
+    public function testJobReservesRowForItsTtr(): void
     {
-        $date = DateTimeHelper::currentUTCDateTime()->modify("-$secondsAgo seconds");
-        Db::update(Table::CATALOG_PRICING_QUEUE, ['dateUpdated' => Db::prepareDateForDb($date)], ['id' => $id], updateTimestamp: false);
+        Plugin::getInstance()->getCatalogPricing()->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $this->_storeId]);
+        $rowId = (int)CatalogPricingQueueRecord::find()->select(['id'])->scalar();
+
+        // Read the reservation while the job runs, since the job deletes its row when it finishes
+        $queue = new class() extends Queue {
+            public ?string $reservedUntil = null;
+            public int $rowId = 0;
+
+            public function setProgress(int $progress, ?string $label = null): void
+            {
+                $this->reservedUntil ??= (new Query())
+                    ->select(['reservedUntil'])
+                    ->from(Table::CATALOG_PRICING_QUEUE)
+                    ->where(['id' => $this->rowId])
+                    ->scalar();
+            }
+        };
+        $queue->rowId = $rowId;
+
+        $ttr = Craft::$app->getQueue()->ttr + 3600;
+        $event = new ExecEvent(['id' => '1', 'job' => new CatalogPricingJob(), 'ttr' => $ttr, 'attempt' => 1]);
+        $queue->trigger(Queue::EVENT_BEFORE_EXEC, $event);
+        $event->job->execute($queue);
+
+        self::assertNotNull($queue->reservedUntil);
+        $expected = DateTimeHelper::currentUTCDateTime()->modify("+$ttr seconds")->getTimestamp();
+        $actual = DateTimeHelper::toDateTime($queue->reservedUntil)->getTimestamp();
+        self::assertEqualsWithDelta($expected, $actual, 60);
+    }
+
+    private function _setReservation(int $id, ?int $expiresInSeconds, int $reservedSecondsAgo): void
+    {
+        $now = DateTimeHelper::currentUTCDateTime();
+        Db::update(Table::CATALOG_PRICING_QUEUE, [
+            'reservedUntil' => $expiresInSeconds === null ? null : Db::prepareDateForDb((clone $now)->modify(sprintf('%+d seconds', $expiresInSeconds))),
+            'dateUpdated' => Db::prepareDateForDb((clone $now)->modify("-$reservedSecondsAgo seconds")),
+        ], ['id' => $id], updateTimestamp: false);
     }
 
     /**

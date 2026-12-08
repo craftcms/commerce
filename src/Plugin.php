@@ -62,6 +62,7 @@ use craft\commerce\models\Settings;
 use craft\commerce\plugin\Routes;
 use craft\commerce\plugin\Services as CommerceServices;
 use craft\commerce\plugin\Variables;
+use craft\commerce\queue\jobs\CatalogPricing as CatalogPricingJob;
 use craft\commerce\services\Carts;
 use craft\commerce\services\CatalogPricing;
 use craft\commerce\services\CatalogPricingRules;
@@ -180,6 +181,8 @@ use Exception;
 use Illuminate\Support\Collection;
 use yii\base\Event;
 use yii\console\ExitCode;
+use yii\queue\ExecEvent;
+use yii\queue\Queue;
 use yii\web\User;
 
 /**
@@ -268,7 +271,7 @@ class Plugin extends BasePlugin
     /**
      * @inheritDoc
      */
-    public string $schemaVersion = '5.7.0.1';
+    public string $schemaVersion = '5.7.0.2';
 
     /**
      * @inheritdoc
@@ -904,6 +907,13 @@ class Plugin extends BasePlugin
         });
 
         Event::on(Purchasable::class, Elements::EVENT_BEFORE_RESTORE_ELEMENT, [$this->getPurchasables(), 'beforeRestorePurchasableHandler']);
+
+        // Catalog pricing jobs reserve their queue row for as long as the queue gives them to run
+        Event::on(Queue::class, Queue::EVENT_BEFORE_EXEC, static function(ExecEvent $event) {
+            if ($event->job instanceof CatalogPricingJob) {
+                $event->job->setTtr((int)$event->ttr);
+            }
+        });
 
         // Register system message for PDF download emails
         Event::on(
