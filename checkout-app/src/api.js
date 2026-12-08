@@ -24,13 +24,36 @@ export class ExpiredError extends Error {}
 /**
  * Sends a GraphQL operation to the checkout endpoint.
  */
-export async function gql(query, variables = {}) {
-  const response = await fetch(config.graphqlUrl, {
+export function gql(query, variables = {}) {
+  return send(
+    config.graphqlUrl,
+    {Authorization: `Bearer ${config.token}`},
+    query,
+    variables
+  );
+}
+
+/**
+ * Sends a GraphQL operation to Commerce’s storefront endpoint as the signed-in customer, for Craft’s own
+ * address book queries and mutations.
+ */
+export function storefront(query, variables = {}) {
+  return send(
+    config.storefrontUrl,
+    {'X-CSRF-Token': config.csrf.token},
+    query,
+    variables
+  );
+}
+
+async function send(url, headers, query, variables) {
+  const response = await fetch(url, {
     method: 'POST',
+    credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
-      Authorization: `Bearer ${config.token}`,
+      ...headers,
     },
     body: JSON.stringify({query, variables}),
   });

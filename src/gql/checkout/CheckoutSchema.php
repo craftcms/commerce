@@ -262,15 +262,6 @@ class CheckoutSchema
             ],
         ]);
 
-        $addressPayload = new ObjectType([
-            'name' => 'CheckoutAddressPayload',
-            'fields' => [
-                'address' => $address,
-                'addresses' => Type::nonNull(Type::listOf(Type::nonNull($address))),
-                'errors' => Type::nonNull(Type::listOf(Type::nonNull($fieldError))),
-            ],
-        ]);
-
         $mutation = fn(array $args, callable $fn): array => [
             'type' => Type::nonNull($payload),
             'args' => $args,
@@ -288,11 +279,6 @@ class CheckoutSchema
                     'countries' => [
                         'type' => Type::nonNull(Type::listOf(Type::nonNull($country))),
                         'resolve' => fn($root, $args, array $ctx) => self::countries(CartMutations::loadCart($ctx['number'])),
-                    ],
-                    'savedAddresses' => [
-                        'type' => Type::nonNull(Type::listOf(Type::nonNull($address))),
-                        'description' => 'The signed-in customer’s address book. Empty for guests.',
-                        'resolve' => fn($root, $args, array $ctx) => $ctx['user'] ? $ctx['user']->getAddresses()->all() : [],
                     ],
                 ],
             ]),
@@ -333,18 +319,6 @@ class CheckoutSchema
                         ['id' => Type::nonNull(Type::int())],
                         fn(Order $cart, array $a, array $ctx) => CartMutations::updateGateway($cart, $a['id'], $ctx['checkout']),
                     ),
-                    'saveAddress' => [
-                        'type' => Type::nonNull($addressPayload),
-                        'description' => 'Saves an address to the signed-in customer’s address book.',
-                        'args' => ['id' => Type::int(), 'address' => Type::nonNull($addressInput)],
-                        'resolve' => fn($root, array $a, array $ctx) => CartMutations::saveAddress($ctx['user'], $a['id'] ?? null, $a['address']),
-                    ],
-                    'deleteAddress' => [
-                        'type' => Type::nonNull($addressPayload),
-                        'description' => 'Deletes an address from the signed-in customer’s address book.',
-                        'args' => ['id' => Type::nonNull(Type::int())],
-                        'resolve' => fn($root, array $a, array $ctx) => CartMutations::deleteAddress($ctx['user'], $a['id']),
-                    ],
                 ],
             ]),
         ]);
@@ -420,7 +394,7 @@ class CheckoutSchema
      * Returns the name of an address format field. Depending on the version of the addressing library, fields are
      * strings or enums.
      */
-    public static function addressFieldName(mixed $field): string
+    private static function addressFieldName(mixed $field): string
     {
         return is_object($field) ? (string)($field->value ?? $field->name) : (string)$field;
     }

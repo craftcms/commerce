@@ -1,5 +1,12 @@
 import {reactive, computed} from 'vue';
-import {gql, config, CART_FIELDS, ADDRESS, ExpiredError} from './api.js';
+import {
+  gql,
+  storefront,
+  config,
+  CART_FIELDS,
+  ADDRESS,
+  ExpiredError,
+} from './api.js';
 
 export const state = reactive({
   loading: true,
@@ -46,14 +53,28 @@ async function wrap(fn) {
 
 export async function load() {
   await wrap(async () => {
-    const data = await gql(
-      `{ cart { ${CART_FIELDS} } countries { code name usedFields requiredFields administrativeAreas { code name } } savedAddresses { ${ADDRESS} } }`
-    );
+    const [data, addresses] = await Promise.all([
+      gql(
+        `{ cart { ${CART_FIELDS} } countries { code name usedFields requiredFields administrativeAreas { code name } } }`
+      ),
+      fetchAddresses(),
+    ]);
     state.cart = data.cart;
     state.countries = data.countries;
-    state.savedAddresses = data.savedAddresses;
+    state.savedAddresses = addresses;
   });
   state.loading = false;
+}
+
+// The signed-in customer’s address book, from Craft’s own GraphQL API
+async function fetchAddresses() {
+  if (isGuest) return [];
+  const data = await storefront(`{ currentUser { addresses { ${ADDRESS} } } }`);
+  // Craft’s address IDs are GraphQL `ID`s, which come back as strings
+  return (data.currentUser?.addresses ?? []).map((a) => ({
+    ...a,
+    id: Number(a.id),
+  }));
 }
 
 /**
@@ -104,28 +125,58 @@ export const updateShippingMethod = (handle) =>
 export const updateGateway = (id) => run('updateGateway', {id});
 export const updateAddresses = (vars) => run('updateAddresses', vars);
 
+/**
+ * Saves an address to the signed-in customer’s address book. Resolves to `true` if it succeeded.
+ */
 export async function saveAddress(address, id = null) {
+  // Address-book entries need a label, which customers aren’t asked for at checkout
+  const title =
+    address.title?.trim() ||
+    address.addressLine1 ||
+    address.locality ||
+    address.countryCode;
   const result = await wrap(async () => {
-    const data = await gql(
-      `mutation($id: Int, $address: CheckoutAddressInput!) { saveAddress(id: $id, address: $address) { addresses { ${ADDRESS} } errors { field message } } }`,
-      {id, address}
+    const vars = {...address, title, id};
+    // Only declares the variables that are actually passed, as GraphQL rejects unused ones
+    const keys = Object.keys(vars).filter((k) =>
+      k === 'id' ? id !== null : typeof vars[k] === 'string'
     );
-    return data.saveAddress;
+    const defs = keys
+      .map((k) => `$${k}: ${k === 'id' ? 'ID' : 'String'}`)
+      .join(', ');
+    const args = keys.map((k) => `${k}: $${k}`).join(', ');
+    try {
+      await storefront(
+        `mutation(${defs}) { save_Address(${args}) { id } }`,
+        vars
+      );
+    } catch (e) {
+      // Craft joins an address’s validation errors with line breaks
+      return {
+        errors: e.message
+          .split('\n')
+          .map((message) => ({field: null, message})),
+      };
+    }
+    return {errors: []};
   });
   if (!result) return false;
-  state.savedAddresses = result.addresses;
+  if (!result.errors.length) {
+    state.savedAddresses = (await wrap(fetchAddresses)) ?? state.savedAddresses;
+  }
   return setErrors(result.errors);
 }
 
+/**
+ * Deletes an address from the signed-in customer’s address book.
+ */
 export async function deleteAddress(id) {
-  const result = await wrap(async () => {
-    const data = await gql(
-      `mutation($id: Int!) { deleteAddress(id: $id) { addresses { ${ADDRESS} } errors { field message } } }`,
-      {id}
-    );
-    return data.deleteAddress;
-  });
-  if (result) state.savedAddresses = result.addresses;
+  const deleted = await wrap(() =>
+    storefront('mutation($id: Int!) { deleteAddress(id: $id) }', {id})
+  );
+  if (deleted) {
+    state.savedAddresses = (await wrap(fetchAddresses)) ?? state.savedAddresses;
+  }
 }
 
 export {config};
