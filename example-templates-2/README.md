@@ -25,7 +25,7 @@ The endpoint works whether or not the site has enabled GraphQL or set up any sch
 
 Products come from Craft's public schema at `actions/graphql/api` instead, with no cookies, so guests see guest prices and the results can be cached. Enable **View product type** for each product type on the public schema (**Settings** → **GraphQL** → **Schemas** → **Public Schema**). Until then, the product pages show an error saying so.
 
-Headless front ends use the same queries and mutations through Craft's `/api` endpoint instead, passing the cart `number` to each mutation. `headless.html` shows how (see below).
+Headless front ends use the same queries and mutations through Craft's `/api` endpoint instead, passing the cart `number` to each mutation for guests. `headless.html` shows how (see below).
 
 `_private/storefront-js.twig` holds the whole GraphQL client: one function per mutation, each written out as a plain GraphQL document.
 
@@ -37,28 +37,25 @@ Registering needs **Allow public registration** turned on (**Settings** → **Us
 
 ## Headless example
 
-`headless.html` is a single static page that can be served from any domain. Set `CRAFT_URL` at the top of its script to your Craft site's URL.
+`headless.html` is a single static page for a storefront on its own origin, such as `shop.example.com` for a Craft site on `cms.example.com`. Set `CRAFT_URL` at the top of its script to your Craft site's URL.
 
-- Products come from the public schema, with no token.
-- A guest's cart uses the public schema's **Carts** components, found by the cart number the page keeps in local storage.
-- **Sign in** uses Craft's OAuth server: the authorization code flow with PKCE. The page registers itself as an OAuth client the first time. Craft asks the customer to sign in and to authorize the page, then sends them back with a code, which the page exchanges for an access token. From then on, cart requests send that token, so they use the customer's own cart.
+It signs customers in with Craft's session, the way Laravel Sanctum authenticates single-page apps. No tokens are kept in the browser.
+
+- **Sign in** gets a CSRF token from `users/session-info` and posts to `users/login`. The browser keeps Craft's session cookie, because every request uses `credentials: 'include'`.
+- GraphQL requests go to `actions/graphql/api` with that cookie and an `X-CSRF-Token` header. For a signed-in customer, they run as the customer: products at the customer's own catalog prices, and their own cart through `currentCart`.
+- Guests use the public schema. Their cart is found by the cart number the page keeps in local storage.
+- **Sign out** posts to `users/logout`.
 - **Checkout** sends the customer to `commerce/cart/load-cart`, which loads the cart into the Craft site's session and redirects to the store's **Load Cart Redirect URL**.
 
 The page needs these on the Craft site:
 
-1. OAuth signing keys, from `php craft oauth/generate-keys`.
-2. The **Access the GraphQL API** permission for customers. Give it to a user group, and make that the default group for new registrations.
-3. The `loginPath` config setting pointing to a login page, such as `shop/account`. Craft sends signed-out customers there partway through the OAuth flow, and the account page sends them back once they sign in.
-4. The public schema's **View product type** and **Carts** permissions.
+1. The page's domain in the `statefulDomains` config setting, such as `->statefulDomains(['shop.example.com'])`. Craft then sends that domain CORS headers that allow credentials, and runs its GraphQL requests as the signed-in user.
+2. The page and Craft on the same registrable domain, such as two subdomains of `example.com`. Browsers don't send Craft's session cookie to other sites.
+3. The **Access the authenticated GraphQL API** permission for customers. Give it to a user group, and make that the default group for new registrations.
+4. The public schema's **View product type** and **Carts** permissions, for guests.
 5. A **Load Cart Redirect URL** of `commerce/checkout`, so checkout goes to the hosted checkout.
 
-Signing in from another domain also needs Craft's OAuth `register` and `token` endpoints to accept cross-origin requests, which Craft 5.13 doesn't do yet.
-
-Craft allows OAuth redirects to any domain by default. To limit them to your storefront's domain, set `redirectDomains` in `config/oauth.php`.
-
-Access tokens last an hour, and the page refreshes them with its refresh token. It keeps both in session storage, so they're gone when the tab closes. Any script on the page can read them, so don't load scripts you don't trust on a page that uses them.
-
-Customers who sign in with OAuth still see guest prices, because products come from the public schema.
+For apps that run on other sites, such as a partner's app or a mobile app, use Craft's OAuth server instead.
 
 ## Using them
 

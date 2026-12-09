@@ -1,12 +1,14 @@
 <!DOCTYPE html>
 <!--
-A headless storefront on one static page, which can be served from any domain.
+A headless storefront on one static page, served from another origin than the Craft site, such as
+shop.example.com for a Craft site on cms.example.com.
 
-- Products come from Craft’s public GraphQL schema, with no token.
-- Guests’ carts use the public schema’s Carts components, found by the cart number this page keeps.
-- “Sign in” uses Craft’s OAuth server (authorization code flow with PKCE). Once signed in, cart requests send the
-  customer’s access token, so they work with the customer’s own cart.
-- “Checkout” loads the cart into the Craft site’s session and goes on to Commerce’s hosted checkout.
+- It signs customers in with Craft's session, like Laravel Sanctum's SPA authentication: it posts to Craft's
+  `users/login` action, and the browser keeps Craft's session cookie. No tokens are stored in the browser.
+- GraphQL requests go to Craft's `/api` endpoint with that cookie and a CSRF token, so they run as the signed-in
+  customer: their own cart, and their own catalog prices.
+- Guests use the public schema, and their cart is found by the cart number this page keeps.
+- "Checkout" loads the cart into the Craft site's session and goes on to Commerce's hosted checkout.
 
 Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
 -->
@@ -24,15 +26,31 @@ Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
     <header class="bg-gray-900">
       <div class="container mx-auto p-6 flex items-center justify-between">
         <h1 class="text-3xl text-white">Headless Shop</h1>
-        <div class="text-sm text-gray-300">
+        <div class="text-sm text-gray-300 flex items-center">
           <span data-account></span>
-          <button
-            type="button"
-            data-sign-in
-            class="hidden ml-3 bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded"
-          >
-            Sign in
-          </button>
+          <form data-sign-in class="hidden ml-3 flex items-center">
+            <input
+              name="loginName"
+              required
+              autocomplete="username"
+              placeholder="Email"
+              class="text-gray-800 px-2 py-1 rounded mr-2"
+            />
+            <input
+              name="password"
+              type="password"
+              required
+              autocomplete="current-password"
+              placeholder="Password"
+              class="text-gray-800 px-2 py-1 rounded mr-2"
+            />
+            <button
+              type="submit"
+              class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded"
+            >
+              Sign in
+            </button>
+          </form>
           <button
             type="button"
             data-sign-out
@@ -65,164 +83,62 @@ Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
       // The Craft site’s URL
       const CRAFT_URL = 'https://my-craft-site.test';
 
-      const api = `${CRAFT_URL}/actions/graphql/api`;
-      const oauth = (endpoint) =>
-        `${CRAFT_URL}/actions/oauth/${endpoint}?oauthResource=graphql`;
-      // Craft sends the customer back here after they authorize this page
-      const redirectUri = location.origin + location.pathname;
+      const action = (name) => `${CRAFT_URL}/actions/${name}`;
 
-      // Tokens live in session storage, so they’re gone when the tab closes. Anything the page’s scripts can read, an
-      // XSS bug could too, so keep this page free of third-party scripts you don’t trust.
-      const store = {
-        get: (key) =>
-          JSON.parse(
-            sessionStorage.getItem(key) ?? localStorage.getItem(key) ?? 'null'
-          ),
-        session: (key, value) =>
-          value === null
-            ? sessionStorage.removeItem(key)
-            : sessionStorage.setItem(key, JSON.stringify(value)),
-        local: (key, value) =>
-          value === null
-            ? localStorage.removeItem(key)
-            : localStorage.setItem(key, JSON.stringify(value)),
-      };
+      // Session -------------------------------------------------------------------------------------------------
 
-      // OAuth: authorization code flow with PKCE ---------------------------------------------------------------------
+      // Every request includes credentials, so the browser sends Craft's session cookie
+      let session = {isGuest: true, csrfTokenValue: null, email: null};
 
-      const base64url = (bytes) =>
-        btoa(String.fromCharCode(...new Uint8Array(bytes)))
-          .replace(/\+/g, '-')
-          .replace(/\//g, '_')
-          .replace(/=+$/, '');
+      /** Fetches the signed-in user and a CSRF token from `users/session-info`. */
+      async function loadSession() {
+        const response = await fetch(action('users/session-info'), {
+          credentials: 'include',
+          headers: {Accept: 'application/json'},
+        });
+        session = await response.json();
+      }
 
-      /** Registers this page as an OAuth client the first time, and remembers its ID. */
-      async function clientId() {
-        const saved = store.get('oauthClient');
-        if (saved?.redirectUri === redirectUri) {
-          return saved.id;
-        }
-        const response = await fetch(oauth('register'), {
+      /** Posts form data to a Craft action, with the CSRF token. Throws Craft's message on failure. */
+      async function post(name, body = new FormData()) {
+        const response = await fetch(action(name), {
           method: 'POST',
+          credentials: 'include',
+          headers: {
+            Accept: 'application/json',
+            'X-CSRF-Token': session.csrfTokenValue,
+          },
+          body,
+        });
+        const json = await response.json();
+        if (!response.ok) {
+          throw new Error(json.message ?? 'Something went wrong.');
+        }
+        return json;
+      }
+
+      // GraphQL -------------------------------------------------------------------------------------------------
+
+      /**
+       * Runs a GraphQL operation. Signed-in customers' requests run as them; guests' use the public schema.
+       */
+      async function query(document, variables = {}) {
+        const response = await fetch(action('graphql/api'), {
+          method: 'POST',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
+            'X-CSRF-Token': session.csrfTokenValue ?? '',
           },
-          body: JSON.stringify({
-            client_name: document.title,
-            redirect_uris: [redirectUri],
-          }),
-        });
-        const json = await response.json();
-        if (!response.ok) {
-          throw new Error(json.error_description ?? json.error);
-        }
-        store.local('oauthClient', {id: json.client_id, redirectUri});
-        return json.client_id;
-      }
-
-      async function signIn() {
-        const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-        const state = base64url(crypto.getRandomValues(new Uint8Array(16)));
-        store.session('oauthPending', {verifier, state});
-        const params = new URLSearchParams({
-          response_type: 'code',
-          client_id: await clientId(),
-          redirect_uri: redirectUri,
-          scope: 'graphql:write',
-          state,
-          code_challenge: base64url(
-            await crypto.subtle.digest(
-              'SHA-256',
-              new TextEncoder().encode(verifier)
-            )
-          ),
-          code_challenge_method: 'S256',
-        });
-        location.href = `${oauth('authorize')}&${params}`;
-      }
-
-      async function requestTokens(params) {
-        const response = await fetch(oauth('token'), {
-          method: 'POST',
-          headers: {Accept: 'application/json'},
-          body: new URLSearchParams({client_id: await clientId(), ...params}),
-        });
-        const json = await response.json();
-        if (!response.ok) {
-          throw new Error(json.error_description ?? json.error);
-        }
-        store.session('tokens', {
-          access: json.access_token,
-          refresh: json.refresh_token,
-          expires: Date.now() + (json.expires_in - 30) * 1000,
-        });
-      }
-
-      /** Finishes signing in when Craft sends the customer back with a code. */
-      async function handleRedirect() {
-        const params = new URLSearchParams(location.search);
-        if (!params.has('code') && !params.has('error')) {
-          return;
-        }
-        history.replaceState(null, '', redirectUri);
-        const pending = store.get('oauthPending');
-        store.session('oauthPending', null);
-        if (params.has('error')) {
-          throw new Error(
-            params.get('error_description') ?? params.get('error')
-          );
-        }
-        if (!pending || params.get('state') !== pending.state) {
-          throw new Error(
-            'The sign-in response didn’t match this page’s request.'
-          );
-        }
-        await requestTokens({
-          grant_type: 'authorization_code',
-          code: params.get('code'),
-          redirect_uri: redirectUri,
-          code_verifier: pending.verifier,
-        });
-      }
-
-      /** The current access token, refreshed if it has expired, or null for guests. */
-      async function accessToken() {
-        const tokens = store.get('tokens');
-        if (tokens && Date.now() > tokens.expires) {
-          try {
-            await requestTokens({
-              grant_type: 'refresh_token',
-              refresh_token: tokens.refresh,
-            });
-          } catch {
-            store.session('tokens', null);
-          }
-        }
-        return store.get('tokens')?.access ?? null;
-      }
-
-      // GraphQL ------------------------------------------------------------------------------------------------------
-
-      /** Runs a GraphQL operation, as the signed-in customer when `asCustomer` is set and there is one. */
-      async function query(document, variables = {}, asCustomer = true) {
-        const headers = {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        };
-        const token = asCustomer ? await accessToken() : null;
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
-        }
-        const response = await fetch(api, {
-          method: 'POST',
-          credentials: 'omit',
-          headers,
           body: JSON.stringify({query: document, variables}),
         });
         const json = await response.json();
         if (json.errors?.length) {
           throw new Error(json.errors[0].message);
+        }
+        if (!response.ok) {
+          throw new Error(json.message ?? 'Something went wrong.');
         }
         return json.data;
       }
@@ -231,11 +147,10 @@ Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
       let cart = null;
 
       async function loadCart() {
-        if (store.get('tokens')) {
+        if (!session.isGuest) {
           cart = (await query(`{ currentCart { ${CART} } }`)).currentCart;
-          store.local('cartNumber', null);
         } else {
-          const number = store.get('cartNumber');
+          const number = localStorage.getItem('cartNumber');
           cart = number
             ? (
                 await query(
@@ -254,8 +169,8 @@ Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
           throw new Error(payload.userErrors.map((e) => e.message).join(' '));
         }
         cart = payload.cart;
-        if (!store.get('tokens')) {
-          store.local('cartNumber', cart.number);
+        if (session.isGuest) {
+          localStorage.setItem('cartNumber', cart.number);
         }
         renderCart();
       }
@@ -266,15 +181,15 @@ Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
           ? mutate(
               'cartLinesAdd',
               `mutation($number: String, $lines: [CartLineInput!]!) {
-          cartLinesAdd(number: $number, lines: $lines) { cart { ${CART} } userErrors { message } }
-        }`,
+                cartLinesAdd(number: $number, lines: $lines) { cart { ${CART} } userErrors { message } }
+              }`,
               {number: cart.number, lines}
             )
           : mutate(
               'cartCreate',
               `mutation($lines: [CartLineInput!]) {
-          cartCreate(lines: $lines) { cart { ${CART} } userErrors { message } }
-        }`,
+                cartCreate(lines: $lines) { cart { ${CART} } userErrors { message } }
+              }`,
               {lines}
             );
       }
@@ -283,13 +198,21 @@ Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
         return mutate(
           'cartLinesRemove',
           `mutation($number: String, $ids: [Int!]!) {
-      cartLinesRemove(number: $number, lineItemIds: $ids) { cart { ${CART} } userErrors { message } }
-    }`,
+            cartLinesRemove(number: $number, lineItemIds: $ids) { cart { ${CART} } userErrors { message } }
+          }`,
           {number: cart.number, ids: [id]}
         );
       }
 
-      // Rendering ----------------------------------------------------------------------------------------------------
+      // Signed-in customers get their own catalog prices
+      async function loadProducts() {
+        const {products} = await query(
+          `{ products { title variants { id sku salePriceAsCurrency availableForPurchase } } }`
+        );
+        renderProducts(products);
+      }
+
+      // Rendering -----------------------------------------------------------------------------------------------
 
       const esc = (value) =>
         String(value ?? '').replace(
@@ -331,24 +254,24 @@ Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
           products
             .map(
               (product) => `
-      <div class="bg-gray-50 rounded p-4">
-        <div class="text-lg">${esc(product.title)}</div>
-        ${product.variants
-          .map(
-            (variant) => `
-          <div class="flex items-center justify-between mt-2">
-            <span class="text-sm">${esc(variant.sku)}</span>
-            <span class="ml-auto mr-3">${esc(
-              variant.salePriceAsCurrency
-            )}</span>
-            <button type="button" data-add="${variant.id}" ${
-              variant.availableForPurchase ? '' : 'disabled'
-            }
-              class="bg-blue-500 hover:bg-blue-600 text-white text-sm px-3 py-1 rounded">Add</button>
+          <div class="bg-gray-50 rounded p-4">
+            <div class="text-lg">${esc(product.title)}</div>
+            ${product.variants
+              .map(
+                (variant) => `
+              <div class="flex items-center justify-between mt-2">
+                <span class="text-sm">${esc(variant.sku)}</span>
+                <span class="ml-auto mr-3">${esc(
+                  variant.salePriceAsCurrency
+                )}</span>
+                <button type="button" data-add="${variant.id}" ${
+                  variant.availableForPurchase ? '' : 'disabled'
+                }
+                  class="bg-blue-500 hover:bg-blue-600 text-white text-sm px-3 py-1 rounded">Add</button>
+              </div>`
+              )
+              .join('')}
           </div>`
-          )
-          .join('')}
-      </div>`
             )
             .join('') || '<p>No products found.</p>';
       }
@@ -360,46 +283,48 @@ Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
             '<p class="text-gray-500">Your cart is empty.</p>';
           return;
         }
-        const checkoutUrl = `${CRAFT_URL}/actions/commerce/cart/load-cart?number=${encodeURIComponent(
-          cart.number
-        )}`;
+        const checkoutUrl = `${action(
+          'commerce/cart/load-cart'
+        )}?number=${encodeURIComponent(cart.number)}`;
         container.innerHTML = `
-      ${cart.lineItems
-        .map(
-          (line) => `
-        <div class="flex items-center justify-between py-2 border-b">
-          <span>${esc(line.qty)} × ${esc(line.description)}</span>
-          <span class="ml-auto">${esc(
-            money(line.subtotal, cart.currency)
-          )}</span>
-          <button type="button" data-remove="${
-            line.id
-          }" class="ml-3 text-sm text-red-600">Remove</button>
-        </div>`
-        )
-        .join('')}
-      <div class="flex justify-between py-2 font-bold"><span>Total</span><span>${esc(
-        money(cart.totalPrice, cart.currency)
-      )}</span></div>
-      <a href="${esc(
-        checkoutUrl
-      )}" class="block text-center mt-4 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">Checkout</a>`;
+          ${cart.lineItems
+            .map(
+              (line) => `
+            <div class="flex items-center justify-between py-2 border-b">
+              <span>${esc(line.qty)} × ${esc(line.description)}</span>
+              <span class="ml-auto">${esc(
+                money(line.subtotal, cart.currency)
+              )}</span>
+              <button type="button" data-remove="${
+                line.id
+              }" class="ml-3 text-sm text-red-600">Remove</button>
+            </div>`
+            )
+            .join('')}
+          <div class="flex justify-between py-2 font-bold"><span>Total</span><span>${esc(
+            money(cart.totalPrice, cart.currency)
+          )}</span></div>
+          <a href="${esc(
+            checkoutUrl
+          )}" class="block text-center mt-4 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">Checkout</a>`;
       }
 
-      async function renderAccount() {
-        const signedIn = Boolean(await accessToken());
-        const user = signedIn
-          ? (await query('{ currentUser { email } }')).currentUser
-          : null;
-        document.querySelector('[data-account]').textContent = user
-          ? user.email
-          : 'Guest';
+      function renderAccount() {
+        document.querySelector('[data-account]').textContent = session.isGuest
+          ? 'Guest'
+          : session.email;
         document
           .querySelector('[data-sign-in]')
-          .classList.toggle('hidden', signedIn);
+          .classList.toggle('hidden', !session.isGuest);
         document
           .querySelector('[data-sign-out]')
-          .classList.toggle('hidden', !signedIn);
+          .classList.toggle('hidden', session.isGuest);
+      }
+
+      async function refresh() {
+        await loadSession();
+        renderAccount();
+        await Promise.all([loadCart(), loadProducts()]);
       }
 
       document.addEventListener('click', (event) => {
@@ -411,31 +336,31 @@ Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
           run(() => removeLine(Number(remove.dataset.remove)));
         }
       });
-      document
-        .querySelector('[data-sign-in]')
-        .addEventListener('click', () => run(signIn));
+
+      const signInForm = document.querySelector('[data-sign-in]');
+      signInForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const data = new FormData(signInForm);
+        run(async () => {
+          await post('users/login', data);
+          // A guest's cart stays with the page; the customer's own cart comes from currentCart
+          localStorage.removeItem('cartNumber');
+          signInForm.reset();
+          await refresh();
+        }, 'Signed in.');
+      });
+
       document
         .querySelector('[data-sign-out]')
         .addEventListener('click', () => {
-          // Forgets this page’s tokens. The customer stays signed in to the Craft site itself.
-          store.session('tokens', null);
-          cart = null;
-          run(() => Promise.all([renderAccount(), loadCart()]));
+          run(async () => {
+            await post('users/logout');
+            cart = null;
+            await refresh();
+          });
         });
 
-      run(async () => {
-        await handleRedirect();
-        await Promise.all([
-          renderAccount(),
-          loadCart(),
-          // Products come from the public schema whether or not a customer is signed in
-          query(
-            `{ products { title variants { id sku salePriceAsCurrency availableForPurchase } } }`,
-            {},
-            false
-          ).then((data) => renderProducts(data.products)),
-        ]);
-      });
+      run(refresh);
     </script>
   </body>
 </html>
