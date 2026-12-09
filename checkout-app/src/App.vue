@@ -976,6 +976,13 @@
                                       })
                             }}
                         </button>
+                        <p class="mt-4 text-center">
+                            <a
+                                :href="config.homeUrl"
+                                class="text-sm font-medium text-brand underline-offset-2 hover:underline"
+                                >← {{ t('Continue shopping') }}</a
+                            >
+                        </p>
                     </div>
                 </form>
             </div>

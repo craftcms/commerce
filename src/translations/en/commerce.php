@@ -1461,7 +1461,6 @@ return [
     'Use Billing Address For Tax' => 'Use Billing Address For Tax',
     'Use as the primary billing address' => 'Use as the primary billing address',
     'Use as the primary shipping address' => 'Use as the primary shipping address',
-    'Use {email} for the customer’s email address.' => 'Use {email} for the customer’s email address.',
     'Use {number} for the order number.' => 'Use {number} for the order number.',
     'Used By Tax Rates' => 'Used By Tax Rates',
     'Used by Tax Rates' => 'Used by Tax Rates',
