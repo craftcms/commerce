@@ -11,6 +11,8 @@
 - Reordering sales and adding purchasables to a sale now require the “Edit sales” permission.
 - Reordering discounts now requires the “Edit discounts” permission.
 - Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-5rm2-3vrr-mqcp)
+- Shipping rules can now only be saved, reordered, or deleted by users who can manage the store they belong to, and a shipping rule’s shipping method must belong to the submitted store.
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-hhxx-m8gw-q8w4)
 
 ## 5.7.9 - 2026-11-18
 
