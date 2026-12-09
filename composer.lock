@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "70de718ca9efaa7c87a3b85038cd1cf2",
+    "content-hash": "dcedcf018f52d5e187cf84df28fe01c4",
     "packages": [
         {
             "name": "bacon/bacon-qr-code",
@@ -481,16 +481,16 @@
         },
         {
             "name": "craftcms/cms",
-            "version": "dev-feature/graphql-address-mutations",
+            "version": "5.13.x-dev",
             "source": {
                 "type": "git",
                 "url": "https://github.com/craftcms/cms.git",
-                "reference": "0acc157ba5db7f5b6d6aa50f0ed29fcb3d2fa39d"
+                "reference": "aaa3e6338cef655529115b980e34f1b3fe53d9ca"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/craftcms/cms/zipball/0acc157ba5db7f5b6d6aa50f0ed29fcb3d2fa39d",
-                "reference": "0acc157ba5db7f5b6d6aa50f0ed29fcb3d2fa39d",
+                "url": "https://api.github.com/repos/craftcms/cms/zipball/aaa3e6338cef655529115b980e34f1b3fe53d9ca",
+                "reference": "aaa3e6338cef655529115b980e34f1b3fe53d9ca",
                 "shasum": ""
             },
             "require": {
@@ -502,7 +502,7 @@
                 "craftcms/url-validator": "^1.0",
                 "creocoder/yii2-nested-sets": "~0.9.0",
                 "elvanto/litemoji": "~4.3.0",
-                "enshrined/svg-sanitize": "^1.0.0",
+                "enshrined/svg-sanitize": "^1.1.1",
                 "ext-bcmath": "*",
                 "ext-curl": "*",
                 "ext-dom": "*",
@@ -544,11 +544,16 @@
                 "theiconic/name-parser": "^1.2",
                 "twig/twig": "~3.31.1",
                 "voku/portable-ascii": "^2.0",
-                "web-auth/webauthn-lib": "~5.3.9",
+                "web-auth/webauthn-lib": "~5.3.18",
                 "yiisoft/yii2": "~2.0.55.0",
                 "yiisoft/yii2-debug": "~2.1.28.0",
                 "yiisoft/yii2-queue": "~2.3.2",
                 "yiisoft/yii2-symfonymailer": "^4.0.0"
+            },
+            "conflict": {
+                "spomky-labs/cbor-php": "<3.4.3",
+                "spomky-labs/pki-framework": "<1.6.4",
+                "web-auth/cose-lib": "<4.9.0"
             },
             "provide": {
                 "bower-asset/inputmask": "5.0.9",
@@ -611,7 +616,7 @@
                 "rss": "https://github.com/craftcms/cms/releases.atom",
                 "source": "https://github.com/craftcms/cms"
             },
-            "time": "2026-12-08T01:12:31+00:00"
+            "time": "2026-12-09T07:05:19+00:00"
         },
         {
             "name": "craftcms/plugin-installer",
@@ -13944,7 +13949,7 @@
     "aliases": [
         {
             "package": "craftcms/cms",
-            "version": "dev-feature/graphql-address-mutations",
+            "version": "5.13.9999999.9999999-dev",
             "alias": "5.13.0",
             "alias_normalized": "5.13.0.0"
         }

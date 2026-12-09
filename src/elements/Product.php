@@ -964,7 +964,19 @@ JS, [
             return false;
         }
 
-        return $user->can('commerce-viewProductType:' . $productType->uid);
+        if (!$user->can('commerce-viewProductType:' . $productType->uid)) {
+            return false;
+        }
+
+        if ($this->getIsDraft()) {
+            /** @var static|DraftBehavior $this */
+            return (
+                $this->creatorId === $user->id ||
+                $user->can('commerce-viewPeerProductDrafts:' . $productType->uid)
+            );
+        }
+
+        return true;
     }
 
     /**
@@ -984,7 +996,10 @@ JS, [
 
         if ($this->getIsDraft()) {
             /** @var static|DraftBehavior $this */
-            return $this->canCreateDrafts($user);
+            return (
+                $this->creatorId === $user->id ||
+                $user->can('commerce-savePeerProductDrafts:' . $productType->uid)
+            );
         }
 
         // New products require create permission
@@ -1027,6 +1042,14 @@ JS, [
             $productType = $this->getType();
         } catch (\Exception) {
             return false;
+        }
+
+        if ($this->getIsDraft()) {
+            /** @var static|DraftBehavior $this */
+            return (
+                $this->creatorId === $user->id ||
+                $user->can('commerce-deletePeerProductDrafts:' . $productType->uid)
+            );
         }
 
         return $user->can('commerce-deleteProductType:' . $productType->uid);
