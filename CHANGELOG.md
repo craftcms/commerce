@@ -13,6 +13,13 @@
 - Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-5rm2-3vrr-mqcp)
 - Shipping rules can now only be saved, reordered, or deleted by users who can manage the store they belong to, and a shipping rule’s shipping method must belong to the submitted store.
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-hhxx-m8gw-q8w4)
+- Added the “Require customer to be logged in” setting to catalog pricing rules.
+- Added the “Must be signed in” setting to the “Customer” rule in gateway conditions.
+- Shipping method and shipping rule customer conditions now offer the “Signed In” rule.
+- Sales limited to user groups now only apply to logged-in customers.
+- Per-user discount limits now only apply to logged-in customers on control panel requests, unless the current user has the “Access the control panel” and “Manage orders” permissions.
+- Catalog pricing rules with customer conditions no longer apply to everyone when they stop matching any customers.
+- Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-rfrf-g467-qm82)
 
 ## 5.7.9 - 2026-11-18
 

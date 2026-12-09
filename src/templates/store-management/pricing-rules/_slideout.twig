@@ -45,6 +45,15 @@
     label: 'Match Customer'|t('commerce'),
     errors: catalogPricingRule.getErrors('customerCondition')
   }, customerConditionInput) }}
+
+  {{ forms.lightswitchField({
+    label: 'Require customer to be logged in'|t('commerce'),
+    instructions: 'Customer conditions only match when the customer is logged in. Turn this off to also match guests who enter a matching customer’s email address.'|t('commerce'),
+    id: 'requireCustomerLogin',
+    name: 'requireCustomerLogin',
+    on: catalogPricingRule.requireCustomerLogin,
+    errors: catalogPricingRule.getErrors('requireCustomerLogin'),
+  }) }}
 </div>
 
 <div id="actions" class="hidden">
