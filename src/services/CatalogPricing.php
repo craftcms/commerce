@@ -590,7 +590,8 @@ class CatalogPricing extends Component
                 // Queue workers stop a job once it passes its TTR, so the row is free again after that
                 $ttr ??= Craft::$app->getQueue()->ttr;
                 $record->reserved = true;
-                $record->reservedUntil = DateTimeHelper::now()->modify(sprintf('+%d seconds', $ttr));
+                // UTC, so adding seconds across a daylight saving change doesn't shorten the reservation
+                $record->reservedUntil = DateTimeHelper::currentUTCDateTime()->modify(sprintf('+%d seconds', $ttr));
                 $record->save(false);
 
                 $hasStaleRows = (new Query())
