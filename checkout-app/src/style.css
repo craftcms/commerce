@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+/* The order complete page is server-rendered, so its classes come from its template */
+@source '../../src/templates/_checkout';
 
 @theme {
   --color-surface: #ffffff;
@@ -24,6 +26,23 @@
   @apply block w-full rounded-lg border border-zinc-300 bg-surface px-3.5 py-3 text-[15px] text-zinc-900 shadow-xs transition placeholder:text-zinc-400 focus:border-brand focus:ring-2 focus:ring-brand/25 focus:outline-none;
   &[aria-invalid='true'] {
     @apply border-red-500 focus:border-red-500 focus:ring-red-500/25;
+  }
+}
+
+/* Dropdowns look like the text fields: no native control chrome, our own chevron, and placeholder grey until
+   something is chosen. The chevron's grey reads on both the light and dark schemes. */
+select.field {
+  appearance: none;
+  padding-inline-end: 2.5rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2371717a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 0.875rem center;
+  background-repeat: no-repeat;
+  background-size: 1.25rem;
+  &:has(> option[value='']:checked) {
+    color: var(--color-zinc-400);
+  }
+  & option {
+    color: var(--color-zinc-900);
   }
 }
 

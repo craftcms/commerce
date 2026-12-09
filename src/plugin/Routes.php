@@ -28,6 +28,7 @@ trait Routes
             $event->rules['commerce/webhooks/process-webhook/gateway/<gatewayId:\d+>'] = 'commerce/webhooks/process-webhook';
             // A regular route rather than an `actions/…` URL, so gateways can POST back to the page with an `action` param
             $event->rules['commerce/checkout'] = 'commerce/checkout/index';
+            $event->rules['commerce/checkout/complete'] = 'commerce/checkout/complete';
         });
     }
 

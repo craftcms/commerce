@@ -8,11 +8,15 @@
 namespace craft\commerce\controllers;
 
 use Craft;
+use craft\base\ElementInterface;
+use craft\commerce\helpers\Purchasable as PurchasableHelper;
+use craft\commerce\models\LineItem;
 use craft\commerce\Plugin;
 use craft\commerce\web\assets\checkout\CheckoutAsset;
 use craft\helpers\Json;
 use craft\helpers\UrlHelper;
 use craft\web\View;
+use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
@@ -28,7 +32,7 @@ class CheckoutController extends BaseFrontEndController
     /**
      * @inheritdoc
      */
-    protected array|bool|int $allowAnonymous = ['index', 'graphql'];
+    protected array|bool|int $allowAnonymous = ['index', 'complete', 'graphql'];
 
     /**
      * @inheritdoc
@@ -58,7 +62,8 @@ class CheckoutController extends BaseFrontEndController
         // A link can name the checkout to use; otherwise it’s the store’s default
         $checkout = $plugin->getCheckouts()->getCheckoutForStore($cart->getStore(), $this->request->getParam('checkout'));
 
-        // Where to send the customer after paying: the checkout’s return URL wins, then the link’s own `redirect`
+        // Where to send the customer after paying: the checkout’s custom page wins, then the link’s own `redirect`,
+        // then the checkout’s order complete page
         $returnUrl = $checkout->getReturnUrlForOrder($cart);
         if (!$returnUrl && ($redirect = $this->request->getParam('redirect'))) {
             $returnUrl = $this->getValidatedReturnUrl($redirect);
@@ -67,6 +72,7 @@ class CheckoutController extends BaseFrontEndController
                 $returnUrl = UrlHelper::urlWithParams($returnUrl, ['number' => $cart->number, 'success' => 'true']);
             }
         }
+        $returnUrl ??= $checkout->getCompletePageUrl($cart);
 
         // Remember which checkout this cart is being paid through, so its rules apply when the payment is made
         Craft::$app->getSession()->set('commerce:checkout:' . $cart->number, $checkout->uid);
@@ -86,7 +92,7 @@ class CheckoutController extends BaseFrontEndController
             'siteName' => Craft::$app->getSites()->getCurrentSite()->getName(),
             'homeUrl' => $checkout->getContinueShoppingUrlForSite(),
             'returnUrl' => $returnUrl,
-            'returnUrlHash' => $returnUrl ? Craft::$app->getSecurity()->hashData($returnUrl) : null,
+            'returnUrlHash' => Craft::$app->getSecurity()->hashData($returnUrl),
             'loginUrl' => Craft::$app->getUser()->loginUrl,
             'theme' => [
                 'brandColor' => $checkout->brandColor,
@@ -102,6 +108,57 @@ class CheckoutController extends BaseFrontEndController
             'config' => Json::htmlEncode($config),
             'siteName' => $config['siteName'],
             'jsUrl' => $bundle->baseUrl . '/checkout.js',
+            'cssUrl' => $bundle->baseUrl . '/checkout.css',
+        ], View::TEMPLATE_MODE_CP);
+    }
+
+    /**
+     * Renders the checkout’s order complete page, for a customer who just paid.
+     *
+     * @return Response
+     * @throws NotFoundHttpException if the order doesn’t exist, or isn’t the customer’s to see
+     */
+    public function actionComplete(): Response
+    {
+        $plugin = Plugin::getInstance();
+        $number = (string)$this->request->getRequiredQueryParam('number');
+        $order = $plugin->getOrders()->getOrderByNumber($number);
+        $session = Craft::$app->getSession();
+        $checkoutUid = $session->get('commerce:checkout:' . $number);
+        $user = Craft::$app->getUser()->getIdentity();
+
+        // Only the browser that went through the checkout, or the signed-in customer, can see the order
+        if (!$order || (!$checkoutUid && (!$user || $order->getCustomerId() !== $user->id))) {
+            throw new NotFoundHttpException('Order not found');
+        }
+
+        // The payment hasn’t finished yet, so there’s nothing to confirm
+        if (!$order->isCompleted) {
+            return $this->redirect(UrlHelper::siteUrl('commerce/checkout'));
+        }
+
+        $checkout = ($checkoutUid ? $plugin->getCheckouts()->getCheckoutByUid($checkoutUid) : null)
+            ?? $plugin->getCheckouts()->getCheckoutForStore($order->getStore());
+        $bundle = $this->getView()->registerAssetBundle(CheckoutAsset::class);
+        $email = (string)$order->getEmail();
+
+        return $this->renderTemplate('commerce/_checkout/complete', [
+            'order' => $order,
+            // Shown at 64 px, like the checkout’s own summary
+            'images' => collect($order->getLineItems())
+                ->mapWithKeys(fn(LineItem $item) => [
+                    $item->id => ($purchasable = $item->getPurchasable()) instanceof ElementInterface ? PurchasableHelper::thumbnailUrl($purchasable, 128) : null,
+                ])
+                ->all(),
+            'checkout' => $checkout,
+            'siteName' => Craft::$app->getSites()->getCurrentSite()->getName(),
+            'homeUrl' => $checkout->getContinueShoppingUrlForSite(),
+            'heading' => $checkout->completeHeading
+                ? Craft::t('site', $checkout->completeHeading)
+                : Craft::t('commerce', 'Thank you for your order'),
+            'message' => $checkout->completeMessage
+                ? Craft::t('site', $checkout->completeMessage, ['email' => $email])
+                : Craft::t('commerce', 'We’ve sent a confirmation to {email}.', ['email' => $email]),
             'cssUrl' => $bundle->baseUrl . '/checkout.css',
         ], View::TEMPLATE_MODE_CP);
     }

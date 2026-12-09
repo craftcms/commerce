@@ -1,0 +1,142 @@
+{# The checkout’s order complete page, styled with the checkout’s own stylesheet and theme #}
+{% set discounts = order.getAdjustmentsByType('discount') %}
+{% set taxes = order.getAdjustmentsByType('tax')|filter(a => not a.included) %}
+{% set shippingAddress = order.shippingAddress %}
+{% set billingAddress = order.billingAddress %}
+{% set balance = order.getOutstandingBalance() %}
+<!DOCTYPE html>
+<html lang="{{ craft.app.language|slice(0, 2) }}" data-scheme="{{ checkout.colorScheme }}" data-corners="{{ checkout.cornerStyle }}"{% if checkout.brandColor %} style="--checkout-brand: {{ checkout.brandColor }}"{% endif %}>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ 'Order complete'|t('commerce') }} · {{ siteName }}</title>
+    <link rel="stylesheet" href="{{ cssUrl }}">
+</head>
+<body>
+<main class="mx-auto w-full max-w-xl px-5 py-8 lg:py-12">
+    <header class="mb-10">
+        <a href="{{ homeUrl }}" class="text-xl font-semibold tracking-tight">
+            {%- if checkout.logoUrl -%}
+                <img src="{{ checkout.logoUrl }}" alt="{{ siteName }}" class="h-8 w-auto max-w-48 object-contain object-left">
+            {%- else -%}
+                {{ siteName }}
+            {%- endif -%}
+        </a>
+    </header>
+
+    <div class="flex items-start gap-4">
+        <span class="grid size-11 shrink-0 place-items-center rounded-full border-2 border-brand text-brand">
+            <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="m4.5 12.75 6 6 9-13.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+        </span>
+        <div>
+            <p class="text-sm text-zinc-500">{{ 'Order {number}'|t('commerce', { number: order.reference ?: order.shortNumber }) }}</p>
+            <h1 class="text-2xl font-semibold tracking-tight">{{ heading }}</h1>
+        </div>
+    </div>
+
+    <p class="mt-4 text-zinc-600">{{ message }}</p>
+
+    <section class="mt-8 rounded-lg border border-zinc-200 p-5">
+        <h2 class="sr-only">{{ 'Order summary'|t('commerce') }}</h2>
+        <ul class="space-y-4">
+            {% for item in order.lineItems %}
+                <li class="flex items-center gap-4">
+                    <div class="relative size-16 shrink-0 rounded-lg border border-zinc-200 bg-surface">
+                        {% if images[item.id] ?? null %}
+                            <img src="{{ images[item.id] }}" alt="{{ item.description }}" class="size-full rounded-lg object-cover">
+                        {% else %}
+                            <div class="grid size-full place-items-center text-zinc-300">
+                                <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                                    <path d="M21 7.5 12 3 3 7.5m18 0-9 4.5m9-4.5v9L12 21m0-9L3 7.5m9 4.5v9M3 7.5v9L12 21" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                            </div>
+                        {% endif %}
+                        <span class="absolute -top-2 -right-2 grid min-w-5 place-items-center rounded-full bg-zinc-700 px-1.5 text-xs font-medium text-surface">{{ item.qty }}</span>
+                    </div>
+                    <p class="min-w-0 flex-1 truncate text-sm font-medium">{{ item.description }}</p>
+                    <p class="text-sm font-medium tabular-nums">{{ item.subtotal|commerceCurrency(order.currency) }}</p>
+                </li>
+            {% endfor %}
+        </ul>
+
+        <dl class="mt-6 space-y-2 border-t border-zinc-200 pt-5 text-sm">
+            <div class="flex justify-between">
+                <dt class="text-zinc-600">{{ 'Subtotal'|t('commerce') }}</dt>
+                <dd class="tabular-nums">{{ order.itemSubtotal|commerceCurrency(order.currency) }}</dd>
+            </div>
+            {% for discount in discounts %}
+                <div class="flex justify-between text-emerald-700">
+                    <dt>{{ discount.name }}</dt>
+                    <dd class="tabular-nums">{{ discount.amount|commerceCurrency(order.currency) }}</dd>
+                </div>
+            {% endfor %}
+            {% if order.shippingMethodHandle %}
+                <div class="flex justify-between">
+                    <dt class="text-zinc-600">{{ 'Shipping'|t('commerce') }}</dt>
+                    <dd class="tabular-nums">{{ order.totalShippingCost|commerceCurrency(order.currency) }}</dd>
+                </div>
+            {% endif %}
+            {% for tax in taxes %}
+                <div class="flex justify-between">
+                    <dt class="text-zinc-600">{{ tax.name }}</dt>
+                    <dd class="tabular-nums">{{ tax.amount|commerceCurrency(order.currency) }}</dd>
+                </div>
+            {% endfor %}
+            <div class="flex items-baseline justify-between border-t border-zinc-200 pt-4 text-base font-semibold">
+                <dt>{{ 'Total'|t('commerce') }}</dt>
+                <dd class="flex items-baseline gap-2">
+                    <span class="text-xs font-normal text-zinc-500">{{ order.currency }}</span>
+                    <span class="text-xl tabular-nums">{{ order.total|commerceCurrency(order.currency) }}</span>
+                </dd>
+            </div>
+            {% if balance > 0 %}
+                <div class="flex justify-between">
+                    <dt class="text-zinc-600">{{ 'Paid'|t('commerce') }}</dt>
+                    <dd class="tabular-nums">{{ order.totalPaid|commerceCurrency(order.currency) }}</dd>
+                </div>
+                <div class="flex justify-between font-medium">
+                    <dt>{{ 'Balance due'|t('commerce') }}</dt>
+                    <dd class="tabular-nums">{{ balance|commerceCurrency(order.currency) }}</dd>
+                </div>
+            {% endif %}
+        </dl>
+    </section>
+
+    <dl class="mt-8 grid gap-6 text-sm sm:grid-cols-2">
+        <div>
+            <dt class="font-medium">{{ 'Contact'|t('commerce') }}</dt>
+            <dd class="mt-1 text-zinc-600">{{ order.email }}</dd>
+        </div>
+        {% if order.gateway %}
+            <div>
+                <dt class="font-medium">{{ 'Payment'|t('commerce') }}</dt>
+                <dd class="mt-1 text-zinc-600">{{ order.gateway.name|t('site') }}</dd>
+            </div>
+        {% endif %}
+        {% if shippingAddress %}
+            <div>
+                <dt class="font-medium">{{ 'Shipping address'|t('commerce') }}</dt>
+                <dd class="mt-1 text-zinc-600 [&_.address]:not-italic">{{ craft.app.addresses.formatAddress(shippingAddress)|raw }}</dd>
+            </div>
+        {% endif %}
+        {% if order.shippingMethodName %}
+            <div>
+                <dt class="font-medium">{{ 'Shipping method'|t('commerce') }}</dt>
+                <dd class="mt-1 text-zinc-600">{{ order.shippingMethodName|t('site') }}</dd>
+            </div>
+        {% endif %}
+        {% if billingAddress %}
+            <div>
+                <dt class="font-medium">{{ 'Billing address'|t('commerce') }}</dt>
+                <dd class="mt-1 text-zinc-600 [&_.address]:not-italic">{{ craft.app.addresses.formatAddress(billingAddress)|raw }}</dd>
+            </div>
+        {% endif %}
+    </dl>
+
+    <a href="{{ homeUrl }}" class="btn-primary mt-10">{{ 'Continue shopping'|t('commerce') }}</a>
+</main>
+</body>
+</html>

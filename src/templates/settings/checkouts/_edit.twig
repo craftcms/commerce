@@ -186,17 +186,54 @@
 
     <div id="links" class="hidden">
 
-    {{ forms.textField({
-        label: 'Return URL'|t('commerce'),
-        instructions: 'Where customers go after paying. Use {number}, {shortNumber} or {id} to include the order’s, such as {example}. Leave blank to use the order’s own return URL.'|t('commerce', { example: '<code>shop/order?number={number}</code>' }),
-        id: 'returnUrl',
-        name: 'returnUrl',
-        class: 'code ltr',
-        value: checkout.returnUrl,
-        errors: checkout.getErrors('returnUrl'),
-        placeholder: 'shop/order?number={number}',
+    {{ forms.lightswitchField({
+        label: 'Use a custom order complete / success page'|t('commerce'),
+        instructions: 'Send customers to your own page after paying, instead of the checkout’s order complete page.'|t('commerce'),
+        id: 'useCustomReturnUrl',
+        name: 'useCustomReturnUrl',
+        on: checkout.useCustomReturnUrl,
+        toggle: 'custom-return-url',
+        reverseToggle: 'complete-page-settings',
         disabled: readOnly,
     }) }}
+
+    <div id="custom-return-url"{% if not checkout.useCustomReturnUrl %} class="hidden"{% endif %}>
+        {{ forms.textField({
+            label: 'Return URL'|t('commerce'),
+            instructions: 'Where customers go after paying. Use {number}, {shortNumber} or {id} to include the order’s, such as {example}.'|t('commerce', { example: '<code>shop/order?number={number}</code>' }),
+            id: 'returnUrl',
+            name: 'returnUrl',
+            class: 'code ltr',
+            value: checkout.returnUrl,
+            errors: checkout.getErrors('returnUrl'),
+            placeholder: 'shop/order?number={number}',
+            required: true,
+            disabled: readOnly,
+        }) }}
+    </div>
+
+    <div id="complete-page-settings"{% if checkout.useCustomReturnUrl %} class="hidden"{% endif %}>
+        {{ forms.textField({
+            label: 'Order Complete Heading'|t('commerce'),
+            instructions: 'The heading on the checkout’s order complete page. Leave blank to use “{default}”.'|t('commerce', { default: 'Thank you for your order'|t('commerce') }),
+            id: 'completeHeading',
+            name: 'completeHeading',
+            value: checkout.completeHeading,
+            errors: checkout.getErrors('completeHeading'),
+            disabled: readOnly,
+        }) }}
+
+        {{ forms.textareaField({
+            label: 'Order Complete Message'|t('commerce'),
+            instructions: 'Shown under the heading. Use {email} for the customer’s email address. Leave blank to use “{default}”.'|t('commerce', { default: 'We’ve sent a confirmation to {email}.'|t('commerce') }),
+            id: 'completeMessage',
+            name: 'completeMessage',
+            value: checkout.completeMessage,
+            errors: checkout.getErrors('completeMessage'),
+            rows: 3,
+            disabled: readOnly,
+        }) }}
+    </div>
 
     {{ forms.textField({
         label: 'Continue Shopping URL'|t('commerce'),

@@ -64,7 +64,7 @@ class Checkouts extends Component
         $checkouts = collect((new Query())
             ->select([
                 'id', 'name', 'handle', 'enabled', 'isDefault', 'sortOrder', 'brandColor', 'colorScheme', 'cornerStyle',
-                'logoUrl', 'returnUrl', 'continueShoppingUrl', 'allowPartialPayment', 'partialPaymentPercentages',
+                'logoUrl', 'useCustomReturnUrl', 'returnUrl', 'completeHeading', 'completeMessage', 'continueShoppingUrl', 'allowPartialPayment', 'partialPaymentPercentages',
                 'requireBillingAddress', 'orderCondition', 'orderConditionMessage', 'dateCreated', 'dateUpdated', 'uid',
             ])
             ->from(Table::CHECKOUTS)
@@ -82,7 +82,10 @@ class Checkouts extends Component
                 $checkout->colorScheme = $row['colorScheme'];
                 $checkout->cornerStyle = $row['cornerStyle'];
                 $checkout->logoUrl = $row['logoUrl'];
+                $checkout->useCustomReturnUrl = (bool)$row['useCustomReturnUrl'];
                 $checkout->returnUrl = $row['returnUrl'];
+                $checkout->completeHeading = $row['completeHeading'];
+                $checkout->completeMessage = $row['completeMessage'];
                 $checkout->continueShoppingUrl = $row['continueShoppingUrl'];
                 $checkout->allowPartialPayment = (bool)$row['allowPartialPayment'];
                 $checkout->setPartialPaymentPercentages($row['partialPaymentPercentages']);
@@ -234,7 +237,10 @@ class Checkouts extends Component
             $record->colorScheme = $data['colorScheme'] ?? Checkout::COLOR_SCHEME_LIGHT;
             $record->cornerStyle = $data['cornerStyle'] ?? Checkout::CORNER_STYLE_ROUNDED;
             $record->logoUrl = $data['logoUrl'] ?? null;
+            $record->useCustomReturnUrl = (bool)($data['useCustomReturnUrl'] ?? false);
             $record->returnUrl = $data['returnUrl'] ?? null;
+            $record->completeHeading = $data['completeHeading'] ?? null;
+            $record->completeMessage = $data['completeMessage'] ?? null;
             $record->continueShoppingUrl = $data['continueShoppingUrl'] ?? null;
             $record->allowPartialPayment = (bool)($data['allowPartialPayment'] ?? false);
             $record->partialPaymentPercentages = Json::encode($data['partialPaymentPercentages'] ?? []);

@@ -97,9 +97,24 @@ class Checkout extends Model
     public ?string $logoUrl = null;
 
     /**
-     * @var string|null Where customers are sent after paying. `{number}`, `{shortNumber}` and `{id}` are replaced with the order’s.
+     * @var bool Whether customers go to your own order complete page after paying, rather than the checkout’s
+     */
+    public bool $useCustomReturnUrl = false;
+
+    /**
+     * @var string|null Where customers are sent after paying, when [[useCustomReturnUrl]] is on. `{number}`, `{shortNumber}` and `{id}` are replaced with the order’s.
      */
     public ?string $returnUrl = null;
+
+    /**
+     * @var string|null The heading on the checkout’s order complete page. Blank uses the default.
+     */
+    public ?string $completeHeading = null;
+
+    /**
+     * @var string|null The message under the heading on the checkout’s order complete page. Blank uses the default.
+     */
+    public ?string $completeMessage = null;
 
     /**
      * @var string|null Where the “Continue shopping” links go
@@ -161,13 +176,15 @@ class Checkout extends Model
         $rules = parent::defineRules();
 
         $rules[] = [['name', 'handle', 'storeIds'], 'required'];
-        $rules[] = [['name', 'handle', 'brandColor', 'logoUrl', 'returnUrl', 'continueShoppingUrl', 'orderConditionMessage'], 'string', 'max' => 255];
+        $rules[] = [['name', 'handle', 'brandColor', 'logoUrl', 'returnUrl', 'continueShoppingUrl', 'orderConditionMessage', 'completeHeading'], 'string', 'max' => 255];
+        $rules[] = [['completeMessage'], 'string'];
         $rules[] = [['handle'], HandleValidator::class, 'reservedWords' => ['id', 'dateCreated', 'dateUpdated', 'uid', 'title']];
         $rules[] = [['handle'], UniqueValidator::class, 'targetClass' => CheckoutRecord::class, 'targetAttribute' => ['handle'], 'message' => 'Not Unique'];
         $rules[] = [['brandColor'], 'match', 'pattern' => '/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i', 'skipOnEmpty' => true, 'message' => Craft::t('commerce', 'Enter a hex color, such as #4f46e5.')];
         $rules[] = [['colorScheme'], 'in', 'range' => array_keys(self::getColorSchemeOptions())];
         $rules[] = [['cornerStyle'], 'in', 'range' => array_keys(self::getCornerStyleOptions())];
-        $rules[] = [['enabled', 'isDefault', 'allowPartialPayment'], 'boolean'];
+        $rules[] = [['enabled', 'isDefault', 'allowPartialPayment', 'useCustomReturnUrl'], 'boolean'];
+        $rules[] = [['returnUrl'], 'required', 'when' => fn(self $model) => $model->useCustomReturnUrl];
         $rules[] = [['partialPaymentPercentages'], 'validatePartialPaymentPercentages'];
         $rules[] = [['returnUrl', 'continueShoppingUrl'], 'validateUrlTemplate'];
 
@@ -182,6 +199,8 @@ class Checkout extends Model
         return [
             'storeIds' => Craft::t('commerce', 'Stores'),
             'returnUrl' => Craft::t('commerce', 'Return URL'),
+            'completeHeading' => Craft::t('commerce', 'Order Complete Heading'),
+            'completeMessage' => Craft::t('commerce', 'Order Complete Message'),
             'continueShoppingUrl' => Craft::t('commerce', 'Continue Shopping URL'),
             'partialPaymentPercentages' => Craft::t('commerce', 'Partial Payment Percentages'),
         ];
@@ -435,11 +454,11 @@ class Checkout extends Model
     }
 
     /**
-     * Returns the URL to send the customer to after paying, or `null` to use the order’s own return URL.
+     * Returns the custom URL to send the customer to after paying, or `null` if the checkout uses its own order complete page.
      */
     public function getReturnUrlForOrder(Order $order): ?string
     {
-        if (!$this->returnUrl) {
+        if (!$this->useCustomReturnUrl || !$this->returnUrl) {
             return null;
         }
 
@@ -450,6 +469,14 @@ class Checkout extends Model
         ]);
 
         return UrlHelper::isFullUrl($url) ? $url : UrlHelper::siteUrl($url);
+    }
+
+    /**
+     * Returns the URL of the checkout’s own order complete page for an order.
+     */
+    public function getCompletePageUrl(Order $order): string
+    {
+        return UrlHelper::siteUrl('commerce/checkout/complete', ['number' => $order->number]);
     }
 
     /**
@@ -490,7 +517,10 @@ class Checkout extends Model
             'colorScheme' => $this->colorScheme,
             'cornerStyle' => $this->cornerStyle,
             'logoUrl' => $this->logoUrl ?: null,
+            'useCustomReturnUrl' => $this->useCustomReturnUrl,
             'returnUrl' => $this->returnUrl ?: null,
+            'completeHeading' => $this->completeHeading ?: null,
+            'completeMessage' => $this->completeMessage ?: null,
             'continueShoppingUrl' => $this->continueShoppingUrl ?: null,
             'allowPartialPayment' => $this->allowPartialPayment,
             'partialPaymentPercentages' => $this->partialPaymentPercentages,

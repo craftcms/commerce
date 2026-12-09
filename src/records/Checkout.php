@@ -23,7 +23,10 @@ use craft\db\ActiveRecord;
  * @property string $colorScheme
  * @property string $cornerStyle
  * @property string|null $logoUrl
+ * @property bool $useCustomReturnUrl
  * @property string|null $returnUrl
+ * @property string|null $completeHeading
+ * @property string|null $completeMessage
  * @property string|null $continueShoppingUrl
  * @property bool $allowPartialPayment
  * @property string|null $partialPaymentPercentages

@@ -112,7 +112,7 @@
                     </div>
                 </div>
                 <p class="text-sm font-medium tabular-nums">
-                    {{ item.total.formatted }}
+                    {{ item.subtotal.formatted }}
                 </p>
             </li>
         </ul>

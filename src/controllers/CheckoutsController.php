@@ -144,7 +144,10 @@ class CheckoutsController extends BaseAdminController
         $checkout->colorScheme = $this->request->getBodyParam('colorScheme', Checkout::COLOR_SCHEME_LIGHT);
         $checkout->cornerStyle = $this->request->getBodyParam('cornerStyle', Checkout::CORNER_STYLE_ROUNDED);
         $checkout->logoUrl = $this->request->getBodyParam('logoUrl') ?: null;
+        $checkout->useCustomReturnUrl = (bool)$this->request->getBodyParam('useCustomReturnUrl');
         $checkout->returnUrl = $this->request->getBodyParam('returnUrl') ?: null;
+        $checkout->completeHeading = $this->request->getBodyParam('completeHeading') ?: null;
+        $checkout->completeMessage = $this->request->getBodyParam('completeMessage') ?: null;
         $checkout->continueShoppingUrl = $this->request->getBodyParam('continueShoppingUrl') ?: null;
         $checkout->allowPartialPayment = (bool)$this->request->getBodyParam('allowPartialPayment');
         $checkout->setPartialPaymentPercentages($this->request->getBodyParam('partialPaymentPercentages'));
