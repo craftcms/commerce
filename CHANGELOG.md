@@ -2,13 +2,14 @@
 
 ## Unreleased
 
+- Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-fq7x-r2p3-q6vp)
 - Added the “Require customer to be logged in” setting to catalog pricing rules.
 - Added the “Must be signed in” setting to the “Customer” rule in gateway conditions.
 - Shipping method and shipping rule customer conditions now offer the “Signed In” rule.
 - Sales limited to user groups now only apply to logged-in customers.
 - Per-user discount limits now only apply to logged-in customers on control panel requests, unless the current user has the “Access the control panel” and “Manage orders” permissions.
 - Catalog pricing rules with customer conditions no longer apply to everyone when they stop matching any customers.
-- Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-rfrf-g467-qm82)
 
 ## 5.7.9 - 2026-11-18

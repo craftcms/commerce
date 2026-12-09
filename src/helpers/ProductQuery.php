@@ -7,11 +7,9 @@
 
 namespace craft\commerce\helpers;
 
-use Craft;
 use craft\base\Element;
 use craft\commerce\elements\Product;
-use craft\controllers\ElementIndexesController;
-use craft\controllers\ElementSearchController;
+use craft\helpers\Component;
 use craft\helpers\Db;
 use craft\helpers\ElementHelper;
 use DateTime;
@@ -86,18 +84,15 @@ class ProductQuery
     }
 
     /**
+     * Removes query builder params such as `where`, and any `on X` or `as X` keys, from `hasVariant`
+     * and `hasProduct` criteria, which can come from GraphQL and control panel requests.
+     *
      * @param array $criteria
      * @return array
      * @since 5.6.0
      */
     public static function cleanseQueryCriteria(array $criteria): array
     {
-        // Figure out if creating the query has come from a request where params are passed to a controller action
-        $controller = Craft::$app->controller;
-        if ($controller instanceof ElementIndexesController || $controller instanceof ElementSearchController) {
-            $criteria = ElementHelper::cleanseQueryCriteria($criteria);
-        }
-
-        return $criteria;
+        return Component::cleanseConfig(ElementHelper::cleanseQueryCriteria($criteria));
     }
 }
