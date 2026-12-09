@@ -343,6 +343,60 @@ class CartsTest extends Unit
         }
     }
 
+    /**
+     * Restoring a previous cart at login gives it a new number, so a session that knew the old number,
+     * such as a guest who created the cart with the customer's email address, can't keep using it.
+     */
+    public function testRestorePreviousCartGivesItANewNumber(): void
+    {
+        $carts = Plugin::getInstance()->getCarts();
+        $oldNumber = $carts->generateCartNumber();
+        $sessionNumber = $carts->generateCartNumber();
+        Plugin::getInstance()->set('carts', $this->make(Carts::class, [
+            'getSessionCartNumber' => fn() => $sessionNumber,
+        ]));
+
+        $credUser = $this->tester->grabFixture('customer')->getElement('credentialed-user');
+        $originalIdentity = Craft::$app->getUser()->getIdentity();
+
+        $order = new Order();
+        $order->number = $oldNumber;
+        $order->setCustomer($credUser);
+        Craft::$app->getElements()->saveElement($order, false);
+
+        // The guest session that created the cart was authorized to keep using it.
+        Craft::$app->getSession()->set('commerce:anonymousCartWithCredentialedCustomer:' . $oldNumber, true);
+
+        try {
+            Craft::$app->getUser()->setIdentity($credUser);
+            Craft::$app->getUser()->getIdentity()->password = $credUser->password;
+            Plugin::getInstance()->getCarts()->restorePreviousCartForCurrentUser();
+            $cart = Plugin::getInstance()->getCarts()->getCart();
+
+            // The customer gets the same cart under a new number.
+            self::assertEquals($order->id, $cart->id);
+            self::assertNotEquals($oldNumber, $cart->number);
+            self::assertFalse(Order::find()->number($oldNumber)->status(null)->trashed(null)->exists());
+
+            // The guest session holding the old number no longer reaches the customer's cart.
+            Craft::$app->getUser()->setIdentity(null);
+            Plugin::getInstance()->set('carts', $this->make(Carts::class, [
+                'getSessionCartNumber' => fn() => $oldNumber,
+            ]));
+            $guestCart = Plugin::getInstance()->getCarts()->getCart();
+
+            self::assertNotEquals($order->id, $guestCart->id);
+            self::assertNull($guestCart->getCustomerId());
+        } finally {
+            Craft::$app->getUser()->setIdentity($originalIdentity);
+            Craft::$app->getSession()->remove('commerce:anonymousCartWithCredentialedCustomer:' . $oldNumber);
+            Craft::$app->getElements()->deleteElement($order, true);
+            if (isset($guestCart) && $guestCart->id) {
+                Craft::$app->getElements()->deleteElement($guestCart, true);
+            }
+        }
+    }
+
     public function testPeekCartDoesNotStartCartSession(): void
     {
         $originalCarts = Plugin::getInstance()->getCarts();

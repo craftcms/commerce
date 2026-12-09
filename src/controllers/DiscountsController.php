@@ -578,6 +578,7 @@ JS;
     {
         $this->requirePostRequest();
         $this->requireAcceptsJson();
+        $this->requirePermission('commerce-editDiscounts');
 
         $ids = Json::decode($this->request->getRequiredBodyParam('ids'));
         if (!is_array($ids)) {
@@ -623,6 +624,7 @@ JS;
     {
         $this->requirePostRequest();
         $this->requireAcceptsJson();
+        $this->requirePermission('commerce-editDiscounts');
 
         $id = $this->request->getRequiredBodyParam('id');
         $page = $this->request->getRequiredBodyParam('page');

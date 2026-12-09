@@ -309,6 +309,7 @@ JS;
         $catalogPricingRule->apply = $this->request->getBodyParam('apply');
         $catalogPricingRule->enabled = (bool)$this->request->getBodyParam('enabled');
         $catalogPricingRule->isPromotionalPrice = (bool)$this->request->getBodyParam('isPromotionalPrice');
+        $catalogPricingRule->requireCustomerLogin = (bool)$this->request->getBodyParam('requireCustomerLogin', $catalogPricingRule->requireCustomerLogin);
         $catalogPricingRule->applyPriceType = $this->request->getBodyParam('applyPriceType');
 
         $catalogPricingRule->dateFrom =

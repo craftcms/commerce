@@ -569,16 +569,37 @@ class Carts extends Component
         if ($currentCartInSession) {
             // Give the cart to the current customer if they are logging in and there are items in the cart
             // Call get cart as this will switch the user and save it if needed
+            // This session already holds the cart's number, so it keeps it.
             $this->getCart();
+            return;
         } elseif ($previousCartsWithLineItems) {
             // Restore previous cart that has line items
             $this->_cart = $previousCartsWithLineItems;
-            $this->setSessionCartNumber($previousCartsWithLineItems->number);
         } elseif ($anyPreviousCart) {
             // Finally try to restore any other previous cart for the customer
             $this->_cart = $anyPreviousCart;
-            $this->setSessionCartNumber($anyPreviousCart->number);
+        } else {
+            return;
         }
+
+        // Give the restored cart a new number. The old one may be known to another session, such as a guest
+        // who created the cart with this customer's email address, which must not keep access to it.
+        if ($this->_cart->id) {
+            $this->_cart->number = $this->generateCartNumber();
+            try {
+                $saved = Craft::$app->getElements()->saveElement($this->_cart, false);
+            } catch (OrderCompletedException) {
+                $saved = false;
+            }
+
+            if (!$saved) {
+                // Couldn't save it, e.g. because another request completed it. Start again with a fresh cart.
+                $this->forgetCart();
+                return;
+            }
+        }
+
+        $this->setSessionCartNumber($this->_cart->number);
     }
 
     /**
