@@ -552,6 +552,87 @@ class InventoryMovementTest extends Unit
         self::assertSame(10, Plugin::getInstance()->getInventory()->getInventoryLevel($itemId, $secondary->id)->availableTotal, 'Available stock at the origin should be untouched.');
     }
 
+    // Ledger locks
+    // =========================================================================
+
+    /**
+     * Stock updates and movements take the item/location lock, so they can't write from a stale balance.
+     * If the lock stays busy, they fail without writing anything.
+     */
+    public function testLedgerWrites_failWhileItemLocationIsLocked(): void
+    {
+        $itemId = $this->_getInventoryItemId();
+        $location = $this->_createInventoryLocation('ledgerLockA');
+        $this->_setAvailable($itemId, $location->id, 10);
+
+        $mutex = Craft::$app->getMutex();
+        $lockName = "commerce:inventory-ledger:$location->id:$itemId";
+        self::assertTrue($mutex->acquire($lockName));
+
+        try {
+            foreach ([
+                'set' => fn() => $this->_setAvailable($itemId, $location->id, 3),
+                'adjust' => fn() => $this->_adjust($itemId, $location->id, InventoryTransactionType::AVAILABLE, -2),
+                'movement' => fn() => $this->_commit($itemId, $location, 4),
+            ] as $write => $callback) {
+                try {
+                    $callback();
+                    self::fail("The $write write should fail while the ledger is locked.");
+                } catch (\yii\db\Exception $e) {
+                    self::assertStringContainsString($lockName, $e->getMessage());
+                }
+            }
+        } finally {
+            $mutex->release($lockName);
+        }
+
+        $level = Plugin::getInstance()->getInventory()->getInventoryLevel($itemId, $location->id);
+        self::assertSame(10, $level->availableTotal);
+        self::assertSame(0, $level->committedTotal);
+
+        // Once the lock is released, the item can be written again.
+        $this->_commit($itemId, $location, 4);
+        $level = Plugin::getInstance()->getInventory()->getInventoryLevel($itemId, $location->id);
+        self::assertSame(6, $level->availableTotal);
+        self::assertSame(4, $level->committedTotal);
+    }
+
+    /**
+     * Order completion has already saved the order as complete, so a busy lock must not stop it committing stock.
+     */
+    public function testOrderCompletion_commitsStockWhileItemLocationIsLocked(): void
+    {
+        $variant = Variant::find()->sku('rad-hood')->one();
+        $variant->inventoryTracked = true;
+        self::assertTrue(Craft::$app->getElements()->saveElement($variant, false));
+        Plugin::getInstance()->getInventory()->updatePurchasableInventoryLevel($variant, 10);
+
+        $lineItem = $this->_createLineItem('rad-hood', 2);
+
+        $mutex = Craft::$app->getMutex();
+        $lockNames = $variant->getInventoryLevels()
+            ->map(fn($level) => "commerce:inventory-ledger:$level->inventoryLocationId:$level->inventoryItemId")
+            ->all();
+        self::assertNotEmpty($lockNames);
+        foreach ($lockNames as $lockName) {
+            self::assertTrue($mutex->acquire($lockName));
+        }
+
+        try {
+            Plugin::getInstance()->getInventory()->orderCompleteHandler($lineItem->getOrder());
+        } finally {
+            foreach ($lockNames as $lockName) {
+                $mutex->release($lockName);
+            }
+        }
+
+        $committed = (new Query())
+            ->from(Table::INVENTORYTRANSACTIONS)
+            ->where(['lineItemId' => $lineItem->id, 'type' => InventoryTransactionType::COMMITTED->value])
+            ->sum('quantity');
+        self::assertSame(2, (int)$committed);
+    }
+
     // Helpers
     // =========================================================================
 
