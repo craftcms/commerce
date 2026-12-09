@@ -12,9 +12,9 @@ use craft\base\conditions\BaseCondition;
 use craft\base\conditions\ConditionRuleInterface;
 use craft\commerce\base\CatalogPricingConditionRuleInterface;
 use craft\commerce\db\Table;
-use craft\commerce\Plugin;
 use craft\db\Query;
 use craft\helpers\ArrayHelper;
+use craft\helpers\Json;
 
 /**
  * Catalog Pricing Purchasable condition builder.
@@ -149,13 +149,24 @@ class CatalogPricingCondition extends BaseCondition
     /**
      * Returns the IDs of catalog pricing rules in every store that have customer conditions.
      *
+     * This reads the stored conditions directly, as creating every rule model on each price query is slow.
+     *
      * @return int[]
      */
     private function _getCustomerConditionRuleIds(): array
     {
+        $customerConditions = (new Query())
+            ->select(['customerCondition'])
+            ->from(Table::CATALOG_PRICING_RULES)
+            ->indexBy('id')
+            ->column();
+
         $ids = [];
-        foreach (Plugin::getInstance()->getStores()->getAllStores() as $store) {
-            array_push($ids, ...Plugin::getInstance()->getCatalogPricingRules()->getAllCatalogPricingRulesWithUserConditions($store->id)->pluck('id')->all());
+        foreach ($customerConditions as $id => $customerCondition) {
+            $config = $customerCondition ? Json::decodeIfJson($customerCondition) : null;
+            if (is_array($config) && !empty($config['conditionRules'])) {
+                $ids[] = (int)$id;
+            }
         }
 
         return $ids;
