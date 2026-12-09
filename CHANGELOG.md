@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
+- Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-fq7x-r2p3-q6vp)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) information disclosure vulnerability. (GHSA-98x9-65ph-m8gq)
 - `commerce/orders/*` actions now require a control panel request. (GHSA-98x9-65ph-m8gq)
 
