@@ -3,8 +3,9 @@
 ## Unreleased
 
 - Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
-- Updating an order’s fulfillment now requires permission to edit the order, and only accepts the order’s own line items, inventory items, and locations.
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
+- Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-fq7x-r2p3-q6vp)
+- Updating an order’s fulfillment now requires permission to edit the order, and only accepts the order’s own line items, inventory items, and locations.
 - Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-4xpm-mwhj-hrj8)
 
 ## 5.7.9 - 2026-11-18
