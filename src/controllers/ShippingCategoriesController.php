@@ -11,6 +11,7 @@ use Craft;
 use craft\commerce\helpers\DebugPanel;
 use craft\commerce\models\ShippingCategory;
 use craft\commerce\Plugin;
+use craft\commerce\records\ShippingCategory as ShippingCategoryRecord;
 use craft\helpers\ArrayHelper;
 use craft\helpers\Cp;
 use craft\helpers\Html;
@@ -278,15 +279,10 @@ JS;
 
         $failedIds = [];
         foreach ($ids as $id) {
-            // The request doesn't say which store the category belongs to, so look in each one
-            $shippingCategory = null;
-            foreach (Plugin::getInstance()->getStores()->getAllStores() as $store) {
-                $shippingCategory = Plugin::getInstance()->getShippingCategories()->getShippingCategoryById($id, $store->id);
-                if ($shippingCategory) {
-                    break;
-                }
-            }
-
+            // The request doesn't say which store the category belongs to, so read its record directly.
+            // Cast the ID so an array can't turn findOne() into a column condition.
+            $id = (int)$id;
+            $shippingCategory = ShippingCategoryRecord::findOne($id);
             if ($shippingCategory) {
                 $this->requireStoreAccess($shippingCategory->storeId);
             }
