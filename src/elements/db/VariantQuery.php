@@ -17,7 +17,9 @@ use craft\db\Query;
 use craft\db\Table as CraftTable;
 use craft\elements\db\ElementQuery;
 use craft\helpers\ArrayHelper;
+use craft\helpers\Component;
 use craft\helpers\Db;
+use craft\helpers\ElementHelper;
 use DateTime;
 use yii\db\Connection;
 
@@ -917,7 +919,9 @@ class VariantQuery extends ElementQuery
             $productQuery = $this->hasProduct;
         } elseif (is_array($this->hasProduct)) {
             $query = Product::find();
-            $productQuery = Craft::configure($query, $this->hasProduct);
+            // Criteria can come from GraphQL and control panel requests, so drop query builder params such as `where`
+            $criteria = Component::cleanseConfig(ElementHelper::cleanseQueryCriteria($this->hasProduct));
+            $productQuery = Craft::configure($query, $criteria);
         } else {
             return;
         }

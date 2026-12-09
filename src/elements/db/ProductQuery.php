@@ -19,7 +19,9 @@ use craft\db\Query;
 use craft\db\QueryAbortedException;
 use craft\elements\db\ElementQuery;
 use craft\helpers\ArrayHelper;
+use craft\helpers\Component;
 use craft\helpers\Db;
+use craft\helpers\ElementHelper;
 use DateTime;
 use yii\db\Connection;
 use yii\db\Expression;
@@ -1100,7 +1102,9 @@ class ProductQuery extends ElementQuery
             $variantQuery = $this->hasVariant;
         } elseif (is_array($this->hasVariant)) {
             $query = Variant::find();
-            $variantQuery = Craft::configure($query, $this->hasVariant);
+            // Criteria can come from GraphQL and control panel requests, so drop query builder params such as `where`
+            $criteria = Component::cleanseConfig(ElementHelper::cleanseQueryCriteria($this->hasVariant));
+            $variantQuery = Craft::configure($query, $criteria);
         } else {
             throw new QueryAbortedException('Invalid param used. ProductQuery::hasVariant param only expects a variant query or variant query config.');
         }
