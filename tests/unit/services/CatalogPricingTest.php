@@ -21,6 +21,8 @@ use craft\commerce\queue\jobs\CatalogPricing as CatalogPricingJob;
 use craft\commerce\records\CatalogPricingQueue as CatalogPricingQueueRecord;
 use craft\commerce\records\CatalogPricingRule as CatalogPricingRuleRecord;
 use craft\db\Query;
+use craft\errors\MutexException;
+use craft\queue\Queue;
 use craftcommercetests\fixtures\ProductFixture;
 use UnitTester;
 
@@ -322,6 +324,50 @@ class CatalogPricingTest extends Unit
         self::assertSame($untouchedRulePriceCount, $this->_countRulePrices($untouchedRule->id));
         self::assertSame(0, $this->_countRulePrices($deletedRule->id));
         self::assertSame(0, (int)CatalogPricingQueueRecord::find()->count());
+    }
+
+    /**
+     * @see https://github.com/craftcms/commerce/issues/4505
+     */
+    public function testFailedJobRollsBackAndReleasesQueueRow(): void
+    {
+        // Pass IDs so prices are deleted rather than truncated: MySQL commits the test's transaction on truncate
+        $purchasableIds = (new Query())->select(['purchasableId'])->distinct()->from(Table::PURCHASABLES_STORES)->column();
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices($purchasableIds);
+        CatalogPricingQueueRecord::deleteAll();
+        $catalogPriceCount = $this->_countCatalogPrices();
+
+        $purchasableId = (int)$purchasableIds[0];
+        Plugin::getInstance()->getCatalogPricing()->createCatalogPricingJob(['purchasableIds' => [$purchasableId]]);
+
+        // Fail the way Craft's queue does when it can't get its mutex, after the job has deleted the purchasable's prices
+        $queue = new class() extends Queue {
+            public function setProgress(int $progress, ?string $label = null): void
+            {
+                if ($progress === 60) {
+                    throw new MutexException('queue', 'Could not acquire a mutex lock for the queue (queue).');
+                }
+            }
+        };
+
+        $db = Craft::$app->getDb();
+        $transactionLevel = $db->getTransaction()?->level ?? 0;
+
+        try {
+            (new CatalogPricingJob())->execute($queue);
+            self::fail('The job should have failed.');
+        } catch (MutexException) {
+        }
+
+        // Roll back a leaked transaction before asserting, so a regression fails instead of hanging on its locks
+        $leakedLevel = $db->getTransaction()?->level ?? 0;
+        while (($db->getTransaction()?->level ?? 0) > $transactionLevel) {
+            $db->getTransaction()->rollBack();
+        }
+
+        self::assertSame($transactionLevel, $leakedLevel, 'The job left a transaction open.');
+        self::assertSame($catalogPriceCount, $this->_countCatalogPrices());
+        self::assertSame(0, (int)CatalogPricingQueueRecord::find()->where(['reserved' => true])->count());
     }
 
     private function _countRulePrices(int $catalogPricingRuleId): int

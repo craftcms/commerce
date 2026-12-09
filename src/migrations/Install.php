@@ -140,6 +140,7 @@ class Install extends Migration
             'type' => $this->enum('type', [CatalogPricingQueue::TYPE_PURCHASABLE, CatalogPricingQueue::TYPE_RULE])->notNull(),
             'ids' => $this->mediumText(),
             'reserved' => $this->boolean()->notNull()->defaultValue(false),
+            'reservedUntil' => $this->dateTime(),
             'dateCreated' => $this->dateTime()->notNull(),
             'dateUpdated' => $this->dateTime()->notNull(),
             'uid' => $this->uid(),

@@ -23,6 +23,7 @@ use craft\errors\SiteNotFoundException;
 use craft\events\ModelEvent;
 use craft\helpers\ArrayHelper;
 use craft\helpers\Console;
+use craft\helpers\DateTimeHelper;
 use craft\helpers\Db;
 use craft\helpers\Queue as QueueHelper;
 use craft\queue\QueueInterface;
@@ -48,6 +49,11 @@ class CatalogPricing extends Component
     private ?array $_allCatalogPrices = null;
 
     /**
+     * @var array{id: int, ttr: int}|null The queue row this process reserved and is working on
+     */
+    private ?array $_reservation = null;
+
+    /**
      * @param Queue|QueueInterface|null $queue
      * @param float $progress
      * @param string|null $label
@@ -57,6 +63,13 @@ class CatalogPricing extends Component
     {
         if ($queue instanceof QueueInterface) {
             $queue->setProgress((int)$progress, $label);
+
+            // Craft's queue keeps a job alive for another TTR each time it reports progress, so keep its row reserved too
+            if ($this->_reservation) {
+                Db::update(Table::CATALOG_PRICING_QUEUE, [
+                    'reservedUntil' => Db::prepareDateForDb(DateTimeHelper::currentUTCDateTime()->modify(sprintf('+%d seconds', $this->_reservation['ttr']))),
+                ], ['id' => $this->_reservation['id'], 'reserved' => true], updateTimestamp: false);
+            }
         }
     }
 
@@ -197,107 +210,112 @@ class CatalogPricing extends Component
 
         $this->setQueueProgress($queue, 40, 'Clearing existing catalog prices');
         $transaction = Craft::$app->getDb()->beginTransaction();
-        // Truncate the catalog pricing table
-        if (!$isAllPurchasables || !empty($catalogPricingRules)) {
-            // If purchasable IDs are passed in or catalog pricing rules are passed in
-            // only delete the rows for those purchasable IDs and catalog pricing rules
-            foreach (array_chunk($purchasableIds, 1000) as $purchasableIdsChunk) {
-                $where = ['purchasableId' => $purchasableIdsChunk];
+        try {
+            // Truncate the catalog pricing table
+            if (!$isAllPurchasables || !empty($catalogPricingRules)) {
+                // If purchasable IDs are passed in or catalog pricing rules are passed in
+                // only delete the rows for those purchasable IDs and catalog pricing rules
+                foreach (array_chunk($purchasableIds, 1000) as $purchasableIdsChunk) {
+                    $where = ['purchasableId' => $purchasableIdsChunk];
 
-                // If passing catalog pricing rules only delete the rows for those rules
-                if (!empty($catalogPricingRules)) {
-                    $where['catalogPricingRuleId'] = ArrayHelper::getColumn($catalogPricingRules, 'id');
+                    // If passing catalog pricing rules only delete the rows for those rules
+                    if (!empty($catalogPricingRules)) {
+                        $where['catalogPricingRuleId'] = ArrayHelper::getColumn($catalogPricingRules, 'id');
+                    }
+
+                    Craft::$app->getDb()->createCommand()
+                        ->delete(Table::CATALOG_PRICING, $where)
+                        ->execute();
+                }
+            } else {
+                Craft::$app->getDb()->createCommand()->truncateTable(Table::CATALOG_PRICING)->execute();
+            }
+
+            // If there are no specific catalog pricing rules passed in then copy the base prices into the catalog pricing table
+            if (empty($catalogPricingRules)) {
+                $this->setQueueProgress($queue, 60, 'Copying base prices to catalog pricing');
+                $total = count($purchasableIds);
+                $baseStateTime = microtime(true);
+                $count = 1;
+                // Copy base prices into the catalog pricing table with a query for speed
+                // Batch through the purchasable IDs as we don't know what is passed in and don't want to hit the int limit in the where clause
+                foreach (array_chunk($purchasableIds, $chunkSize) as $purchasableIdsChunk) {
+                    $fromCount = Craft::$app->getFormatter()->asDecimal($count, 0);
+                    $toCount = ($count + ($chunkSize - 1)) > count($purchasableIds) ? $total : Craft::$app->getFormatter()->asDecimal($count + count($purchasableIdsChunk) - 1, 0);
+                    if ($showConsoleOutput) {
+                        Console::stdout(PHP_EOL . sprintf('Generating base prices rows for purchasables %s to %s of %s... ', $fromCount, $toCount, $total));
+                    }
+
+                    $uuidFunction = Craft::$app->getDb()->getIsPgsql() ? 'gen_random_uuid()' : 'UUID()';
+
+                    $schema = Craft::$app->getDb()->getSchema();
+                    $catalogPricingTable = $schema->getRawTableName(Table::CATALOG_PRICING);
+                    $commercePurchasablesStoresTable = $schema->getRawTableName(Table::PURCHASABLES_STORES);
+
+                    $insert = Craft::$app->getDb()->createCommand()->setSql('
+        INSERT INTO [[' . $catalogPricingTable . ']] ([[price]], [[purchasableId]], [[storeId]], [[uid]], [[dateCreated]], [[dateUpdated]])
+        SELECT [[basePrice]], [[purchasableId]], [[storeId]], ' . $uuidFunction . ', NOW(), NOW() FROM [[' . $commercePurchasablesStoresTable . ']]
+        WHERE [[purchasableId]] IN (' . implode(',', $purchasableIdsChunk) . ')
+                    ');
+                    $insert->execute();
+
+                    $insert = Craft::$app->getDb()->createCommand()->setSql('
+        INSERT INTO [[' . $catalogPricingTable . ']] ([[price]], [[purchasableId]], [[storeId]], [[isPromotionalPrice]], [[uid]], [[dateCreated]], [[dateUpdated]])
+        SELECT [[basePromotionalPrice]], [[purchasableId]], [[storeId]], true, ' . $uuidFunction . ', NOW(), NOW() FROM [[' . $commercePurchasablesStoresTable . ']]
+        WHERE (NOT ([[basePromotionalPrice]] is null)) AND [[purchasableId]] IN (' . implode(',', $purchasableIdsChunk) . ')
+                    ');
+                    $insert->execute();
+
+                    if ($showConsoleOutput) {
+                        Console::stdout('done!');
+                    }
+                    $count += $chunkSize;
+                }
+                $baseExecutionLength = microtime(true) - $baseStateTime;
+                if ($showConsoleOutput) {
+                    Console::stdout(PHP_EOL . 'Generated ' . $total . ' base prices in ' . round($baseExecutionLength, 2) . ' seconds' . PHP_EOL);
+                }
+            }
+
+            $this->setQueueProgress($queue, 80, 'Inserting catalog pricing');
+            // Batch through `$catalogPricing` and insert into the catalog pricing table
+            if (!empty($catalogPricing)) {
+                $count = 1;
+                $startTime = microtime(true);
+                $total = Craft::$app->getFormatter()->asDecimal(count($catalogPricing), 0);
+                foreach (array_chunk($catalogPricing, $chunkSize) as $catalogPricingChunk) {
+                    $fromCount = Craft::$app->getFormatter()->asDecimal($count, 0);
+                    $toCount = ($count + ($chunkSize - 1)) > count($catalogPricing) ? $total : Craft::$app->getFormatter()->asDecimal($count + count($catalogPricingChunk) - 1, 0);
+                    if ($showConsoleOutput) {
+                        Console::stdout(PHP_EOL . sprintf('Inserting catalog pricing rule prices rows %s to %s of %s... ', $fromCount, $toCount, $total));
+                    }
+                    Craft::$app->getDb()->createCommand()->batchInsert(Table::CATALOG_PRICING, [
+                        'purchasableId',
+                        'price',
+                        'storeId',
+                        'isPromotionalPrice',
+                        'catalogPricingRuleId',
+                        'dateFrom',
+                        'dateTo',
+                        'hasUpdatePending',
+                    ], $catalogPricingChunk)->execute();
+                    $count += $chunkSize;
+                    if ($showConsoleOutput) {
+                        Console::stdout('done!');
+                    }
                 }
 
-                Craft::$app->getDb()->createCommand()
-                    ->delete(Table::CATALOG_PRICING, $where)
-                    ->execute();
+                $executionLength = microtime(true) - $startTime;
+                if ($showConsoleOutput) {
+                    Console::stdout(PHP_EOL . 'Generated ' . $total . ' prices in ' . round($executionLength, 2) . ' seconds' . PHP_EOL);
+                }
             }
-        } else {
-            Craft::$app->getDb()->createCommand()->truncateTable(Table::CATALOG_PRICING)->execute();
+
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            $transaction->rollBack();
+            throw $e;
         }
-
-        // If there are no specific catalog pricing rules passed in then copy the base prices into the catalog pricing table
-        if (empty($catalogPricingRules)) {
-            $this->setQueueProgress($queue, 60, 'Copying base prices to catalog pricing');
-            $total = count($purchasableIds);
-            $baseStateTime = microtime(true);
-            $count = 1;
-            // Copy base prices into the catalog pricing table with a query for speed
-            // Batch through the purchasable IDs as we don't know what is passed in and don't want to hit the int limit in the where clause
-            foreach (array_chunk($purchasableIds, $chunkSize) as $purchasableIdsChunk) {
-                $fromCount = Craft::$app->getFormatter()->asDecimal($count, 0);
-                $toCount = ($count + ($chunkSize - 1)) > count($purchasableIds) ? $total : Craft::$app->getFormatter()->asDecimal($count + count($purchasableIdsChunk) - 1, 0);
-                if ($showConsoleOutput) {
-                    Console::stdout(PHP_EOL . sprintf('Generating base prices rows for purchasables %s to %s of %s... ', $fromCount, $toCount, $total));
-                }
-
-                $uuidFunction = Craft::$app->getDb()->getIsPgsql() ? 'gen_random_uuid()' : 'UUID()';
-
-                $schema = Craft::$app->getDb()->getSchema();
-                $catalogPricingTable = $schema->getRawTableName(Table::CATALOG_PRICING);
-                $commercePurchasablesStoresTable = $schema->getRawTableName(Table::PURCHASABLES_STORES);
-
-                $insert = Craft::$app->getDb()->createCommand()->setSql('
-    INSERT INTO [[' . $catalogPricingTable . ']] ([[price]], [[purchasableId]], [[storeId]], [[uid]], [[dateCreated]], [[dateUpdated]])
-    SELECT [[basePrice]], [[purchasableId]], [[storeId]], ' . $uuidFunction . ', NOW(), NOW() FROM [[' . $commercePurchasablesStoresTable . ']]
-    WHERE [[purchasableId]] IN (' . implode(',', $purchasableIdsChunk) . ')
-                ');
-                $insert->execute();
-
-                $insert = Craft::$app->getDb()->createCommand()->setSql('
-    INSERT INTO [[' . $catalogPricingTable . ']] ([[price]], [[purchasableId]], [[storeId]], [[isPromotionalPrice]], [[uid]], [[dateCreated]], [[dateUpdated]])
-    SELECT [[basePromotionalPrice]], [[purchasableId]], [[storeId]], true, ' . $uuidFunction . ', NOW(), NOW() FROM [[' . $commercePurchasablesStoresTable . ']]
-    WHERE (NOT ([[basePromotionalPrice]] is null)) AND [[purchasableId]] IN (' . implode(',', $purchasableIdsChunk) . ')
-                ');
-                $insert->execute();
-
-                if ($showConsoleOutput) {
-                    Console::stdout('done!');
-                }
-                $count += $chunkSize;
-            }
-            $baseExecutionLength = microtime(true) - $baseStateTime;
-            if ($showConsoleOutput) {
-                Console::stdout(PHP_EOL . 'Generated ' . $total . ' base prices in ' . round($baseExecutionLength, 2) . ' seconds' . PHP_EOL);
-            }
-        }
-
-        $this->setQueueProgress($queue, 80, 'Inserting catalog pricing');
-        // Batch through `$catalogPricing` and insert into the catalog pricing table
-        if (!empty($catalogPricing)) {
-            $count = 1;
-            $startTime = microtime(true);
-            $total = Craft::$app->getFormatter()->asDecimal(count($catalogPricing), 0);
-            foreach (array_chunk($catalogPricing, $chunkSize) as $catalogPricingChunk) {
-                $fromCount = Craft::$app->getFormatter()->asDecimal($count, 0);
-                $toCount = ($count + ($chunkSize - 1)) > count($catalogPricing) ? $total : Craft::$app->getFormatter()->asDecimal($count + count($catalogPricingChunk) - 1, 0);
-                if ($showConsoleOutput) {
-                    Console::stdout(PHP_EOL . sprintf('Inserting catalog pricing rule prices rows %s to %s of %s... ', $fromCount, $toCount, $total));
-                }
-                Craft::$app->getDb()->createCommand()->batchInsert(Table::CATALOG_PRICING, [
-                    'purchasableId',
-                    'price',
-                    'storeId',
-                    'isPromotionalPrice',
-                    'catalogPricingRuleId',
-                    'dateFrom',
-                    'dateTo',
-                    'hasUpdatePending',
-                ], $catalogPricingChunk)->execute();
-                $count += $chunkSize;
-                if ($showConsoleOutput) {
-                    Console::stdout('done!');
-                }
-            }
-
-            $executionLength = microtime(true) - $startTime;
-            if ($showConsoleOutput) {
-                Console::stdout(PHP_EOL . 'Generated ' . $total . ' prices in ' . round($executionLength, 2) . ' seconds' . PHP_EOL);
-            }
-        }
-
-        $transaction->commit();
         $this->setQueueProgress($queue, 100);
     }
 
@@ -541,10 +559,13 @@ class CatalogPricing extends Component
     /**
      * Reserves one pending queue row for processing.
      *
+     * A row whose job died without releasing it counts as pending once its reservation expires.
+     *
+     * @param int|null $ttr The time to reserve the queue gave the calling job, in seconds. Defaults to the queue’s `ttr`.
      * @return CatalogPricingQueueRecord|null
      * @since 5.7.0
      */
-    public function reserveCatalogPricingQueueRow(): ?CatalogPricingQueueRecord
+    public function reserveCatalogPricingQueueRow(?int $ttr = null): ?CatalogPricingQueueRecord
     {
         $mutex = Craft::$app->getMutex();
 
@@ -555,32 +576,88 @@ class CatalogPricing extends Component
             return null;
         }
 
+        $record = null;
+        $hasStaleRows = false;
+
         try {
+            $pendingCondition = ['or', ['reserved' => false], $this->_staleCatalogPricingQueueRowCondition()];
+
             $pendingId = (new Query())
                 ->select(['id'])
                 ->from(Table::CATALOG_PRICING_QUEUE)
-                ->where(['reserved' => false])
-                ->orderBy(['id' => SORT_ASC])
+                ->where($pendingCondition)
+                // Unreserved rows first: each has its own job, so a stale row must not take it
+                ->orderBy(['reserved' => SORT_ASC, 'id' => SORT_ASC])
                 ->scalar();
 
-            if (!$pendingId) {
-                return null;
+            if ($pendingId) {
+                // Queue workers stop a job once it passes its TTR, so the row is free again after that
+                $ttr ??= Craft::$app->getQueue()->ttr;
+
+                // Claim the row only if it's still pending. The job that owns a stale row can renew it
+                // without this mutex, and if it did, the row is still its own. Unreserved rows were picked
+                // first, so there's nothing else for this job to take.
+                $claimed = Db::update(Table::CATALOG_PRICING_QUEUE, [
+                    'reserved' => true,
+                    // UTC, so adding seconds across a daylight saving change doesn't shorten the reservation
+                    'reservedUntil' => Db::prepareDateForDb(DateTimeHelper::currentUTCDateTime()->modify(sprintf('+%d seconds', $ttr))),
+                ], ['and', ['id' => (int)$pendingId], $pendingCondition]);
+
+                if ($claimed) {
+                    $record = CatalogPricingQueueRecord::findOne((int)$pendingId);
+                }
             }
 
-            /** @var CatalogPricingQueueRecord|null $record */
-            $record = CatalogPricingQueueRecord::findOne(['id' => (int)$pendingId, 'reserved' => false]);
+            if ($record) {
+                $this->_reservation = ['id' => $record->id, 'ttr' => $ttr];
 
-            if (!$record) {
-                return null;
+                $hasStaleRows = (new Query())
+                    ->from(Table::CATALOG_PRICING_QUEUE)
+                    ->where($this->_staleCatalogPricingQueueRowCondition())
+                    ->exists();
             }
-
-            $record->reserved = true;
-            $record->save(false);
-
-            return $record;
         } finally {
             $mutex->release('catalogpricingqueue');
         }
+
+        // Stale rows have no job of their own, so chain one job at a time through them. Push after releasing
+        // the mutex, so the new job can't start and give up while this one still holds it. If the push fails,
+        // the rows stay stale and the next catalog pricing job picks up the chain.
+        if ($hasStaleRows) {
+            try {
+                QueueHelper::push(Craft::createObject(CatalogPricingJob::class));
+            } catch (\Throwable $e) {
+                // The caller never gets the row, so release it here rather than leave it reserved until it goes stale
+                $this->releaseCatalogPricingQueueRowById($record->id);
+                throw $e;
+            }
+        }
+
+        return $record;
+    }
+
+    /**
+     * Returns the condition for rows whose job died without releasing them.
+     *
+     * Rows reserved before `reservedUntil` existed fall back to the queue’s `ttr`. Reserving a row saved it,
+     * and merges only touch unreserved rows, so their `dateUpdated` is when they were reserved.
+     *
+     * @see https://github.com/craftcms/commerce/issues/4505
+     */
+    private function _staleCatalogPricingQueueRowCondition(): array
+    {
+        $now = DateTimeHelper::currentUTCDateTime();
+        $legacyCutoff = (clone $now)->modify(sprintf('-%d seconds', Craft::$app->getQueue()->ttr * 2));
+
+        return [
+            'and',
+            ['reserved' => true],
+            [
+                'or',
+                ['<', 'reservedUntil', Db::prepareDateForDb($now)],
+                ['and', ['reservedUntil' => null], ['<', 'dateUpdated', Db::prepareDateForDb($legacyCutoff)]],
+            ],
+        ];
     }
 
     /**
@@ -591,9 +668,11 @@ class CatalogPricing extends Component
      */
     public function releaseCatalogPricingQueueRowById(int $id): void
     {
+        $this->_forgetReservation($id);
         $record = CatalogPricingQueueRecord::findOne($id);
         if ($record) {
             $record->reserved = false;
+            $record->reservedUntil = null;
             $record->save(false);
         }
     }
@@ -605,7 +684,15 @@ class CatalogPricing extends Component
      */
     public function deleteCatalogPricingQueueRowById(int $id): void
     {
+        $this->_forgetReservation($id);
         CatalogPricingQueueRecord::deleteAll(['id' => $id]);
+    }
+
+    private function _forgetReservation(int $id): void
+    {
+        if ($this->_reservation && $this->_reservation['id'] === $id) {
+            $this->_reservation = null;
+        }
     }
 
     /**
