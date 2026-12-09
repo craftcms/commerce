@@ -3,6 +3,11 @@
 ## Unreleased
 
 - Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Improved the performance of inventory level queries on MySQL. ([#4494](https://github.com/craftcms/commerce/issues/4494))
+- Fixed a bug where line item prices, promotional amounts, and subtotals were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a bug where shipping methods from an order’s store could be missing when working with the order from another store’s site, such as when editing a completed order in the control panel.
+- Fixed a bug where partial payment amounts on orders from other stores used the current store’s payment currencies. ([#4504](https://github.com/craftcms/commerce/pull/4504))
+- Fixed bugs where catalog pricing rules with customer conditions could apply to the wrong customers, and rules that hadn’t started yet could lose their prices. ([#4515](https://github.com/craftcms/commerce/pull/4515))
 - Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-fq7x-r2p3-q6vp)
 - Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) RCE vulnerability. (GHSA-8xqr-4pr2-cwwr)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) CSRF vulnerability. (GHSA-j4cf-j9q4-q925)

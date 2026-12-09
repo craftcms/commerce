@@ -21,7 +21,10 @@ use craft\commerce\queue\jobs\CatalogPricing as CatalogPricingJob;
 use craft\commerce\records\CatalogPricingQueue as CatalogPricingQueueRecord;
 use craft\commerce\records\CatalogPricingRule as CatalogPricingRuleRecord;
 use craft\db\Query;
+use craft\elements\conditions\users\FirstNameConditionRule;
+use craft\elements\User;
 use craftcommercetests\fixtures\ProductFixture;
+use DateTime;
 use UnitTester;
 
 /**
@@ -46,6 +49,11 @@ class CatalogPricingTest extends Unit
     private array $_createdRules = [];
 
     /**
+     * @var User[]
+     */
+    private array $_createdUsers = [];
+
+    /**
      * @return array
      */
     public function _fixtures(): array
@@ -61,8 +69,8 @@ class CatalogPricingTest extends Unit
     {
         parent::_after();
 
-        if (empty($this->_createdRules)) {
-            return;
+        foreach ($this->_createdUsers as $user) {
+            Craft::$app->getElements()->deleteElement($user, true);
         }
 
         foreach ($this->_createdRules as $rule) {
@@ -322,6 +330,109 @@ class CatalogPricingTest extends Unit
         self::assertSame($untouchedRulePriceCount, $this->_countRulePrices($untouchedRule->id));
         self::assertSame(0, $this->_countRulePrices($deletedRule->id));
         self::assertSame(0, (int)CatalogPricingQueueRecord::find()->count());
+    }
+
+    public function testCustomerRulePriceAppliesToUsersWhoMatchLater(): void
+    {
+        $variant = $this->_getVariant();
+        $user = $this->_createUser('Regular');
+        $rule = $this->_createRule($this->_vipRuleConfig());
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+
+        self::assertEquals($variant->basePrice, $this->_getSalePrice($variant, $user->id));
+
+        $user->firstName = 'VIP';
+        Craft::$app->getElements()->saveElement($user, false);
+
+        self::assertEquals($rule->getRulePriceFromPrice($variant->basePrice), $this->_getSalePrice($variant, $user->id));
+        self::assertEquals($variant->basePrice, $this->_getSalePrice($variant));
+    }
+
+    public function testCustomerRulePriceStaysRestrictedWhenNoUsersMatch(): void
+    {
+        $variant = $this->_getVariant();
+        $user = $this->_createUser('VIP');
+        $rule = $this->_createRule($this->_vipRuleConfig());
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+
+        self::assertEquals($rule->getRulePriceFromPrice($variant->basePrice), $this->_getSalePrice($variant, $user->id));
+        self::assertEquals($variant->basePrice, $this->_getSalePrice($variant));
+
+        $user->firstName = 'Regular';
+        Craft::$app->getElements()->saveElement($user, false);
+
+        self::assertEquals($variant->basePrice, $this->_getSalePrice($variant, $user->id));
+        self::assertEquals($variant->basePrice, $this->_getSalePrice($variant));
+    }
+
+    public function testGeneratePricesKeepsScheduledRulesAndSkipsEndedRules(): void
+    {
+        $variant = $this->_getVariant();
+        $scheduledRule = $this->_createRule(array_merge($this->_percentOffRuleConfig('Starts tomorrow'), [
+            'dateFrom' => new DateTime('+1 day'),
+        ]));
+        $endedRule = $this->_createRule(array_merge($this->_percentOffRuleConfig('Ended yesterday'), [
+            'dateTo' => new DateTime('-1 day'),
+        ]));
+
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+
+        self::assertGreaterThan(0, $this->_countRulePrices($scheduledRule->id));
+        self::assertSame(0, $this->_countRulePrices($endedRule->id));
+        self::assertEquals($variant->basePrice, $this->_getSalePrice($variant));
+
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices([$variant->id]);
+
+        self::assertTrue((new Query())
+            ->from(Table::CATALOG_PRICING)
+            ->where(['catalogPricingRuleId' => $scheduledRule->id, 'purchasableId' => $variant->id])
+            ->exists());
+    }
+
+    private function _vipRuleConfig(): array
+    {
+        return array_merge($this->_percentOffRuleConfig('VIP 10% off'), [
+            // These tests look up prices for users who aren't logged in, so the rule can't require a login
+            'requireCustomerLogin' => false,
+            '_conditionRules' => [
+                'customerCondition' => [
+                    [
+                        'class' => FirstNameConditionRule::class,
+                        'operator' => '=',
+                        'value' => 'VIP',
+                    ],
+                ],
+            ],
+        ]);
+    }
+
+    private function _getVariant(): Variant
+    {
+        /** @var ProductFixture $productsFixture */
+        $productsFixture = $this->tester->grabFixture('products');
+
+        return $productsFixture->getElement('rad-hoodie')->getVariants()->first();
+    }
+
+    private function _getSalePrice(Variant $variant, ?int $userId = null): float
+    {
+        return (float)Plugin::getInstance()->getCatalogPricing()
+            ->createCatalogPricesQuery(userId: $userId, storeId: 1)
+            ->andWhere(['purchasableId' => $variant->id])
+            ->one()['salePrice'];
+    }
+
+    private function _createUser(string $firstName): User
+    {
+        $user = new User();
+        $user->username = 'catalog-pricing-test';
+        $user->email = 'catalog-pricing-test@crafttest.com';
+        $user->firstName = $firstName;
+        Craft::$app->getElements()->saveElement($user, false);
+
+        $this->_createdUsers[] = $user;
+
+        return $user;
     }
 
     private function _countRulePrices(int $catalogPricingRuleId): int
