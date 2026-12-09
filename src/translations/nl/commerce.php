@@ -537,7 +537,7 @@ return [
     'How many times this discount can be used in total by guests or signed in users. Set zero for unlimited use.' => 'Hoe vaak deze korting in totaal kan worden gebruikt door gasten of aangemelde gebruikers. Voer een nul in voor onbeperkt gebruik.',
     'How products should be labeled within the control panel.' => 'Hoe producten op het configuratiescherm gelabeld moeten worden.',
     'How the Purchasables and Categories are related, which determines the matching items. See [Relations Terminology]({link}).' => 'De wijze waarop de aankopen en categorieën met elkaar gerelateerd zijn. Dit bepaalt de overeenstemmende items. Zie [Relatieterminologie]({link}).',
-    'How this product will be described on a line item in an order. You can include tags that output properties, such as {ex1} or {ex2}' => 'Hoe dit product wordt omschreven bij een lijnitem in een order. Je kunt tags met eigenschappen toevoegen, zoals {ex1} of {ex2}.',
+    'How this product will be described on a line item in an order. You can include tags that output properties, such as {ex1} or {ex2}' => 'Hoe dit product wordt omschreven bij een lijnitem in een order. U kunt tags met eigenschappen toevoegen, zoals {ex1} of {ex2}.',
     'How this shipping method will be referred to in templates and forms.' => 'Hoe naar deze verzendmethode in sjablonen en formulieren wordt verwezen.',
     'How variants should be labeled within the control panel.' => 'Hoe varianten op het configuratiescherm gelabeld moeten worden.',
     'How you’ll refer to this PDF in the templates.' => 'Hoe u naar deze pdf verwijst in de sjablonen.',
