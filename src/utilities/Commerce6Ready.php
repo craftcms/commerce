@@ -186,7 +186,7 @@ class Commerce6Ready extends Utility
         return [
             'label' => Craft::t('commerce', 'Convert categories to entries'),
             'ready' => empty($items),
-            'instructions' => Craft::t('commerce', 'Commerce 6 doesn\'t support categories. Convert each category group to a section with the `entrify/categories` command. Discounts, sales, and catalog pricing rules keep their selections, because categories keep their IDs when they\'re converted to entries. Conditions that relate to categories should be updated to relate to the converted entries.'),
+            'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support categories. Convert each category group to a section with the `entrify/categories` command. Discounts, sales, and catalog pricing rules keep their selections, because categories keep their IDs when they’re converted to entries. Conditions that relate to categories should be updated to relate to the converted entries.'),
             'items' => $items,
         ];
     }
@@ -199,7 +199,7 @@ class Commerce6Ready extends Utility
         return [
             'label' => Craft::t('commerce', 'Stop using subscriptions'),
             'ready' => $planCount === 0 && $subscriptionCount === 0,
-            'instructions' => Craft::t('commerce', 'Commerce 6 doesn\'t support subscriptions. Existing plans and subscriptions stay in the database, but they can\'t be used or managed after upgrading. This site has {plans, number} {plans, plural, =1{plan} other{plans}} and {subscriptions, number} {subscriptions, plural, =1{subscription} other{subscriptions}}.', [
+            'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support subscriptions. Existing plans and subscriptions stay in the database, but they can’t be used or managed after upgrading. This site has {plans, number} {plans, plural, =1{plan} other{plans}} and {subscriptions, number} {subscriptions, plural, =1{subscription} other{subscriptions}}.', [
                 'plans' => $planCount,
                 'subscriptions' => $subscriptionCount,
             ]),
@@ -228,7 +228,7 @@ class Commerce6Ready extends Utility
         return [
             'label' => Craft::t('commerce', 'Update gateway plugins'),
             'ready' => empty($items),
-            'instructions' => Craft::t('commerce', 'Gateway plugins built for Commerce 5 don\'t work with Commerce 6. Before upgrading, make sure the plugin that provides each of these gateways has a version that supports Commerce 6.'),
+            'instructions' => Craft::t('commerce', 'Gateway plugins built for Commerce 5 don’t work with Commerce 6. Before upgrading, make sure the plugin that provides each of these gateways has a version that supports Commerce 6.'),
             'items' => $items,
         ];
     }
