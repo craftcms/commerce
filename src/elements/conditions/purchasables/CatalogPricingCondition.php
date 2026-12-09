@@ -12,6 +12,7 @@ use craft\base\conditions\BaseCondition;
 use craft\base\conditions\ConditionRuleInterface;
 use craft\commerce\base\CatalogPricingConditionRuleInterface;
 use craft\commerce\db\Table;
+use craft\commerce\Plugin;
 use craft\db\Query;
 use craft\helpers\ArrayHelper;
 
@@ -105,13 +106,8 @@ class CatalogPricingCondition extends BaseCondition
         // If we are looking for all prices, we don't need to worry about the user's table
         if (!$this->allPrices) {
             $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => null];
-            $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => (new Query())
-                ->select(['cpr.id as cprid'])
-                ->from([Table::CATALOG_PRICING_RULES . ' cpr'])
-                ->leftJoin([Table::CATALOG_PRICING_RULES_USERS . ' cpru'], '[[cpr.id]] = [[cpru.catalogPricingRuleId]]')
-                ->where(['[[cpru.id]]' => null])
-                ->groupBy(['[[cpr.id]]']),
-            ];
+            // Rules with customer conditions only apply to the users that match them, even when nobody does
+            $catalogPricingRuleIdWhere[] = ['not', ['catalogPricingRuleId' => $this->_getCustomerConditionRuleIds()]];
         }
 
         $rules = $this->getConditionRules();
@@ -148,5 +144,20 @@ class CatalogPricingCondition extends BaseCondition
             /** @var CatalogPricingConditionRuleInterface $rule */
             $rule->modifyQuery($query);
         }
+    }
+
+    /**
+     * Returns the IDs of catalog pricing rules in every store that have customer conditions.
+     *
+     * @return int[]
+     */
+    private function _getCustomerConditionRuleIds(): array
+    {
+        $ids = [];
+        foreach (Plugin::getInstance()->getStores()->getAllStores() as $store) {
+            array_push($ids, ...Plugin::getInstance()->getCatalogPricingRules()->getAllCatalogPricingRulesWithUserConditions($store->id)->pluck('id')->all());
+        }
+
+        return $ids;
     }
 }
