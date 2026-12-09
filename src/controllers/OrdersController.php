@@ -127,6 +127,8 @@ class OrdersController extends Controller
     {
         parent::init();
 
+        // The site action route doesn't enforce `accessCp`
+        $this->requireCpRequest();
         $this->requirePermission('commerce-manageOrders');
     }
 

@@ -55,6 +55,11 @@ class OrdersControllerTest extends Unit
     protected Request $request;
 
     /**
+     * @var bool
+     */
+    private bool $_enableCsrfProtection;
+
+    /**
      * @return array
      */
     public function _fixtures(): array
@@ -82,9 +87,28 @@ class OrdersControllerTest extends Unit
         );
         Craft::$app->getUser()->getIdentity()->password = '$2y$13$tAtJfYFSRrnOkIbkruGGEu7TPh0Ixvxq0r.XgWqIgNWuWpxpA7SxK';
 
-        $this->controller = new OrdersController('orders', Plugin::getInstance());
         $this->request = Craft::$app->getRequest();
         $this->request->enableCsrfValidation = false;
+        // `OrdersController::init()` requires a control panel request
+        $this->request->setIsCpRequest(true);
+        $this->controller = new OrdersController('orders', Plugin::getInstance());
+
+        // Control panel JSON responses add an `X-CSRF-Token` header, which needs request cookies
+        $generalConfig = Craft::$app->getConfig()->getGeneral();
+        $this->_enableCsrfProtection = $generalConfig->enableCsrfProtection;
+        $generalConfig->enableCsrfProtection = false;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    protected function _after(): void
+    {
+        $this->request->setIsCpRequest(null);
+        $this->request->getHeaders()->remove('X-Http-Method-Override');
+        Craft::$app->getConfig()->getGeneral()->enableCsrfProtection = $this->_enableCsrfProtection;
+
+        parent::_after();
     }
 
     public function testPurchasablesTable(): void
@@ -155,6 +179,35 @@ class OrdersControllerTest extends Unit
         }
 
         self::assertEquals('customer1@crafttest.com', $customer['email']);
+    }
+
+    public function testGetCustomerAddresses(): void
+    {
+        $customer = Craft::$app->getUsers()->getUserByUsernameOrEmail('customer1');
+        self::assertNotNull($customer);
+
+        $this->request->getHeaders()->set('Accept', 'application/json');
+        $this->request->setQueryParams(['id' => $customer->id]);
+
+        $response = $this->controller->runAction('get-customer-addresses');
+
+        self::assertEquals(200, $response->statusCode);
+        self::assertArrayHasKey('addresses', $response->data);
+        self::assertArrayHasKey('total', $response->data);
+    }
+
+    /**
+     * The site action route doesn't enforce `accessCp`, so the order editor's actions,
+     * including the customer lookups that expose user records and address books,
+     * must only be reachable from the control panel.
+     */
+    public function testRequiresCpRequest(): void
+    {
+        $this->request->setIsCpRequest(false);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->expectExceptionMessage('Request must be a control panel request');
+        new OrdersController('orders', Plugin::getInstance());
     }
 
     public function testGetIndexSourcesBadgeCounts(): void
