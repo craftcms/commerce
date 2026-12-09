@@ -7,6 +7,8 @@
 - Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-fq7x-r2p3-q6vp)
 - Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) RCE vulnerability. (GHSA-8xqr-4pr2-cwwr)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) CSRF vulnerability. (GHSA-j4cf-j9q4-q925)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) TOCTOU race condition vulnerability. (GHSA-rh22-67xh-j2qh)
+- `craft\commerce\services\Payments::refundTransaction()` now throws a `RefundException` if the amount is negative, exceeds the transaction’s remaining refundable amount, or if nothing is left to refund. (GHSA-rh22-67xh-j2qh)
 
 ## 5.7.9 - 2026-11-18
 
