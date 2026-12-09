@@ -591,20 +591,24 @@ class CatalogPricing extends Component
                 ->scalar();
 
             if ($pendingId) {
-                /** @var CatalogPricingQueueRecord|null $record */
-                $record = CatalogPricingQueueRecord::find()
-                    ->where(['id' => (int)$pendingId])
-                    ->andWhere($pendingCondition)
-                    ->one();
+                // Queue workers stop a job once it passes its TTR, so the row is free again after that
+                $ttr ??= Craft::$app->getQueue()->ttr;
+
+                // Claim the row only if it's still pending. The job that owns a stale row can renew it
+                // without this mutex, and if it did, the row is still its own. Unreserved rows were picked
+                // first, so there's nothing else for this job to take.
+                $claimed = Db::update(Table::CATALOG_PRICING_QUEUE, [
+                    'reserved' => true,
+                    // UTC, so adding seconds across a daylight saving change doesn't shorten the reservation
+                    'reservedUntil' => Db::prepareDateForDb(DateTimeHelper::currentUTCDateTime()->modify(sprintf('+%d seconds', $ttr))),
+                ], ['and', ['id' => (int)$pendingId], $pendingCondition]);
+
+                if ($claimed) {
+                    $record = CatalogPricingQueueRecord::findOne((int)$pendingId);
+                }
             }
 
             if ($record) {
-                // Queue workers stop a job once it passes its TTR, so the row is free again after that
-                $ttr ??= Craft::$app->getQueue()->ttr;
-                $record->reserved = true;
-                // UTC, so adding seconds across a daylight saving change doesn't shorten the reservation
-                $record->reservedUntil = DateTimeHelper::currentUTCDateTime()->modify(sprintf('+%d seconds', $ttr));
-                $record->save(false);
                 $this->_reservation = ['id' => $record->id, 'ttr' => $ttr];
 
                 $hasStaleRows = (new Query())
