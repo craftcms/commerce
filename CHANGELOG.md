@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The “Set default variant” element action now requires permission to view and save the variant’s product.
+- The “Set default variant” element action is now only available to users who can view and save the variant’s product.
 - Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39, GHSA-j949-mc34-pp8h)
 

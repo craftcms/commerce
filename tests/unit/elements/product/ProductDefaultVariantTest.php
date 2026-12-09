@@ -13,12 +13,15 @@ use craft\commerce\db\Table;
 use craft\commerce\elements\actions\SetDefaultVariant;
 use craft\commerce\elements\Product;
 use craft\commerce\elements\Variant;
+use craft\controllers\ElementIndexesController;
 use craft\db\Query;
 use craft\db\Table as CraftTable;
+use craft\elements\db\ElementQueryInterface;
 use craft\elements\User;
 use craft\helpers\Db;
 use craftcommercetests\fixtures\ProductFixture;
 use DateTime;
+use yii\base\Module;
 
 /**
  * ProductDefaultVariantTest
@@ -66,6 +69,8 @@ class ProductDefaultVariantTest extends Unit
         try {
             $this->_loginWithPermissions($product, ['commerce-viewProductType', 'commerce-saveProductType']);
 
+            self::assertTrue($this->_isActionOffered(['ownerId' => $product->id]));
+
             $action = new SetDefaultVariant();
             self::assertTrue($action->performAction(
                 Variant::find()->ownerId($product->id)->id($variantB->id)->status(null)
@@ -91,6 +96,8 @@ class ProductDefaultVariantTest extends Unit
         try {
             $this->_loginWithPermissions($product, $permissions);
 
+            self::assertFalse($this->_isActionOffered(['ownerId' => $product->id]));
+
             $action = new SetDefaultVariant();
             self::assertFalse($action->performAction(
                 Variant::find()->ownerId($product->id)->id($variantB->id)->status(null)
@@ -101,6 +108,22 @@ class ProductDefaultVariantTest extends Unit
         } finally {
             Craft::$app->getUser()->setIdentity(new User(['id' => 1, 'admin' => true]));
             Craft::$app->getElements()->deleteElementById($product->id, Product::class, null, true);
+        }
+    }
+
+    public function testActionNotOfferedWithoutSingleProduct(): void
+    {
+        [$product, $variantA, $variantB] = $this->_createProduct('no-single-owner');
+        [$otherProduct] = $this->_createProduct('no-single-owner-other');
+
+        try {
+            self::assertTrue($this->_isActionOffered(['ownerId' => $product->id]));
+            self::assertFalse($this->_isActionOffered([]));
+            self::assertFalse($this->_isActionOffered(['ownerId' => [$product->id, $otherProduct->id]]));
+            self::assertFalse($this->_isActionOffered(['ownerId' => "$product->id,$otherProduct->id"]));
+        } finally {
+            Craft::$app->getElements()->deleteElementById($product->id, Product::class, null, true);
+            Craft::$app->getElements()->deleteElementById($otherProduct->id, Product::class, null, true);
         }
     }
 
@@ -272,6 +295,39 @@ class ProductDefaultVariantTest extends Unit
         );
 
         Craft::$app->getUser()->setIdentity(new User(['id' => 1, 'admin' => false]));
+    }
+
+    /**
+     * Returns whether the nested variant index offers the action for an element index request with the given criteria.
+     */
+    private function _isActionOffered(array $criteria): bool
+    {
+        $query = Variant::find();
+        Craft::configure($query, $criteria);
+
+        $previousController = Craft::$app->controller;
+        Craft::$app->controller = new class('element-indexes', Craft::$app, $query) extends ElementIndexesController {
+            public function __construct(string $id, Module $module, private ElementQueryInterface $query)
+            {
+                parent::__construct($id, $module);
+            }
+
+            public function getElementQuery(): ElementQueryInterface
+            {
+                return $this->query;
+            }
+        };
+
+        try {
+            foreach (Variant::actions('__IMP__') as $action) {
+                if (is_array($action) && $action['type'] === SetDefaultVariant::class) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            Craft::$app->controller = $previousController;
+        }
     }
 
     private function _defaultVariantId(int $productId): ?int
