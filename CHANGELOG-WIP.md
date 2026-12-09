@@ -2,6 +2,8 @@
 
 ### Store Management
 
+- Added the “Commerce 6 Ready” utility, which lists what needs to be fixed or updated before upgrading to Commerce 6. ([#4416](https://github.com/craftcms/commerce/pull/4416))
+- The “Purchasable Categories” catalog pricing rule condition now selects entries when none of its selections are categories, or when nothing is selected and no category groups are left. ([#4416](https://github.com/craftcms/commerce/pull/4416))
 - Added the “Line Item SKU” order condition rule. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 - Fixed a bug where concurrent inventory updates could leave stock levels incorrect. ([#4500](https://github.com/craftcms/commerce/pull/4500))
 - Fixed a bug where catalog pricing rules’ “Purchasable Categories” conditions lost entries and disabled categories when saved. ([#4510](https://github.com/craftcms/commerce/pull/4510))
@@ -12,6 +14,8 @@
 
 ### Extensibility
 
+- Added `craft\commerce\utilities\Commerce6Ready`. ([#4416](https://github.com/craftcms/commerce/pull/4416))
+- Added `craft\commerce\elements\conditions\purchasables\CatalogPricingRulePurchasableCategoryConditionRule::getElementType()`. ([#4416](https://github.com/craftcms/commerce/pull/4416))
 - Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 - Added `craft\commerce\elements\db\OrderQuery::lineItemSku()`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 
