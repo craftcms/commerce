@@ -584,7 +584,7 @@ class Carts extends Component
 
         // Give the restored cart a new number. The old one may be known to another session, such as a guest
         // who created the cart with this customer's email address, which must not keep access to it.
-        if (!$currentCartInSession && $this->_cart?->id) {
+        if ($this->_cart->id) {
             $this->_cart->number = $this->generateCartNumber();
             try {
                 $saved = Craft::$app->getElements()->saveElement($this->_cart, false);
