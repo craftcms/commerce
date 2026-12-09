@@ -1,12 +1,140 @@
 {% extends (_self|split('/')|first) ~ '/_private/layout' %}
+{#
+Lists products from Craft’s public GraphQL schema, with search and pagination. Twig renders only the
+page around them. “Add to cart” sends a `cartLinesAdd` mutation.
+#}
 
 {% block main %}
-  <h1 class="text-3xl">{{ 'Shop'|t }}</h1>
-  <p class="mt-3 max-w-2xl">
-    {{ 'These example templates list products with Twig and change the cart with Commerce’s storefront GraphQL API instead of the cart controller.'|t }}
-  </p>
-  <ul class="mt-6 list-disc ml-5">
-    <li><a class="text-blue-600 hover:text-blue-800" href="{{ siteUrl(shopPath ~ '/products') }}">{{ 'Browse products'|t }}</a></li>
-    <li><a class="text-blue-600 hover:text-blue-800" href="{{ siteUrl(shopPath ~ '/cart') }}">{{ 'View your cart'|t }}</a></li>
-  </ul>
+  <div class="sm:flex">
+    <div class="sm:w-1/3 w-full">
+      <h1 class="text-3xl">{{ 'Products'|t }}</h1>
+    </div>
+    <form method="get" class="flex-grow flex">
+      {{ input('text', 'search', craft.app.request.getQueryParam('search'), {
+        placeholder: 'Search products…'|t,
+        class: 'flex-grow mr-4 border border-gray-200 hover:border-gray-500 rounded px-4 py-2',
+      }) }}
+      <button type="submit" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">{{ 'Search'|t }}</button>
+    </form>
+  </div>
+
+  <div data-products class="my-6 grid gap-3 gap-y-9 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <p class="text-gray-500">{{ 'Loading…'|t }}</p>
+  </div>
+  <div data-pagination class="flex justify-between"></div>
+
+  <script>
+    (() => {
+      const {esc} = Storefront;
+      const productUrl = {{ siteUrl(shopPath ~ '/products/product')|json_encode|raw }};
+      const messages = {{ {
+        variants: '{total} variant(s)'|t,
+        available: '{stock} available'|t,
+        outOfStock: 'out of stock'|t,
+        addToCart: 'Add to cart'|t,
+        giftWrap: 'Gift wrap item'|t,
+        added: '{product} added to cart.'|t,
+        none: 'No products found.'|t,
+        previous: 'Previous'|t,
+        next: 'Next'|t,
+        page: 'Page {current} of {total}'|t,
+      }|json_encode|raw }};
+      const t = (message, params = {}) => message.replace(/{(\w+)}/g, (match, name) => params[name] ?? match);
+
+      const perPage = 6;
+      const params = new URLSearchParams(location.search);
+      const search = params.get('search') || null;
+      const page = Math.max(1, Number(params.get('page')) || 1);
+
+      function pageUrl(number) {
+        const query = new URLSearchParams(location.search);
+        query.set('page', number);
+        return `?${query}`;
+      }
+
+      function renderVariant(variant, index) {
+        const tracked = !variant.hasUnlimitedStock;
+        const stock = tracked ? ` (${esc(variant.stock ? t(messages.available, {stock: variant.stock}) : messages.outOfStock)})` : '';
+        return `
+          <label class="flex w-full items-center">
+            <input type="radio" name="purchasableId" value="${variant.id}"
+              ${index === 0 ? 'checked' : ''} ${variant.availableForPurchase ? '' : 'disabled'}
+              class="${variant.isAvailable ? '' : 'opacity-10'}">
+            <span class="pl-1">${esc(variant.sku)}${stock}</span>
+            <span class="ml-auto">
+              ${variant.salePrice < variant.price ? `<del class="text-gray-400 text-xs">${esc(variant.priceAsCurrency)}</del>` : ''}
+              ${esc(variant.salePriceAsCurrency)}
+            </span>
+          </label>`;
+      }
+
+      function renderProduct(product) {
+        const url = `${productUrl}?slug=${encodeURIComponent(product.slug)}`;
+        return `
+          <div class="bg-gray-50 rounded hover:shadow-md">
+            <a href="${esc(url)}" class="block bg-gray-200 h-36 rounded-t"></a>
+            <div class="m-4">
+              <div class="flex justify-between text-lg mb-2">
+                <a class="leading-tight text-blue-600 hover:text-blue-800" href="${esc(url)}">${esc(product.title)}</a>
+                <span>${esc(product.defaultPriceAsCurrency)}</span>
+              </div>
+              <form data-add-to-cart data-product="${esc(product.title)}" class="mt-6">
+                <div class="text-right text-xs text-gray-400">${esc(t(messages.variants, {total: product.variants.length}))}</div>
+                <div style="overflow-y: auto; max-height: 6rem;">${product.variants.map(renderVariant).join('')}</div>
+                <div class="mt-1 grid grid-cols-1 md:grid-cols-2 gap-1">
+                  <input type="number" name="qty" value="1" min="1" step="1" class="border border-gray-200 hover:border-gray-500 px-4 py-2 rounded">
+                  <button type="submit" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">${esc(messages.addToCart)}</button>
+                </div>
+                <label class="block mt-1">
+                  <input type="checkbox" name="giftWrapped" value="yes">
+                  ${esc(messages.giftWrap)}
+                </label>
+              </form>
+            </div>
+          </div>`;
+      }
+
+      function renderPagination(total) {
+        const totalPages = Math.ceil(total / perPage);
+        if (totalPages <= 1) {
+          return '';
+        }
+        return `
+          ${page > 1 ? `<a class="text-blue-600" href="${pageUrl(page - 1)}">← ${esc(messages.previous)}</a>` : '<span></span>'}
+          <span class="text-gray-500">${esc(t(messages.page, {current: page, total: totalPages}))}</span>
+          ${page < totalPages ? `<a class="text-blue-600" href="${pageUrl(page + 1)}">${esc(messages.next)} →</a>` : '<span></span>'}`;
+      }
+
+      const list = document.querySelector('[data-products]');
+
+      list.addEventListener('submit', event => {
+        const form = event.target.closest('[data-add-to-cart]');
+        if (!form) {
+          return;
+        }
+        event.preventDefault();
+        const data = new FormData(form);
+        const line = {
+          purchasableId: Number(data.get('purchasableId')),
+          qty: Number(data.get('qty')),
+        };
+        if (data.get('giftWrapped')) {
+          line.options = {giftWrapped: 'yes'};
+        }
+        Storefront.run(form, () => Storefront.addLines([line]), t(messages.added, {product: form.dataset.product}));
+      });
+
+      Storefront.getProducts({search, limit: perPage, offset: (page - 1) * perPage})
+        .then(({products, productCount}) => {
+          list.innerHTML = products.length
+            ? products.map(renderProduct).join('')
+            : `<p>${esc(messages.none)}</p>`;
+          document.querySelector('[data-pagination]').innerHTML = renderPagination(productCount);
+        })
+        .catch(e => {
+          list.innerHTML = '';
+          Storefront.flash(e.message, true);
+        });
+    })();
+  </script>
 {% endblock %}

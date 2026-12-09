@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<!--
+A headless storefront on one static page, which can be served from any domain.
+
+- Products come from Craft’s public GraphQL schema, with no token.
+- Guests’ carts use the public schema’s Carts components, found by the cart number this page keeps.
+- “Sign in” uses Craft’s OAuth server (authorization code flow with PKCE). Once signed in, cart requests send the
+  customer’s access token, so they work with the customer’s own cart.
+- “Checkout” loads the cart into the Craft site’s session and goes on to Commerce’s hosted checkout.
+
+Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Headless Shop</title>
+    <link
+      href="https://unpkg.com/tailwindcss@^2/dist/tailwind.min.css"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="text-gray-800 leading-relaxed">
+    <header class="bg-gray-900">
+      <div class="container mx-auto p-6 flex items-center justify-between">
+        <h1 class="text-3xl text-white">Headless Shop</h1>
+        <div class="text-sm text-gray-300">
+          <span data-account></span>
+          <button
+            type="button"
+            data-sign-in
+            class="hidden ml-3 bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded"
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            data-sign-out
+            class="hidden ml-3 bg-gray-700 hover:bg-gray-600 text-white px-3 py-1 rounded"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div data-flash class="hidden text-white">
+      <div class="container mx-auto px-6 py-4" data-flash-message></div>
+    </div>
+
+    <main class="container mx-auto p-6 grid gap-12 lg:grid-cols-3">
+      <section class="lg:col-span-2">
+        <h2 class="text-2xl">Products</h2>
+        <div data-products class="mt-4 grid gap-3 sm:grid-cols-2">
+          <p class="text-gray-500">Loading…</p>
+        </div>
+      </section>
+      <section>
+        <h2 class="text-2xl">Cart</h2>
+        <div data-cart class="mt-4"></div>
+      </section>
+    </main>
+
+    <script type="module">
+      // The Craft site’s URL
+      const CRAFT_URL = 'https://my-craft-site.test';
+
+      const api = `${CRAFT_URL}/actions/graphql/api`;
+      const oauth = (endpoint) =>
+        `${CRAFT_URL}/actions/oauth/${endpoint}?oauthResource=graphql`;
+      // Craft sends the customer back here after they authorize this page
+      const redirectUri = location.origin + location.pathname;
+
+      // Tokens live in session storage, so they’re gone when the tab closes. Anything the page’s scripts can read, an
+      // XSS bug could too, so keep this page free of third-party scripts you don’t trust.
+      const store = {
+        get: (key) =>
+          JSON.parse(
+            sessionStorage.getItem(key) ?? localStorage.getItem(key) ?? 'null'
+          ),
+        session: (key, value) =>
+          value === null
+            ? sessionStorage.removeItem(key)
+            : sessionStorage.setItem(key, JSON.stringify(value)),
+        local: (key, value) =>
+          value === null
+            ? localStorage.removeItem(key)
+            : localStorage.setItem(key, JSON.stringify(value)),
+      };
+
+      // OAuth: authorization code flow with PKCE ---------------------------------------------------------------------
+
+      const base64url = (bytes) =>
+        btoa(String.fromCharCode(...new Uint8Array(bytes)))
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=+$/, '');
+
+      /** Registers this page as an OAuth client the first time, and remembers its ID. */
+      async function clientId() {
+        const saved = store.get('oauthClient');
+        if (saved?.redirectUri === redirectUri) {
+          return saved.id;
+        }
+        const response = await fetch(oauth('register'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            client_name: document.title,
+            redirect_uris: [redirectUri],
+          }),
+        });
+        const json = await response.json();
+        if (!response.ok) {
+          throw new Error(json.error_description ?? json.error);
+        }
+        store.local('oauthClient', {id: json.client_id, redirectUri});
+        return json.client_id;
+      }
+
+      async function signIn() {
+        const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+        const state = base64url(crypto.getRandomValues(new Uint8Array(16)));
+        store.session('oauthPending', {verifier, state});
+        const params = new URLSearchParams({
+          response_type: 'code',
+          client_id: await clientId(),
+          redirect_uri: redirectUri,
+          scope: 'graphql:write',
+          state,
+          code_challenge: base64url(
+            await crypto.subtle.digest(
+              'SHA-256',
+              new TextEncoder().encode(verifier)
+            )
+          ),
+          code_challenge_method: 'S256',
+        });
+        location.href = `${oauth('authorize')}&${params}`;
+      }
+
+      async function requestTokens(params) {
+        const response = await fetch(oauth('token'), {
+          method: 'POST',
+          headers: {Accept: 'application/json'},
+          body: new URLSearchParams({client_id: await clientId(), ...params}),
+        });
+        const json = await response.json();
+        if (!response.ok) {
+          throw new Error(json.error_description ?? json.error);
+        }
+        store.session('tokens', {
+          access: json.access_token,
+          refresh: json.refresh_token,
+          expires: Date.now() + (json.expires_in - 30) * 1000,
+        });
+      }
+
+      /** Finishes signing in when Craft sends the customer back with a code. */
+      async function handleRedirect() {
+        const params = new URLSearchParams(location.search);
+        if (!params.has('code') && !params.has('error')) {
+          return;
+        }
+        history.replaceState(null, '', redirectUri);
+        const pending = store.get('oauthPending');
+        store.session('oauthPending', null);
+        if (params.has('error')) {
+          throw new Error(
+            params.get('error_description') ?? params.get('error')
+          );
+        }
+        if (!pending || params.get('state') !== pending.state) {
+          throw new Error(
+            'The sign-in response didn’t match this page’s request.'
+          );
+        }
+        await requestTokens({
+          grant_type: 'authorization_code',
+          code: params.get('code'),
+          redirect_uri: redirectUri,
+          code_verifier: pending.verifier,
+        });
+      }
+
+      /** The current access token, refreshed if it has expired, or null for guests. */
+      async function accessToken() {
+        const tokens = store.get('tokens');
+        if (tokens && Date.now() > tokens.expires) {
+          try {
+            await requestTokens({
+              grant_type: 'refresh_token',
+              refresh_token: tokens.refresh,
+            });
+          } catch {
+            store.session('tokens', null);
+          }
+        }
+        return store.get('tokens')?.access ?? null;
+      }
+
+      // GraphQL ------------------------------------------------------------------------------------------------------
+
+      /** Runs a GraphQL operation, as the signed-in customer when `asCustomer` is set and there is one. */
+      async function query(document, variables = {}, asCustomer = true) {
+        const headers = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        };
+        const token = asCustomer ? await accessToken() : null;
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const response = await fetch(api, {
+          method: 'POST',
+          credentials: 'omit',
+          headers,
+          body: JSON.stringify({query: document, variables}),
+        });
+        const json = await response.json();
+        if (json.errors?.length) {
+          throw new Error(json.errors[0].message);
+        }
+        return json.data;
+      }
+
+      const CART = `number email totalQty itemTotal totalPrice currency lineItems { id description qty subtotal }`;
+      let cart = null;
+
+      async function loadCart() {
+        if (store.get('tokens')) {
+          cart = (await query(`{ currentCart { ${CART} } }`)).currentCart;
+          store.local('cartNumber', null);
+        } else {
+          const number = store.get('cartNumber');
+          cart = number
+            ? (
+                await query(
+                  `query($number: String!) { cart(number: $number) { ${CART} } }`,
+                  {number}
+                )
+              ).cart
+            : null;
+        }
+        renderCart();
+      }
+
+      async function mutate(field, document, variables) {
+        const payload = (await query(document, variables))[field];
+        if (payload.userErrors.length) {
+          throw new Error(payload.userErrors.map((e) => e.message).join(' '));
+        }
+        cart = payload.cart;
+        if (!store.get('tokens')) {
+          store.local('cartNumber', cart.number);
+        }
+        renderCart();
+      }
+
+      function addLine(purchasableId) {
+        const lines = [{purchasableId, qty: 1}];
+        return cart
+          ? mutate(
+              'cartLinesAdd',
+              `mutation($number: String, $lines: [CartLineInput!]!) {
+          cartLinesAdd(number: $number, lines: $lines) { cart { ${CART} } userErrors { message } }
+        }`,
+              {number: cart.number, lines}
+            )
+          : mutate(
+              'cartCreate',
+              `mutation($lines: [CartLineInput!]) {
+          cartCreate(lines: $lines) { cart { ${CART} } userErrors { message } }
+        }`,
+              {lines}
+            );
+      }
+
+      function removeLine(id) {
+        return mutate(
+          'cartLinesRemove',
+          `mutation($number: String, $ids: [Int!]!) {
+      cartLinesRemove(number: $number, lineItemIds: $ids) { cart { ${CART} } userErrors { message } }
+    }`,
+          {number: cart.number, ids: [id]}
+        );
+      }
+
+      // Rendering ----------------------------------------------------------------------------------------------------
+
+      const esc = (value) =>
+        String(value ?? '').replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              '&': '&amp;',
+              '<': '&lt;',
+              '>': '&gt;',
+              '"': '&quot;',
+              "'": '&#39;',
+            }[c])
+        );
+      const money = (amount, currency) =>
+        new Intl.NumberFormat(undefined, {style: 'currency', currency}).format(
+          amount
+        );
+
+      function flash(message, isError = true) {
+        const banner = document.querySelector('[data-flash]');
+        banner.querySelector('[data-flash-message]').textContent = message;
+        banner.classList.remove('hidden', 'bg-blue-500', 'bg-red-500');
+        banner.classList.add(isError ? 'bg-red-500' : 'bg-blue-500');
+      }
+
+      async function run(action, successMessage) {
+        try {
+          await action();
+          if (successMessage) {
+            flash(successMessage, false);
+          }
+        } catch (e) {
+          flash(e.message);
+        }
+      }
+
+      function renderProducts(products) {
+        document.querySelector('[data-products]').innerHTML =
+          products
+            .map(
+              (product) => `
+      <div class="bg-gray-50 rounded p-4">
+        <div class="text-lg">${esc(product.title)}</div>
+        ${product.variants
+          .map(
+            (variant) => `
+          <div class="flex items-center justify-between mt-2">
+            <span class="text-sm">${esc(variant.sku)}</span>
+            <span class="ml-auto mr-3">${esc(
+              variant.salePriceAsCurrency
+            )}</span>
+            <button type="button" data-add="${variant.id}" ${
+              variant.availableForPurchase ? '' : 'disabled'
+            }
+              class="bg-blue-500 hover:bg-blue-600 text-white text-sm px-3 py-1 rounded">Add</button>
+          </div>`
+          )
+          .join('')}
+      </div>`
+            )
+            .join('') || '<p>No products found.</p>';
+      }
+
+      function renderCart() {
+        const container = document.querySelector('[data-cart]');
+        if (!cart || !cart.lineItems.length) {
+          container.innerHTML =
+            '<p class="text-gray-500">Your cart is empty.</p>';
+          return;
+        }
+        const checkoutUrl = `${CRAFT_URL}/actions/commerce/cart/load-cart?number=${encodeURIComponent(
+          cart.number
+        )}`;
+        container.innerHTML = `
+      ${cart.lineItems
+        .map(
+          (line) => `
+        <div class="flex items-center justify-between py-2 border-b">
+          <span>${esc(line.qty)} × ${esc(line.description)}</span>
+          <span class="ml-auto">${esc(
+            money(line.subtotal, cart.currency)
+          )}</span>
+          <button type="button" data-remove="${
+            line.id
+          }" class="ml-3 text-sm text-red-600">Remove</button>
+        </div>`
+        )
+        .join('')}
+      <div class="flex justify-between py-2 font-bold"><span>Total</span><span>${esc(
+        money(cart.totalPrice, cart.currency)
+      )}</span></div>
+      <a href="${esc(
+        checkoutUrl
+      )}" class="block text-center mt-4 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">Checkout</a>`;
+      }
+
+      async function renderAccount() {
+        const signedIn = Boolean(await accessToken());
+        const user = signedIn
+          ? (await query('{ currentUser { email } }')).currentUser
+          : null;
+        document.querySelector('[data-account]').textContent = user
+          ? user.email
+          : 'Guest';
+        document
+          .querySelector('[data-sign-in]')
+          .classList.toggle('hidden', signedIn);
+        document
+          .querySelector('[data-sign-out]')
+          .classList.toggle('hidden', !signedIn);
+      }
+
+      document.addEventListener('click', (event) => {
+        const add = event.target.closest('[data-add]');
+        const remove = event.target.closest('[data-remove]');
+        if (add) {
+          run(() => addLine(Number(add.dataset.add)), 'Added to cart.');
+        } else if (remove) {
+          run(() => removeLine(Number(remove.dataset.remove)));
+        }
+      });
+      document
+        .querySelector('[data-sign-in]')
+        .addEventListener('click', () => run(signIn));
+      document
+        .querySelector('[data-sign-out]')
+        .addEventListener('click', () => {
+          // Forgets this page’s tokens. The customer stays signed in to the Craft site itself.
+          store.session('tokens', null);
+          cart = null;
+          run(() => Promise.all([renderAccount(), loadCart()]));
+        });
+
+      run(async () => {
+        await handleRedirect();
+        await Promise.all([
+          renderAccount(),
+          loadCart(),
+          // Products come from the public schema whether or not a customer is signed in
+          query(
+            `{ products { title variants { id sku salePriceAsCurrency availableForPurchase } } }`,
+            {},
+            false
+          ).then((data) => renderProducts(data.products)),
+        ]);
+      });
+    </script>
+  </body>
+</html>

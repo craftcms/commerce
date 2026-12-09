@@ -17,7 +17,7 @@ which collects the addresses and payment. A payment method chosen here is presel
 
   <p data-cart-empty class="hidden mt-6">
     {{ 'Empty cart. Add items on the {link} page.'|t({
-      link: tag('a', { href: siteUrl(shopPath ~ '/products'), text: 'products'|t, class: 'underline' }),
+      link: tag('a', { href: siteUrl(shopPath), text: 'products'|t, class: 'underline' }),
     })|raw }}
   </p>
 

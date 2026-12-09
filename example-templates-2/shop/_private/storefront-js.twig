@@ -1,9 +1,12 @@
 {#
-A small client for Commerce’s storefront cart API.
+A small GraphQL client for the example pages.
 
-It posts to `actions/commerce/storefront/graphql`, which runs as the current session: it uses the
-session’s cart (so these pages share a cart with the Twig example templates) and the signed-in user,
-and needs a CSRF token like any other front-end POST request.
+Products come from Craft’s public GraphQL schema (`actions/graphql/api`). Those requests send no cookies or
+CSRF token, so any storefront or CDN can make them.
+
+The cart comes from Commerce’s storefront cart API at `actions/commerce/storefront/graphql`, which runs as the
+current session: it uses the session’s cart (so these pages share a cart with the Twig example templates) and
+the signed-in user, and needs a CSRF token like any other front-end POST request.
 
 Every function returns the mutation payload, `{ cart, userErrors }`, and announces the updated cart
 with a `storefront:cart` event so the page can re-render.
@@ -12,8 +15,10 @@ with a `storefront:cart` event so the page can re-render.
 window.Storefront = (() => {
   const config = {{ {
     endpoint: actionUrl('commerce/storefront/graphql'),
+    publicEndpoint: actionUrl('graphql/api'),
     csrfToken: craft.app.request.csrfToken,
     isGuest: currentUser is null,
+    productsUnavailable: 'The public GraphQL schema can’t read products. Go to Settings → GraphQL → Schemas → Public Schema and enable “View product type” for each product type.'|t,
   }|json_encode|raw }};
 
   // Everything the example pages show about a cart
@@ -52,6 +57,57 @@ window.Storefront = (() => {
       throw new Error(json.errors[0].message);
     }
     return json.data;
+  }
+
+  /**
+   * Sends a query to Craft’s public schema, without the session. Products need the public schema’s
+   * “Product Types” query permission.
+   */
+  async function publicQuery(document, variables = {}) {
+    const response = await fetch(config.publicEndpoint, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+      body: JSON.stringify({query: document, variables}),
+    });
+    const json = await response.json();
+    if (json.errors?.length) {
+      // Fields the schema doesn’t include don’t exist in it, so this is how a missing permission shows up
+      if (json.errors.some(e => /^Cannot query field "product(s|Count)?" on type "Query"/.test(e.message))) {
+        throw new Error(config.productsUnavailable);
+      }
+      throw new Error(json.errors[0].message);
+    }
+    return json.data;
+  }
+
+  // Everything the example pages show about a product
+  const PRODUCT_FIELDS = `
+    fragment ProductFields on ProductInterface {
+      id title slug defaultPriceAsCurrency
+      variants {
+        id title sku price salePrice priceAsCurrency salePriceAsCurrency
+        availableForPurchase isAvailable stock hasUnlimitedStock
+      }
+    }
+  `;
+
+  /** A page of products matching an optional search, and how many match in total. */
+  function getProducts({search = null, limit = 6, offset = 0} = {}) {
+    return publicQuery(`
+      query Products($search: String, $limit: Int, $offset: Int) {
+        products(search: $search, limit: $limit, offset: $offset) { ...ProductFields }
+        productCount(search: $search)
+      }` + PRODUCT_FIELDS, {search, limit, offset});
+  }
+
+  /** The product with the given slug, or null. */
+  async function getProduct(slug) {
+    const {product} = await publicQuery(`
+      query Product($slug: [String]) {
+        product(slug: $slug) { ...ProductFields }
+      }` + PRODUCT_FIELDS, {slug: [slug]});
+    return product;
   }
 
   async function mutate(document, field, variables) {
@@ -225,7 +281,7 @@ window.Storefront = (() => {
   });
 
   return {
-    config, query, getCart, addLines, updateLines, removeLines, updateCouponCode, updateEmail,
+    config, query, publicQuery, getProducts, getProduct, getCart, addLines, updateLines, removeLines, updateCouponCode, updateEmail,
     updateShippingAddress, updateEstimatedShippingAddress, clearNotices, updateShippingMethod, updateGateway,
     money, esc, flash, run,
   };

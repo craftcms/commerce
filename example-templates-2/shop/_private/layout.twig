@@ -1,7 +1,7 @@
 {#
 Common layout for the GraphQL example templates.
 
-Pages render products with Twig, and change the cart with the storefront cart API
+Pages load products from Craft’s public GraphQL schema, and change the cart with the storefront cart API
 (`actions/commerce/storefront/graphql`) instead of the `commerce/cart/*` controller actions.
 
 The folder these templates live in is worked out from the template path,
@@ -29,17 +29,13 @@ so they work wherever you copy them in your `templates/` folder.
   </div>
   <div class="bg-gray-100">
     <div class="container mx-auto px-6 py-3 flex items-center">
-      <a href="{{ siteUrl(shopPath ~ '/products') }}" class="mr-6 text-blue-600 hover:text-blue-800">{{ 'Products'|t }}</a>
+      <a href="{{ siteUrl(shopPath) }}" class="mr-6 text-blue-600 hover:text-blue-800">{{ 'Products'|t }}</a>
       <a href="{{ siteUrl(shopPath ~ '/cart') }}" class="text-blue-600 hover:text-blue-800">
         {{ 'Cart'|t }} (<span data-cart-qty>0</span>)
       </a>
-      <span class="ml-auto text-sm text-gray-500">
-        {% if currentUser %}
-          {{ 'Signed in as {email}'|t({ email: currentUser.email }) }}
-        {% else %}
-          {{ 'Guest'|t }}
-        {% endif %}
-      </span>
+      <a href="{{ siteUrl(shopPath ~ '/account') }}" class="ml-auto text-sm text-blue-600 hover:text-blue-800">
+        {{- currentUser ? currentUser.email : 'Sign in'|t -}}
+      </a>
     </div>
   </div>
 </header>

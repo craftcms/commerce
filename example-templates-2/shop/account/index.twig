@@ -1,0 +1,125 @@
+{% extends (_self|split('/')|first) ~ '/_private/layout' %}
+{#
+Signs customers in and out, and registers them, with Craft’s `users/*` actions. Craft’s GraphQL API has no
+login mutation. Once signed in, the storefront cart API runs as the customer, so the cart page shows their cart.
+
+The site’s `loginPath` config setting can point here. Then Craft sends signed-out customers here when an app
+asks them to authorize it with OAuth (see `headless.html`), and back to the app once they sign in.
+#}
+
+{% set defaultReturnUrl = siteUrl(craft.app.config.general.getPostLoginRedirect()) %}
+
+{% block main %}
+  {% if currentUser %}
+    <h1 class="text-3xl">{{ 'Account'|t }}</h1>
+    <p class="mt-3">{{ 'Signed in as {email}'|t({ email: currentUser.email }) }}</p>
+    <button type="button" data-sign-out class="mt-6 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">{{ 'Sign out'|t }}</button>
+  {% else %}
+    <div class="grid gap-12 md:grid-cols-2">
+      <form data-sign-in class="max-w-sm">
+        <h1 class="text-3xl">{{ 'Sign in'|t }}</h1>
+        <label class="block mt-4">
+          <span class="text-gray-500 text-xs block">{{ 'Username or email'|t }}</span>
+          {{ input('text', 'loginName', null, { required: true, autocomplete: 'username', class: 'w-full border border-gray-200 hover:border-gray-500 px-2 py-1 rounded' }) }}
+        </label>
+        <label class="block mt-4">
+          <span class="text-gray-500 text-xs block">{{ 'Password'|t }}</span>
+          {{ input('password', 'password', null, { required: true, autocomplete: 'current-password', class: 'w-full border border-gray-200 hover:border-gray-500 px-2 py-1 rounded' }) }}
+        </label>
+        <label class="block mt-4">
+          {{ input('checkbox', 'rememberMe', '1') }}
+          {{ 'Remember me'|t }}
+        </label>
+        <button type="submit" class="mt-4 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">{{ 'Sign in'|t }}</button>
+      </form>
+
+      <form data-register class="max-w-sm">
+        <h2 class="text-3xl">{{ 'Register'|t }}</h2>
+        <label class="block mt-4">
+          <span class="text-gray-500 text-xs block">{{ 'Email'|t }}</span>
+          {{ input('email', 'email', null, { required: true, autocomplete: 'email', class: 'w-full border border-gray-200 hover:border-gray-500 px-2 py-1 rounded' }) }}
+        </label>
+        <label class="block mt-4">
+          <span class="text-gray-500 text-xs block">{{ 'Password'|t }}</span>
+          {{ input('password', 'password', null, { required: true, autocomplete: 'new-password', class: 'w-full border border-gray-200 hover:border-gray-500 px-2 py-1 rounded' }) }}
+        </label>
+        <button type="submit" class="mt-4 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">{{ 'Register'|t }}</button>
+      </form>
+    </div>
+  {% endif %}
+
+  <script>
+    (() => {
+      const urls = {{ {
+        login: actionUrl('users/login'),
+        logout: actionUrl('users/logout'),
+        register: actionUrl('users/save-user'),
+        shop: siteUrl(shopPath),
+        defaultReturn: defaultReturnUrl,
+      }|json_encode|raw }};
+
+      // Posts to a Craft action and returns its JSON response, throwing its message on failure
+      async function post(url, body) {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {'Accept': 'application/json', 'X-CSRF-Token': Storefront.config.csrfToken},
+          body,
+        });
+        const json = await response.json();
+        if (!response.ok) {
+          const fieldErrors = Object.values(json.errors ?? {}).flat();
+          throw new Error(fieldErrors.length ? fieldErrors.join(' ') : json.message);
+        }
+        return json;
+      }
+
+      async function signIn(loginName, password, rememberMe) {
+        const body = new FormData();
+        body.append('loginName', loginName);
+        body.append('password', password);
+        if (rememberMe) {
+          body.append('rememberMe', '1');
+        }
+        const {returnUrl} = await post(urls.login, body);
+        // Craft returns where the customer was headed before it asked them to sign in, such as an app’s OAuth
+        // authorization request. Otherwise, go back to the shop.
+        location.href = returnUrl && returnUrl !== urls.defaultReturn ? returnUrl : urls.shop;
+      }
+
+      function handle(form, action) {
+        form?.addEventListener('submit', event => {
+          event.preventDefault();
+          // Read the fields before Storefront.run() disables them, which would leave them out
+          const data = new FormData(form);
+          Storefront.run(form, async () => {
+            await action(data);
+            return {userErrors: []};
+          });
+        });
+      }
+
+      handle(document.querySelector('[data-sign-in]'), data => (
+        signIn(data.get('loginName'), data.get('password'), data.get('rememberMe'))
+      ));
+
+      // Registers the customer, then signs them in. On sites that require email verification, they can’t sign in yet.
+      handle(document.querySelector('[data-register]'), async data => {
+        await post(urls.register, data);
+        try {
+            await signIn(data.get('email'), data.get('password'), false);
+        } catch {
+          throw new Error({{ 'Your account was created. Check your email to verify it, then sign in.'|t|json_encode|raw }});
+        }
+      });
+
+      const signOut = document.querySelector('[data-sign-out]');
+      signOut?.addEventListener('click', () => {
+        Storefront.run(signOut, async () => {
+          await post(urls.logout, new FormData());
+          location.href = urls.shop;
+          return {userErrors: []};
+        });
+      });
+    })();
+  </script>
+{% endblock %}
