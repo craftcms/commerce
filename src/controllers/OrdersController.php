@@ -1877,7 +1877,7 @@ JS, []);
             $order->shippingMethodName = $orderRequestData['order']['shippingMethodName'];
         } else {
             // Fallback to attempting to retrieve the shipping method
-            $shippingMethod = Plugin::getInstance()->getShippingMethods()->getShippingMethodByHandle($order->shippingMethodHandle);
+            $shippingMethod = Plugin::getInstance()->getShippingMethods()->getShippingMethodByHandle($order->shippingMethodHandle, $order->storeId);
             if ($shippingMethod) {
                 $order->shippingMethodName = $shippingMethod->name ?? null;
             }

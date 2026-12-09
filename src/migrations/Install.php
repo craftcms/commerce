@@ -1132,6 +1132,7 @@ class Install extends Migration
         $this->createIndex(null, Table::GATEWAYS, 'isArchived', false);
         $this->createIndex(null, Table::INVENTORYITEMS, 'purchasableId', true);
         $this->createIndex(null, Table::INVENTORYTRANSACTIONS, 'inventoryItemId', false);
+        $this->createIndex(null, Table::INVENTORYTRANSACTIONS, ['inventoryItemId', 'inventoryLocationId'], false);
         $this->createIndex(null, Table::INVENTORYTRANSACTIONS, 'lineItemId', false);
         $this->createIndex(null, Table::INVENTORYTRANSACTIONS, 'transferId', false);
         $this->createIndex(null, Table::INVENTORYTRANSACTIONS, 'userId', false);
