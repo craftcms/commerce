@@ -28,6 +28,8 @@
 - Added “Checkouts” settings (Commerce → Settings → Checkouts), stored in project config, for configuring the hosted checkout’s appearance, order complete page, “Continue shopping” URL, allowed stores, allowed gateways, partial payments, billing address requirement, and an order condition that stops payment for orders that don’t match.
 - After paying, customers see the hosted checkout’s order complete page, in the checkout’s own style, with a heading and message set in the checkout’s settings. Checkouts can send customers to a custom order complete page instead, whose URL can include `{number}`, `{shortNumber}`, and `{id}`.
 - Checkouts can stop customers from changing quantities or removing items in the hosted checkout.
+- The hosted checkout updates its payment methods as the cart changes, so gateways whose order conditions stop matching (for example, after the shipping method changes) disappear, and the cart moves to another gateway if it was using one.
+- Gateways can collect the shipping or billing address with their own UI in the hosted checkout, which the checkout saves to the cart.
 - Craft Commerce now creates a default checkout on install, with only the Dummy gateway allowed.
 - The hosted checkout shows line items’ thumbnails, using the “Thumbnail Source” of their variant’s field layout, or of their product’s if the variant doesn’t have one.
 - Added a storefront cart GraphQL API, enabled via new per-store “Carts” schema components meant for the public schema. It adds the `cart` and `currentCart` queries, a `Cart` type, and the `cartCreate`, `cartLinesAdd`, `cartLinesUpdate`, `cartLinesRemove`, `cartCouponCodeUpdate`, `cartEmailUpdate`, `cartAddressesUpdate`, `cartNoticesClear`, `cartShippingMethodUpdate`, `cartGatewayUpdate`, and `cartFieldsUpdate` mutations, which return the cart along with any `userErrors`. Guest carts can be used by anyone with their number; carts that belong to a customer with an account can only be used by that customer.
@@ -91,6 +93,7 @@
 - Added `craft\commerce\helpers\Gql::storefrontSchema()`.
 - Added `craft\commerce\helpers\Purchasable::thumbnailAsset()` and `thumbnailUrl()`.
 - Added `craft\commerce\base\CheckoutGatewayInterface`, which gateways implement to take payments in the hosted checkout.
+- Added `craft\commerce\base\CheckoutAddressGatewayInterface`, which gateways implement to collect addresses with their own UI in the hosted checkout.
 - `craft\commerce\gateways\Dummy` and `craft\commerce\gateways\Manual` now implement `CheckoutGatewayInterface`.
 - Added `craft\commerce\models\Checkout`.
 - Added `craft\commerce\controllers\CheckoutController`.

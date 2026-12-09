@@ -147,6 +147,26 @@ export function paymentContext(gateway, {amount, paymentAmount}) {
   };
 }
 
+/**
+ * The context a gateway’s `mountAddress()` gets (see `CheckoutAddressGatewayInterface`).
+ *
+ * @param {object} gateway
+ * @param {{type: string, address: ?object, onChange: function}} options
+ */
+export function addressContext(gateway, {type, address, onChange}) {
+  return {
+    gateway: {id: gateway.id, handle: gateway.handle, name: gateway.name},
+    config: JSON.parse(gateway.config || '{}'),
+    type,
+    address,
+    countries: state.countries.map((c) => c.code),
+    onChange,
+    theme: theme(),
+    ui,
+    t,
+  };
+}
+
 // Resolves to the cart after a change, with its errors
 const cartResult = async (ok) => ({
   cart: state.cart,

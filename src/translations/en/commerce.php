@@ -1286,6 +1286,7 @@ return [
     'That payment couldn’t be found.' => 'That payment couldn’t be found.',
     'That payment method isn’t available.' => 'That payment method isn’t available.',
     'That saved address couldn’t be found.' => 'That saved address couldn’t be found.',
+    'The address form couldn’t be loaded.' => 'The address form couldn’t be loaded.',
     'The checkout session has expired.' => 'The checkout session has expired.',
     'The PDF to attach to this email.' => 'The PDF to attach to this email.',
     'The stores this checkout is used for.' => 'The stores this checkout is used for.',

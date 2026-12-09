@@ -105,6 +105,7 @@ class Checkout extends Component
         'Subtotal',
         'Test payment gateway. No card will be charged.',
         'This payment method couldn’t be loaded.',
+        'The address form couldn’t be loaded.',
         'This store hasn’t been set up to ship anywhere yet. Add countries in the store’s settings.',
         'Total',
         'Use a different billing address',

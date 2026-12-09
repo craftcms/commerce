@@ -15,6 +15,7 @@
         deleteAddress,
     } from './store.js';
     import AddressFields from './components/AddressFields.vue';
+    import GatewayAddress from './components/GatewayAddress.vue';
     import SavedAddressList from './components/SavedAddressList.vue';
     import {blank, fromAddress, isComplete} from './address.js';
     import OrderSummary from './components/OrderSummary.vue';
@@ -296,9 +297,8 @@
         if (same) pushAddresses();
     });
 
-    // Each supported gateway type has its own payment form. Stripe creates its payment from the cart as soon as it
-    // mounts, so its form only mounts once the cart is ready to pay, and mounts again whenever something that affects
-    // the payment changes.
+    // Each gateway renders its own payment form. It only mounts once the cart is ready to pay, and mounts again whenever
+    // the gateway, amount or email changes. Address changes are handled by the form itself (see GatewayPayment).
     const gateway = computed(() =>
         cart.value?.gateways.find((g) => g.id === cart.value.gatewayId)
     );
@@ -327,14 +327,10 @@
     );
     const paymentKey = computed(() => {
         if (!cart.value || !gateway.value || !ready.value) return null;
-        const b = cart.value.billingAddress;
         return [
             gateway.value.id,
             cart.value.total.amount,
             cart.value.email,
-            b?.addressLine1,
-            b?.postalCode,
-            b?.countryCode,
             selectedPartial.value?.token,
         ].join('|');
     });
@@ -352,6 +348,31 @@
         submitLabel.value = null;
         payError.value = null;
     });
+
+    // Gateways’ conditions can depend on the address, items or totals, so the available ones change as the cart does.
+    // When the chosen one drops out (or none is chosen yet), move to the first that's available.
+    watch(
+        () =>
+            cart.value && [
+                state.busy,
+                cart.value.gatewayId,
+                cart.value.gateways.map((g) => g.id).join(),
+            ],
+        () => {
+            if (!cart.value || state.busy || gateway.value) return;
+            const first = cart.value.gateways[0];
+            if (first) updateGateway(first.id);
+        }
+    );
+
+    // A gateway that collects an address with its own UI (see CheckoutAddressGatewayInterface) replaces the
+    // checkout's fields for it
+    const addressGateway = (type) =>
+        cart.value?.gateways.find((g) => g.addressTypes.includes(type)) || null;
+    function onGatewayAddress(target, address) {
+        Object.assign(target, fromAddress(address));
+        queueAddresses();
+    }
 
     async function chooseGateway(id) {
         if (id !== cart.value.gatewayId) await updateGateway(id);
@@ -639,7 +660,17 @@
                                 }}
                             </p>
                             <template v-else-if="shippingChoice === 'new'">
+                                <GatewayAddress
+                                    v-if="addressGateway('shipping')"
+                                    :key="addressGateway('shipping').id"
+                                    :gateway="addressGateway('shipping')"
+                                    type="shipping"
+                                    :address="cart.shippingAddress"
+                                    :errors="state.errors.shippingAddress"
+                                    @change="onGatewayAddress(shipping, $event)"
+                                />
                                 <AddressFields
+                                    v-else
                                     v-model="shipping"
                                     prefix="shipping"
                                     :errors="state.errors.shippingAddress"
@@ -851,6 +882,7 @@
                             :amount="amountDue"
                             :payment-amount="selectedPartial?.token"
                             @ready="onGatewayReady"
+                            @reset="gatewayReady = false"
                             @error="payError = $event"
                         />
 
@@ -902,7 +934,19 @@
                                         !state.savedAddresses.length
                                     "
                                 >
+                                    <GatewayAddress
+                                        v-if="addressGateway('billing')"
+                                        :key="addressGateway('billing').id"
+                                        :gateway="addressGateway('billing')"
+                                        type="billing"
+                                        :address="cart.billingAddress"
+                                        :errors="state.errors.billingAddress"
+                                        @change="
+                                            onGatewayAddress(billing, $event)
+                                        "
+                                    />
                                     <AddressFields
+                                        v-else
                                         v-model="billing"
                                         prefix="billing"
                                         :errors="state.errors.billingAddress"

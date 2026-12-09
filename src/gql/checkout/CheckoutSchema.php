@@ -9,6 +9,7 @@ namespace craft\commerce\gql\checkout;
 
 use Craft;
 use craft\base\ElementInterface;
+use craft\commerce\base\CheckoutAddressGatewayInterface;
 use craft\commerce\base\CheckoutGatewayInterface;
 use craft\commerce\elements\Order;
 use craft\commerce\helpers\Purchasable as PurchasableHelper;
@@ -136,6 +137,13 @@ class CheckoutSchema
                     'type' => Type::nonNull(Type::string()),
                     'description' => 'The URL of the ES module that renders the gateway’s payment UI.',
                     'resolve' => fn(CheckoutGatewayInterface $g) => $g->getCheckoutModuleUrl(),
+                ],
+                'addressTypes' => [
+                    'type' => Type::nonNull(Type::listOf(Type::nonNull(Type::string()))),
+                    'description' => 'The addresses (`shipping`, `billing`) the gateway collects with its own UI.',
+                    'resolve' => fn(CheckoutGatewayInterface $g, $args, array $ctx) => $g instanceof CheckoutAddressGatewayInterface
+                        ? array_values(array_intersect(['shipping', 'billing'], $g->getCheckoutAddressTypes(CartMutations::loadCart($ctx['number']))))
+                        : [],
                 ],
                 'config' => [
                     'type' => Type::nonNull(Type::string()),

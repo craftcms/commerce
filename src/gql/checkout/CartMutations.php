@@ -100,6 +100,15 @@ class CartMutations
                 return ['cart' => self::loadCart($number), 'errors' => $errors];
             }
 
+            // Gateways’ conditions can depend on the address, items or totals, so a change can rule out the chosen one.
+            // Fall back to the first gateway that’s still available.
+            if ($cart->gatewayId) {
+                $available = self::availableGateways($cart, $context['checkout'] ?? null);
+                if (!ArrayHelper::firstWhere($available, 'id', $cart->gatewayId)) {
+                    $cart->gatewayId = ($available[0] ?? null)?->id;
+                }
+            }
+
             $updateSearchIndex = Plugin::getInstance()->getSettings()->updateCartSearchIndexes;
             if (!Craft::$app->getElements()->saveElement($cart, false, false, $updateSearchIndex)) {
                 $errors = self::errors($cart);

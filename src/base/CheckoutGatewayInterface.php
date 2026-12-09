@@ -20,8 +20,11 @@ use craft\commerce\models\Transaction;
  * The module’s default export is an object with:
  *
  * - `mount(element, context)` (required): renders the payment UI into `element` and resolves to an object with
- *   `submit()`, which takes the payment and resolves to the checkout’s payment result; and optionally `update(context)`,
- *   called when the cart or amount changes, and `destroy()`.
+ *   `submit()`, which takes the payment and resolves to the checkout’s payment result; and optionally
+ *   `addressChanged(context)` and `destroy()`. The checkout mounts the module again when the gateway, amount or email
+ *   changes. When the cart’s shipping or billing address changes, it calls `addressChanged()` with a fresh context so
+ *   the module can update its UI in place, such as a payment form that shows the billing address; modules without it
+ *   are mounted again.
  * - `mountExpress(element, context)` (optional): renders express payment buttons, such as Apple Pay or Google Pay, at the
  *   top of the checkout, and resolves to an object with optional `update(context)` and `destroy()`.
  *
