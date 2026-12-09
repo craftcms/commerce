@@ -7,9 +7,7 @@
 - Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a bug where shipping methods from an order’s store could be missing when working with the order from another store’s site, such as when editing a completed order in the control panel.
 - Fixed a bug where partial payment amounts on orders from other stores used the current store’s payment currencies. ([#4504](https://github.com/craftcms/commerce/pull/4504))
-- Fixed a bug where catalog pricing rules with customer conditions applied to everyone once no users matched them. ([#4515](https://github.com/craftcms/commerce/pull/4515))
-- Fixed a bug where catalog pricing rules with customer conditions didn’t apply to users who matched them after the rule’s prices were generated. ([#4515](https://github.com/craftcms/commerce/pull/4515))
-- Fixed a bug where catalog pricing rules that hadn’t started yet lost their prices when catalog prices were regenerated. ([#4515](https://github.com/craftcms/commerce/pull/4515))
+- Fixed bugs where catalog pricing rules with customer conditions could apply to the wrong customers, and rules that hadn’t started yet could lose their prices. ([#4515](https://github.com/craftcms/commerce/pull/4515))
 
 ## 5.7.9 - 2026-11-18
 
