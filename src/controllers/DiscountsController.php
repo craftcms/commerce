@@ -36,9 +36,11 @@ use craft\i18n\Locale;
 use craft\web\View;
 use yii\base\InvalidConfigException;
 use yii\db\Exception;
+use yii\db\Expression;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
 use yii\web\HttpException;
+use yii\web\NotFoundHttpException;
 use yii\web\Response;
 use function explode;
 
@@ -409,6 +411,12 @@ JS;
 
         $discount->storeId = $this->request->getBodyParam('storeId');
         $this->requireStoreAccess($discount->storeId);
+
+        // An existing discount has to belong to the posted store, so another store's discount can't be edited or moved
+        if ($discount->id && !Plugin::getInstance()->getDiscounts()->getDiscountById((int)$discount->id, $discount->storeId)) {
+            throw new NotFoundHttpException('Discount not found');
+        }
+
         $discount->name = $this->request->getBodyParam('name');
         $discount->description = $this->request->getBodyParam('description');
         $discount->enabled = (bool)$this->request->getBodyParam('enabled');
@@ -573,10 +581,27 @@ JS;
         $this->requirePermission('commerce-editDiscounts');
 
         $ids = Json::decode($this->request->getRequiredBodyParam('ids'));
+        if (!is_array($ids)) {
+            throw new BadRequestHttpException('Invalid discount IDs');
+        }
+
         $key = $this->request->getBodyParam('startPosition');
 
         $idsOrdered = [];
         foreach ($ids as $id) {
+            // Only accept integer IDs of discounts in stores the user can manage
+            if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
+                throw new BadRequestHttpException('Invalid discount IDs');
+            }
+
+            $discount = DiscountRecord::findOne((int)$id);
+            if (!$discount) {
+                throw new NotFoundHttpException('Discount not found');
+            }
+
+            $this->requireStoreAccess((int)$discount->storeId);
+            $id = (int)$id;
+
             // Temporary -1 because the `reorderDiscounts()` method will increment the key before saving.
             // @TODO Remove the `$key - 1` offset once `reorderDiscounts()` can be changed to not pre-increment the key (Commerce 6.0)
             $idsOrdered[$key - 1] = $id;
@@ -605,13 +630,72 @@ JS;
         $page = $this->request->getRequiredBodyParam('page');
         $perPage = $this->request->getRequiredBodyParam('perPage');
 
-        // @TODO Scope discount move-to-page operations by `storeId` so reordering only affects the active store
+        $discount = DiscountRecord::findOne((int)$id);
+        if (!$discount) {
+            throw new NotFoundHttpException('Discount not found');
+        }
 
-        if (AdminTable::moveToPage(Table::DISCOUNTS, $id, $page, $perPage)) {
+        $this->requireStoreAccess((int)$discount->storeId);
+
+        if ($this->_moveDiscountToPage($discount, (int)$page, (int)$perPage)) {
             return $this->asSuccess(Craft::t('commerce', 'Discounts reordered.'));
         }
 
         return $this->asFailure(Craft::t('commerce', 'Couldn’t reorder discounts.'));
+    }
+
+    /**
+     * Moves a discount to the start of a page, shifting only the discounts in its own store.
+     *
+     * This is `AdminTable::moveToPage()` with every query limited to the discount’s store.
+     */
+    private function _moveDiscountToPage(DiscountRecord $discount, int $page, int $perPage): bool
+    {
+        $storeCondition = ['storeId' => $discount->storeId];
+        $total = (new Query())->from(Table::DISCOUNTS)->where($storeCondition)->count();
+
+        if ($perPage < 1 || $page < 1 || $page > ceil($total / $perPage)) {
+            return false;
+        }
+
+        $currentSortOrder = (int)$discount->sortOrder;
+        $newSortOrder = ($page - 1) * $perPage + 1;
+
+        if ($currentSortOrder === $newSortOrder) {
+            return true;
+        }
+
+        $db = Craft::$app->getDb();
+        $transaction = $db->beginTransaction();
+
+        try {
+            if ($newSortOrder > $currentSortOrder) {
+                $db->createCommand()
+                    ->update(Table::DISCOUNTS,
+                        ['sortOrder' => new Expression('[[sortOrder]] - 1')],
+                        ['and', $storeCondition, ['>', 'sortOrder', $currentSortOrder], ['<=', 'sortOrder', $newSortOrder]]
+                    )
+                    ->execute();
+            } else {
+                $db->createCommand()
+                    ->update(Table::DISCOUNTS,
+                        ['sortOrder' => new Expression('[[sortOrder]] + 1')],
+                        ['and', $storeCondition, ['<', 'sortOrder', $currentSortOrder], ['>=', 'sortOrder', $newSortOrder]]
+                    )
+                    ->execute();
+            }
+
+            $db->createCommand()
+                ->update(Table::DISCOUNTS, ['sortOrder' => $newSortOrder], ['id' => $discount->id])
+                ->execute();
+
+            $transaction->commit();
+        } catch (Exception) {
+            $transaction->rollBack();
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -635,9 +719,10 @@ JS;
         }
 
         foreach ($ids as $id) {
-            $discount = Plugin::getInstance()->getDiscounts()->getDiscountById($id);
+            // Look it up in every store, not just the current one, so another store's discount can't skip the store check
+            $discount = DiscountRecord::findOne((int)$id);
             if ($discount) {
-                $this->requireStoreAccess($discount->storeId);
+                $this->requireStoreAccess((int)$discount->storeId);
             }
 
             Plugin::getInstance()->getDiscounts()->deleteDiscountById($id);
@@ -671,9 +756,10 @@ JS;
             return $this->asFailure(Craft::t('commerce', 'Type not in allowed options.'));
         }
 
-        $discount = Plugin::getInstance()->getDiscounts()->getDiscountById($id);
+        // Look it up in every store, not just the current one, so another store's discount can't skip the store check
+        $discount = DiscountRecord::findOne((int)$id);
         if ($discount) {
-            $this->requireStoreAccess($discount->storeId);
+            $this->requireStoreAccess((int)$discount->storeId);
         }
 
         match ($type) {

@@ -405,9 +405,10 @@ JS;
         }
 
         foreach ($ids as $id) {
-            $catalogPricingRule = Plugin::getInstance()->getcatalogPricingRules()->getcatalogPricingRuleById($id);
+            // Look it up in every store, not just the current one, so another store's catalog pricing rule can't skip the store check
+            $catalogPricingRule = CatalogPricingRuleRecord::findOne((int)$id);
             if ($catalogPricingRule) {
-                $this->requireStoreAccess($catalogPricingRule->storeId);
+                $this->requireStoreAccess((int)$catalogPricingRule->storeId);
             }
 
             Plugin::getInstance()->getcatalogPricingRules()->deletecatalogPricingRuleById($id);

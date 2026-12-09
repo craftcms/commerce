@@ -26,6 +26,7 @@ use UnitTester;
 use yii\base\InvalidRouteException;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
+use yii\web\NotFoundHttpException;
 
 /**
  * ShippingRulesControllerTest
@@ -268,7 +269,7 @@ class ShippingRulesControllerTest extends Unit
     /**
      * Posting an allowed store ID must not let the user overwrite a rule that belongs to another store.
      */
-    public function testSaveForbiddenForOtherStoreRule(): void
+    public function testSaveRefusedForOtherStoreRule(): void
     {
         [, $ukRule] = $this->_createUkStoreRule();
         $usRule = $this->tester->grabFixture('shipping')->data['us-only'];
@@ -279,8 +280,8 @@ class ShippingRulesControllerTest extends Unit
 
         try {
             $this->controller->runAction('save');
-            self::fail('Saving another store’s shipping rule should be forbidden.');
-        } catch (ForbiddenHttpException) {
+            self::fail('Saving another store’s shipping rule should be refused.');
+        } catch (NotFoundHttpException) {
         }
 
         self::assertSame('UK Rule', (new Query())
@@ -301,7 +302,7 @@ class ShippingRulesControllerTest extends Unit
 
         $this->request->setBodyParams($this->_ruleParams(null, 1, $ukMethod->id, 'Injected rule'));
 
-        $this->expectException(BadRequestHttpException::class);
+        $this->expectException(NotFoundHttpException::class);
         $this->controller->runAction('save');
     }
 

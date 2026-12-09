@@ -28,6 +28,8 @@
 - Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) session fixation vulnerability. (GHSA-573h-88w5-5pm4)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) information disclosure vulnerability. (GHSA-98x9-65ph-m8gq)
 - `commerce/orders/*` actions now require a control panel request. (GHSA-98x9-65ph-m8gq)
+- Store management save actions now return a 404 when an existing record’s ID doesn’t belong to the posted store, rather than moving it to that store.
+- Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-264r-5gjh-r683)
 
 ## 5.7.9 - 2026-11-18
 

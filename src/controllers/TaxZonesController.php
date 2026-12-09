@@ -12,6 +12,7 @@ use craft\commerce\errors\StoreNotFoundException;
 use craft\commerce\helpers\DebugPanel;
 use craft\commerce\models\TaxAddressZone;
 use craft\commerce\Plugin;
+use craft\commerce\records\TaxZone as TaxZoneRecord;
 use craft\helpers\Cp;
 use craft\helpers\Html;
 use craft\helpers\Json;
@@ -22,6 +23,7 @@ use yii\base\Exception;
 use yii\base\InvalidConfigException;
 use yii\web\BadRequestHttpException;
 use yii\web\HttpException;
+use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
@@ -172,6 +174,12 @@ JS;
         $taxZone->id = $this->request->getBodyParam('taxZoneId');
         $taxZone->storeId = $this->request->getBodyParam('storeId');
         $this->requireStoreAccess($taxZone->storeId);
+
+        // An existing tax zone has to belong to the posted store, so another store's tax zone can't be edited or moved
+        if ($taxZone->id && !Plugin::getInstance()->getTaxZones()->getTaxZoneById((int)$taxZone->id, $taxZone->storeId)) {
+            throw new NotFoundHttpException('Tax zone not found');
+        }
+
         $taxZone->name = $this->request->getBodyParam('name');
         $taxZone->description = $this->request->getBodyParam('description');
         $taxZone->default = (bool)$this->request->getBodyParam('default');
@@ -206,9 +214,10 @@ JS;
 
         $id = $this->request->getRequiredBodyParam('id');
 
-        $taxZone = Plugin::getInstance()->getTaxZones()->getTaxZoneById($id);
+        // Look it up in every store, not just the current one, so another store's tax zone can't skip the store check
+        $taxZone = TaxZoneRecord::findOne((int)$id);
         if ($taxZone) {
-            $this->requireStoreAccess($taxZone->storeId);
+            $this->requireStoreAccess((int)$taxZone->storeId);
         }
 
         Plugin::getInstance()->getTaxZones()->deleteTaxZoneById($id);

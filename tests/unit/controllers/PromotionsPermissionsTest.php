@@ -149,8 +149,8 @@ class PromotionsPermissionsTest extends Unit
 
     public function testDiscountReorderAllowedWithEditDiscounts(): void
     {
-        $this->_actAs([...self::VIEWER_PERMISSIONS, 'commerce-editDiscounts']);
         $id = $this->tester->grabFixture('discounts')->data['discount_with_coupon']['id'];
+        $this->_actAs([...self::VIEWER_PERMISSIONS, 'commerce-editDiscounts', ...$this->_discountStoreSitePermissions($id)]);
         self::assertNotSame(7, $this->_discountSortOrder($id));
         $this->request->setBodyParams(['ids' => Json::encode([$id]), 'startPosition' => 7]);
 
@@ -158,6 +158,22 @@ class PromotionsPermissionsTest extends Unit
 
         self::assertSame(200, $response->statusCode);
         self::assertSame(7, $this->_discountSortOrder($id));
+    }
+
+    /**
+     * Reordering a discount also requires access to its store, which comes from editing one of the store's sites.
+     */
+    private function _discountStoreSitePermissions(int $discountId): array
+    {
+        $storeId = (int)(new Query())
+            ->from(Table::DISCOUNTS)
+            ->select(['storeId'])
+            ->where(['id' => $discountId])
+            ->scalar();
+
+        return Plugin::getInstance()->getStores()->getStoreById($storeId)->getSites()
+            ->map(fn($site) => "editSite:$site->uid")
+            ->all();
     }
 
     private function _discountSortOrder(int $discountId): int
