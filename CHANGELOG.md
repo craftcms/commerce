@@ -22,6 +22,8 @@
 - Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-rfrf-g467-qm82)
 - The “Set default variant” element action is now only available to users who can view and save the variant’s product.
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39, GHSA-j949-mc34-pp8h)
+- Updating an order’s fulfillment now requires permission to edit the order, and only accepts the order’s own line items, inventory items, and locations.
+- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-4xpm-mwhj-hrj8)
 
 ## 5.7.9 - 2026-11-18
 
