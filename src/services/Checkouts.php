@@ -64,7 +64,7 @@ class Checkouts extends Component
         $checkouts = collect((new Query())
             ->select([
                 'id', 'name', 'handle', 'enabled', 'isDefault', 'sortOrder', 'brandColor', 'colorScheme', 'cornerStyle',
-                'logoUrl', 'useCustomReturnUrl', 'returnUrl', 'completeHeading', 'completeMessage', 'continueShoppingUrl', 'allowPartialPayment', 'partialPaymentPercentages',
+                'logoUrl', 'useCustomReturnUrl', 'returnUrl', 'completeHeading', 'completeMessage', 'continueShoppingUrl', 'allowQtyChanges', 'allowPartialPayment', 'partialPaymentPercentages',
                 'requireBillingAddress', 'orderCondition', 'orderConditionMessage', 'dateCreated', 'dateUpdated', 'uid',
             ])
             ->from(Table::CHECKOUTS)
@@ -87,6 +87,7 @@ class Checkouts extends Component
                 $checkout->completeHeading = $row['completeHeading'];
                 $checkout->completeMessage = $row['completeMessage'];
                 $checkout->continueShoppingUrl = $row['continueShoppingUrl'];
+                $checkout->allowQtyChanges = (bool)$row['allowQtyChanges'];
                 $checkout->allowPartialPayment = (bool)$row['allowPartialPayment'];
                 $checkout->setPartialPaymentPercentages($row['partialPaymentPercentages']);
                 $checkout->requireBillingAddress = $row['requireBillingAddress'] !== null ? (bool)$row['requireBillingAddress'] : null;
@@ -242,6 +243,7 @@ class Checkouts extends Component
             $record->completeHeading = $data['completeHeading'] ?? null;
             $record->completeMessage = $data['completeMessage'] ?? null;
             $record->continueShoppingUrl = $data['continueShoppingUrl'] ?? null;
+            $record->allowQtyChanges = (bool)($data['allowQtyChanges'] ?? true);
             $record->allowPartialPayment = (bool)($data['allowPartialPayment'] ?? false);
             $record->partialPaymentPercentages = Json::encode($data['partialPaymentPercentages'] ?? []);
             $record->requireBillingAddress = $data['requireBillingAddress'] ?? null;

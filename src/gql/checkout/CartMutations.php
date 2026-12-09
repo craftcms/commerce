@@ -135,8 +135,13 @@ class CartMutations
     /**
      * Sets a line item’s quantity. A quantity of `0` removes it.
      */
-    public static function updateLineItem(Order $cart, int $id, int $qty): array|false
+    public static function updateLineItem(Order $cart, int $id, int $qty, Checkout $checkout): array|false
     {
+        if (!$checkout->allowQtyChanges) {
+            $cart->addError('lineItems', Craft::t('commerce', 'Quantities can’t be changed in this checkout.'));
+            return false;
+        }
+
         $lineItem = ArrayHelper::firstWhere($cart->getLineItems(), 'id', $id);
 
         if (!$lineItem) {

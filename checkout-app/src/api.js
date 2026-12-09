@@ -14,7 +14,7 @@ export const CART_FIELDS = `
   adjustments { type name description included amount { ${MONEY} } }
   itemSubtotal { ${MONEY} } totalDiscount { ${MONEY} } totalShippingCost { ${MONEY} } totalTax { ${MONEY} } totalTaxIncluded { ${MONEY} } total { ${MONEY} }
   outstandingBalance { ${MONEY} }
-  canCheckout blockedReason partialPayments { percentage token amount { ${MONEY} } }
+  canChangeQty canCheckout blockedReason partialPayments { percentage token amount { ${MONEY} } }
   shippingAddress { ${ADDRESS} } billingAddress { ${ADDRESS} } billingSameAsShipping
   shippingMethodHandle shippingMethods { handle name price { ${MONEY} } }
   gatewayId gateways { id handle name supportsPartialPayment moduleUrl config }

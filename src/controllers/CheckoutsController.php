@@ -149,6 +149,7 @@ class CheckoutsController extends BaseAdminController
         $checkout->completeHeading = $this->request->getBodyParam('completeHeading') ?: null;
         $checkout->completeMessage = $this->request->getBodyParam('completeMessage') ?: null;
         $checkout->continueShoppingUrl = $this->request->getBodyParam('continueShoppingUrl') ?: null;
+        $checkout->allowQtyChanges = (bool)$this->request->getBodyParam('allowQtyChanges');
         $checkout->allowPartialPayment = (bool)$this->request->getBodyParam('allowPartialPayment');
         $checkout->setPartialPaymentPercentages($this->request->getBodyParam('partialPaymentPercentages'));
         $requireBilling = $this->request->getBodyParam('requireBillingAddress');

@@ -69,7 +69,10 @@
                     >
                         {{ item.options.join(' · ') }}
                     </p>
-                    <div class="mt-1.5 flex items-center gap-3">
+                    <div
+                        v-if="cart.canChangeQty"
+                        class="mt-1.5 flex items-center gap-3"
+                    >
                         <div
                             class="inline-flex items-center rounded-md border border-zinc-300 bg-surface text-sm"
                         >

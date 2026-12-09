@@ -186,6 +186,11 @@ class CheckoutSchema
                 ],
                 'requireShippingAddress' => ['type' => Type::nonNull(Type::boolean()), 'resolve' => fn(Order $o) => (bool)$o->getStore()->getRequireShippingAddressAtCheckout()],
                 'requireBillingAddress' => ['type' => Type::nonNull(Type::boolean()), 'resolve' => fn(Order $o, $args, array $ctx) => $ctx['checkout']->getRequireBillingAddress($o->getStore())],
+                'canChangeQty' => [
+                    'type' => Type::nonNull(Type::boolean()),
+                    'description' => 'Whether customers can change quantities and remove items in the checkout.',
+                    'resolve' => fn(Order $o, $args, array $ctx) => $ctx['checkout']->allowQtyChanges,
+                ],
                 'canCheckout' => [
                     'type' => Type::nonNull(Type::boolean()),
                     'description' => 'Whether the checkout will take payment for the order, given its order requirements.',
@@ -294,11 +299,11 @@ class CheckoutSchema
                 'fields' => [
                     'updateLineItem' => $mutation(
                         ['id' => Type::nonNull(Type::int()), 'qty' => Type::nonNull(Type::int())],
-                        fn(Order $cart, array $a) => CartMutations::updateLineItem($cart, $a['id'], $a['qty']),
+                        fn(Order $cart, array $a, array $ctx) => CartMutations::updateLineItem($cart, $a['id'], $a['qty'], $ctx['checkout']),
                     ),
                     'removeLineItem' => $mutation(
                         ['id' => Type::nonNull(Type::int())],
-                        fn(Order $cart, array $a) => CartMutations::updateLineItem($cart, $a['id'], 0),
+                        fn(Order $cart, array $a, array $ctx) => CartMutations::updateLineItem($cart, $a['id'], 0, $ctx['checkout']),
                     ),
                     'updateEmail' => $mutation(
                         ['email' => Type::nonNull(Type::string())],

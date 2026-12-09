@@ -32,6 +32,7 @@ class m261105_000000_create_checkouts_tables extends Migration
                 'completeHeading' => $this->string(),
                 'completeMessage' => $this->text(),
                 'continueShoppingUrl' => $this->string(),
+                'allowQtyChanges' => $this->boolean()->notNull()->defaultValue(true),
                 'allowPartialPayment' => $this->boolean()->notNull()->defaultValue(false),
                 'partialPaymentPercentages' => $this->text(),
                 'requireBillingAddress' => $this->boolean(),

@@ -122,6 +122,11 @@ class Checkout extends Model
     public ?string $continueShoppingUrl = null;
 
     /**
+     * @var bool Whether customers can change quantities and remove items in the checkout
+     */
+    public bool $allowQtyChanges = true;
+
+    /**
      * @var bool Whether customers can pay part of the total now. Stores that don’t allow partial payments override this.
      */
     public bool $allowPartialPayment = false;
@@ -183,7 +188,7 @@ class Checkout extends Model
         $rules[] = [['brandColor'], 'match', 'pattern' => '/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i', 'skipOnEmpty' => true, 'message' => Craft::t('commerce', 'Enter a hex color, such as #4f46e5.')];
         $rules[] = [['colorScheme'], 'in', 'range' => array_keys(self::getColorSchemeOptions())];
         $rules[] = [['cornerStyle'], 'in', 'range' => array_keys(self::getCornerStyleOptions())];
-        $rules[] = [['enabled', 'isDefault', 'allowPartialPayment', 'useCustomReturnUrl'], 'boolean'];
+        $rules[] = [['enabled', 'isDefault', 'allowPartialPayment', 'useCustomReturnUrl', 'allowQtyChanges'], 'boolean'];
         $rules[] = [['returnUrl'], 'required', 'when' => fn(self $model) => $model->useCustomReturnUrl];
         $rules[] = [['partialPaymentPercentages'], 'validatePartialPaymentPercentages'];
         $rules[] = [['returnUrl', 'continueShoppingUrl'], 'validateUrlTemplate'];
@@ -522,6 +527,7 @@ class Checkout extends Model
             'completeHeading' => $this->completeHeading ?: null,
             'completeMessage' => $this->completeMessage ?: null,
             'continueShoppingUrl' => $this->continueShoppingUrl ?: null,
+            'allowQtyChanges' => $this->allowQtyChanges,
             'allowPartialPayment' => $this->allowPartialPayment,
             'partialPaymentPercentages' => $this->partialPaymentPercentages,
             'requireBillingAddress' => $this->requireBillingAddress,

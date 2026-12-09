@@ -6,6 +6,10 @@
 
 {% import "_includes/forms" as forms %}
 
+{% do view.registerTranslations('commerce', [
+    'Partial payments are turned off in {stores}, so customers there pay in full.',
+]) %}
+
 {% set supportedGateways = gateways|filter(g => g.supported) %}
 {% set unsupportedGateways = gateways|filter(g => not g.supported) %}
 
@@ -48,13 +52,22 @@
 
     {{ forms.checkboxGroupField({
         label: 'Stores'|t('commerce'),
-        instructions: 'The stores whose orders this checkout can take payment for.'|t('commerce'),
+        instructions: 'The stores this checkout is used for.'|t('commerce'),
         id: 'storeIds',
         name: 'storeIds',
         options: stores|map(s => { label: s.name|t('site'), value: s.id }),
         values: checkout.storeIds,
         errors: checkout.getErrors('storeIds'),
         required: true,
+        disabled: readOnly,
+    }) }}
+
+    {{ forms.lightswitchField({
+        label: 'Allow Quantity Changes'|t('commerce'),
+        instructions: 'Let customers change quantities and remove items in the checkout.'|t('commerce'),
+        id: 'allowQtyChanges',
+        name: 'allowQtyChanges',
+        on: checkout.allowQtyChanges,
         disabled: readOnly,
     }) }}
 
@@ -85,7 +98,7 @@
 
     {{ forms.field({
         label: 'Payment Methods'|t('commerce'),
-        instructions: 'The gateways customers can pay with. Leave all unchecked to allow every supported gateway. A gateway still needs to be enabled for the front end, and match its own order conditions, to show up.'|t('commerce'),
+        instructions: 'Leave all unchecked to allow every supported gateway.'|t('commerce'),
         id: 'gatewayIds',
         errors: checkout.getErrors('gatewayIds'),
     }, gatewayInput) }}
@@ -93,7 +106,7 @@
 
     {{ forms.lightswitchField({
         label: 'Allow Partial Payments'|t('commerce'),
-        instructions: 'Let customers pay a percentage of the total now. Stores that don’t allow partial payments ignore this.'|t('commerce'),
+        instructions: 'Let customers pay part of the total up front.'|t('commerce'),
         id: 'allowPartialPayment',
         name: 'allowPartialPayment',
         on: checkout.allowPartialPayment,
@@ -101,8 +114,8 @@
         disabled: readOnly,
     }) }}
 
-    <div id="partial-payment-notice" class="readable" style="display: none;">
-        <div class="pane" style="margin: 0 0 24px; padding: 12px 16px; background: var(--yellow-050, #fffbeb); border: 1px solid var(--yellow-300, #fcd34d);">
+    <div id="partial-payment-notice" class="field readable" style="display: none;">
+        <div style="padding: 12px 16px; border-radius: var(--large-border-radius, 5px); background: var(--yellow-050, #fffbeb); border: 1px solid var(--yellow-300, #fcd34d);">
             <p style="margin: 0; font-size: 13px; line-height: 1.5;"><span data-icon="alert" aria-hidden="true"></span> <span id="partial-payment-notice-text"></span></p>
         </div>
     </div>
@@ -110,7 +123,7 @@
     <div id="partial-payment-options" class="{{ not checkout.allowPartialPayment ? 'hidden' }}">
         {{ forms.textField({
             label: 'Partial Payment Percentages'|t('commerce'),
-            instructions: 'The percentages of the total customers can choose to pay up front, separated by commas.'|t('commerce'),
+            instructions: 'Separate percentages with commas.'|t('commerce'),
             id: 'partialPaymentPercentages',
             name: 'partialPaymentPercentages',
             class: 'code',
@@ -124,7 +137,7 @@
 
     {{ forms.selectField({
         label: 'Require Billing Address'|t('commerce'),
-        instructions: 'Overrides the store’s setting for this checkout.'|t('commerce'),
+        instructions: 'Overrides the store’s setting.'|t('commerce'),
         id: 'requireBillingAddress',
         name: 'requireBillingAddress',
         options: [
@@ -142,7 +155,7 @@
 
     {{ forms.colorField({
         label: 'Accent Color'|t('commerce'),
-        instructions: 'Used for buttons, links and focus rings.'|t('commerce'),
+        instructions: 'Used for buttons and links.'|t('commerce'),
         id: 'brandColor',
         name: 'brandColor',
         value: checkout.brandColor,
@@ -172,7 +185,7 @@
 
     {{ forms.textField({
         label: 'Logo URL'|t('commerce'),
-        instructions: 'An image shown in place of the site name at the top of the checkout. It’s shown up to 32 px tall and 192 px wide, so use an SVG, or a transparent PNG or WebP at least 64 px tall (for example 384 × 64 px) so it stays sharp on high-density screens.'|t('commerce'),
+        instructions: 'Shown in place of the site name. Use an SVG, or a PNG at least 64 px tall.'|t('commerce'),
         placeholder: 'https://example.com/logo.svg',
         id: 'logoUrl',
         name: 'logoUrl',
@@ -188,7 +201,7 @@
 
     {{ forms.lightswitchField({
         label: 'Use a custom order complete / success page'|t('commerce'),
-        instructions: 'Send customers to your own page after paying, instead of the checkout’s order complete page.'|t('commerce'),
+        instructions: 'Send customers to your own page after paying.'|t('commerce'),
         id: 'useCustomReturnUrl',
         name: 'useCustomReturnUrl',
         on: checkout.useCustomReturnUrl,
@@ -200,7 +213,7 @@
     <div id="custom-return-url"{% if not checkout.useCustomReturnUrl %} class="hidden"{% endif %}>
         {{ forms.textField({
             label: 'Return URL'|t('commerce'),
-            instructions: 'Where customers go after paying. Use {number}, {shortNumber} or {id} to include the order’s, such as {example}.'|t('commerce', { example: '<code>shop/order?number={number}</code>' }),
+            instructions: 'Use {number} for the order number.'|t('commerce'),
             id: 'returnUrl',
             name: 'returnUrl',
             class: 'code ltr',
@@ -215,7 +228,7 @@
     <div id="complete-page-settings"{% if checkout.useCustomReturnUrl %} class="hidden"{% endif %}>
         {{ forms.textField({
             label: 'Order Complete Heading'|t('commerce'),
-            instructions: 'The heading on the checkout’s order complete page. Leave blank to use “{default}”.'|t('commerce', { default: 'Thank you for your order'|t('commerce') }),
+            placeholder: 'Thank you for your order'|t('commerce'),
             id: 'completeHeading',
             name: 'completeHeading',
             value: checkout.completeHeading,
@@ -225,7 +238,8 @@
 
         {{ forms.textareaField({
             label: 'Order Complete Message'|t('commerce'),
-            instructions: 'Shown under the heading. Use {email} for the customer’s email address. Leave blank to use “{default}”.'|t('commerce', { default: 'We’ve sent a confirmation to {email}.'|t('commerce') }),
+            instructions: 'Use {email} for the customer’s email address.'|t('commerce'),
+            placeholder: 'We’ve sent a confirmation to {email}.'|t('commerce'),
             id: 'completeMessage',
             name: 'completeMessage',
             value: checkout.completeMessage,
@@ -237,7 +251,7 @@
 
     {{ forms.textField({
         label: 'Continue Shopping URL'|t('commerce'),
-        instructions: 'Where the “Continue shopping” and logo links go. Leave blank to use the site’s home page.'|t('commerce'),
+        instructions: 'Leave blank to use the home page.'|t('commerce'),
         id: 'continueShoppingUrl',
         name: 'continueShoppingUrl',
         class: 'code ltr',
@@ -257,7 +271,7 @@
 
     {{ forms.field({
         label: 'Allowed Orders'|t('commerce'),
-        instructions: 'Customers can only pay when their order matches these rules. With none, any order can be paid for.'|t('commerce'),
+        instructions: 'Only orders that match can be paid for.'|t('commerce'),
         errors: checkout.getErrors('orderCondition'),
     }, orderConditionInput) }}
 
@@ -297,7 +311,7 @@
                 return;
             }
 
-            text.textContent = Craft.t('commerce', 'Partial payments aren’t allowed in {stores}, so customers there will only be able to pay in full. Turn on “Allow Partial Payments” in the store’s settings to change that.', {
+            text.textContent = Craft.t('commerce', 'Partial payments are turned off in {stores}, so customers there pay in full.', {
                 stores: blocked.join(', ')
             });
             notice.style.display = '';

@@ -28,6 +28,7 @@ use craft\db\ActiveRecord;
  * @property string|null $completeHeading
  * @property string|null $completeMessage
  * @property string|null $continueShoppingUrl
+ * @property bool $allowQtyChanges
  * @property bool $allowPartialPayment
  * @property string|null $partialPaymentPercentages
  * @property bool|null $requireBillingAddress
