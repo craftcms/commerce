@@ -78,9 +78,11 @@ class OrdersControllerTest extends Unit
         );
         Craft::$app->getUser()->getIdentity()->password = '$2y$13$tAtJfYFSRrnOkIbkruGGEu7TPh0Ixvxq0r.XgWqIgNWuWpxpA7SxK';
 
-        $this->controller = new OrdersController('orders', Plugin::getInstance());
         $this->request = Craft::$app->getRequest();
         $this->request->enableCsrfValidation = false;
+        // `OrdersController::init()` requires a control panel request
+        $this->request->setIsCpRequest(true);
+        $this->controller = new OrdersController('orders', Plugin::getInstance());
 
         // Control panel JSON responses add an `X-CSRF-Token` header, which needs request cookies
         $generalConfig = Craft::$app->getConfig()->getGeneral();
@@ -145,7 +147,6 @@ class OrdersControllerTest extends Unit
 
     public function testCustomerSearch(): void
     {
-        $this->request->setIsCpRequest(true);
         $this->request->getHeaders()->set('Accept', 'application/json');
 
         Craft::$app->getRequest()->setQueryParams(['query' => 'customer1']);
@@ -176,7 +177,6 @@ class OrdersControllerTest extends Unit
         $customer = Craft::$app->getUsers()->getUserByUsernameOrEmail('customer1');
         self::assertNotNull($customer);
 
-        $this->request->setIsCpRequest(true);
         $this->request->getHeaders()->set('Accept', 'application/json');
         $this->request->setQueryParams(['id' => $customer->id]);
 
@@ -188,35 +188,17 @@ class OrdersControllerTest extends Unit
     }
 
     /**
-     * Customer lookups expose user records and address books, so they must only be
-     * reachable from the control panel, where `accessCp` is enforced.
-     *
-     * @dataProvider customerLookupActionsDataProvider
+     * The site action route doesn't enforce `accessCp`, so the order editor's actions,
+     * including the customer lookups that expose user records and address books,
+     * must only be reachable from the control panel.
      */
-    public function testCustomerLookupActionsRequireCpRequest(string $action, array $queryParams, bool $post = false): void
+    public function testRequiresCpRequest(): void
     {
         $this->request->setIsCpRequest(false);
-        $this->request->getHeaders()->set('Accept', 'application/json');
-        if ($post) {
-            // Send a POST so the action's own `requirePostRequest()` can't be what rejects it
-            $this->request->getHeaders()->set('X-Http-Method-Override', 'POST');
-        }
-        $this->request->setQueryParams($queryParams);
-        $this->request->setBodyParams($queryParams);
 
         $this->expectException(BadRequestHttpException::class);
         $this->expectExceptionMessage('Request must be a control panel request');
-        $this->controller->runAction($action);
-    }
-
-    public static function customerLookupActionsDataProvider(): array
-    {
-        return [
-            'customer-search with a term' => ['customer-search', ['query' => 'customer1']],
-            'customer-search with an empty term' => ['customer-search', ['query' => '']],
-            'get-customer-addresses' => ['get-customer-addresses', ['id' => 1]],
-            'create-customer' => ['create-customer', ['email' => 'customer1@crafttest.com'], true],
-        ];
+        new OrdersController('orders', Plugin::getInstance());
     }
 
     public function testGetIndexSourcesBadgeCounts(): void

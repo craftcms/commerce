@@ -127,6 +127,8 @@ class OrdersController extends Controller
     {
         parent::init();
 
+        // The site action route doesn't enforce `accessCp`
+        $this->requireCpRequest();
         $this->requirePermission('commerce-manageOrders');
     }
 
@@ -843,7 +845,6 @@ JS, []);
      */
     public function actionCustomerSearch(): Response
     {
-        $this->requireCpRequest();
         $this->requireAcceptsJson();
 
         $query = $this->request->getQueryParam('query');
@@ -873,7 +874,6 @@ JS, []);
      */
     public function actionGetCustomerAddresses(): Response
     {
-        $this->requireCpRequest();
         $this->requireAcceptsJson();
 
         $id = $this->request->getRequiredParam('id');
@@ -974,7 +974,6 @@ JS, []);
      */
     public function actionCreateCustomer(): Response
     {
-        $this->requireCpRequest();
         $this->requireAcceptsJson();
         $this->requirePostRequest();
 
