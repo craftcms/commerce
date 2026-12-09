@@ -14,6 +14,7 @@ use craft\commerce\base\CatalogPricingConditionRuleInterface;
 use craft\commerce\db\Table;
 use craft\db\Query;
 use craft\helpers\ArrayHelper;
+use craft\helpers\Json;
 
 /**
  * Catalog Pricing Purchasable condition builder.
@@ -105,13 +106,8 @@ class CatalogPricingCondition extends BaseCondition
         // If we are looking for all prices, we don't need to worry about the user's table
         if (!$this->allPrices) {
             $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => null];
-            $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => (new Query())
-                ->select(['cpr.id as cprid'])
-                ->from([Table::CATALOG_PRICING_RULES . ' cpr'])
-                ->leftJoin([Table::CATALOG_PRICING_RULES_USERS . ' cpru'], '[[cpr.id]] = [[cpru.catalogPricingRuleId]]')
-                ->where(['[[cpru.id]]' => null])
-                ->groupBy(['[[cpr.id]]']),
-            ];
+            // Rules with customer conditions only apply to the users that match them, even when nobody does
+            $catalogPricingRuleIdWhere[] = ['not', ['catalogPricingRuleId' => $this->_getCustomerConditionRuleIds()]];
         }
 
         $rules = $this->getConditionRules();
@@ -148,5 +144,31 @@ class CatalogPricingCondition extends BaseCondition
             /** @var CatalogPricingConditionRuleInterface $rule */
             $rule->modifyQuery($query);
         }
+    }
+
+    /**
+     * Returns the IDs of catalog pricing rules in every store that have customer conditions.
+     *
+     * This reads the stored conditions directly, as creating every rule model on each price query is slow.
+     *
+     * @return int[]
+     */
+    private function _getCustomerConditionRuleIds(): array
+    {
+        $customerConditions = (new Query())
+            ->select(['customerCondition'])
+            ->from(Table::CATALOG_PRICING_RULES)
+            ->indexBy('id')
+            ->column();
+
+        $ids = [];
+        foreach ($customerConditions as $id => $customerCondition) {
+            $config = $customerCondition ? Json::decodeIfJson($customerCondition) : null;
+            if (is_array($config) && !empty($config['conditionRules'])) {
+                $ids[] = (int)$id;
+            }
+        }
+
+        return $ids;
     }
 }
