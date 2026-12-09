@@ -268,7 +268,7 @@ class Plugin extends BasePlugin
     /**
      * @inheritDoc
      */
-    public string $schemaVersion = '5.7.0.1';
+    public string $schemaVersion = '5.8.0.0';
 
     /**
      * @inheritdoc
@@ -636,6 +636,23 @@ class Plugin extends BasePlugin
                                 'info' => Craft::t('app', 'Allows deleting {type} for all sites.', [
                                     'type' => $pluralType,
                                 ]),
+                            ],
+                            "commerce-viewPeerProductDrafts:$productType->uid" => [
+                                'label' => StringHelper::upperCaseFirst(Craft::t('app', 'View other users’ {type}', [
+                                    'type' => Craft::t('app', 'drafts'),
+                                ])),
+                                'nested' => [
+                                    "commerce-savePeerProductDrafts:$productType->uid" => [
+                                        'label' => StringHelper::upperCaseFirst(Craft::t('app', 'Save other users’ {type}', [
+                                            'type' => Craft::t('app', 'drafts'),
+                                        ])),
+                                    ],
+                                    "commerce-deletePeerProductDrafts:$productType->uid" => [
+                                        'label' => Craft::t('app', 'Delete other users’ {type}', [
+                                            'type' => Craft::t('app', 'drafts'),
+                                        ]),
+                                    ],
+                                ],
                             ],
                         ],
                     ],
