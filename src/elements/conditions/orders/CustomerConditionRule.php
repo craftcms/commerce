@@ -12,11 +12,13 @@ use craft\base\conditions\BaseMultiSelectConditionRule;
 use craft\base\ElementInterface;
 use craft\commerce\elements\db\OrderQuery;
 use craft\commerce\elements\Order;
+use craft\commerce\Plugin;
 use craft\elements\conditions\ElementConditionRuleInterface;
 use craft\elements\db\ElementQueryInterface;
 use craft\elements\User;
 use craft\helpers\Cp;
 use craft\helpers\Db;
+use craft\helpers\Html;
 use yii\base\InvalidConfigException;
 use yii\db\Expression;
 
@@ -29,6 +31,17 @@ use yii\db\Expression;
  */
 class CustomerConditionRule extends BaseMultiSelectConditionRule implements ElementConditionRuleInterface
 {
+    /**
+     * @var bool Whether the rule only matches when the customer is signed in. Only used by gateway conditions.
+     * @since 5.7.10
+     */
+    public bool $requireSignedIn = false;
+
+    /**
+     * @inheritdoc
+     */
+    protected bool $reloadOnOperatorChange = true;
+
     /**
      * @inheritdoc
      */
@@ -59,7 +72,7 @@ class CustomerConditionRule extends BaseMultiSelectConditionRule implements Elem
     {
         $users = User::find()->status(null)->limit(null)->id($this->values)->all();
 
-        return Cp::elementSelectHtml([
+        $html = Cp::elementSelectHtml([
             'name' => 'values',
             'elements' => $users,
             'elementType' => User::class,
@@ -67,6 +80,42 @@ class CustomerConditionRule extends BaseMultiSelectConditionRule implements Elem
             'criteria' => null,
             'condition' => null,
             'single' => false,
+        ]);
+
+        if (!$this->_usesSignedInSetting()) {
+            return $html;
+        }
+
+        // Stack the setting under the customer selection
+        return Html::tag('div', $html . Cp::lightswitchFieldHtml([
+            'id' => 'requireSignedIn',
+            'name' => 'requireSignedIn',
+            'label' => Craft::t('commerce', 'Must be signed in'),
+            'on' => $this->requireSignedIn,
+        ]), ['class' => 'flex-grow']);
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function getConfig(): array
+    {
+        $config = parent::getConfig();
+
+        if ($this->_usesSignedInSetting()) {
+            $config['requireSignedIn'] = $this->requireSignedIn;
+        }
+
+        return $config;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    protected function defineRules(): array
+    {
+        return array_merge(parent::defineRules(), [
+            [['requireSignedIn'], 'boolean'],
         ]);
     }
 
@@ -99,6 +148,27 @@ class CustomerConditionRule extends BaseMultiSelectConditionRule implements Elem
     public function matchElement(ElementInterface $element): bool
     {
         /** @var Order $element */
-        return $this->matchValue((string)$element->getCustomerId());
+        $customerId = $element->getCustomerId();
+
+        // A guest can make any user a cart’s customer by entering their email address
+        if (
+            $customerId &&
+            $this->requireSignedIn &&
+            $this->_usesSignedInSetting() &&
+            !$element->isCompleted &&
+            !Plugin::getInstance()->getCustomers()->isCurrentRequestForCustomer($customerId)
+        ) {
+            return false;
+        }
+
+        return $this->matchValue((string)$customerId);
+    }
+
+    /**
+     * Returns whether the “Must be signed in” setting applies, which is only the case for gateway conditions using the “is one of” operator.
+     */
+    private function _usesSignedInSetting(): bool
+    {
+        return $this->operator === self::OPERATOR_IN && $this->getCondition() instanceof GatewayOrderCondition;
     }
 }
