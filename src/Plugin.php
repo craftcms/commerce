@@ -44,7 +44,6 @@ use craft\commerce\fieldlayoutelements\VariantsField as VariantsLayoutElement;
 use craft\commerce\fieldlayoutelements\VariantTitleField;
 use craft\commerce\fields\Products as ProductsField;
 use craft\commerce\fields\Variants as VariantsField;
-use craft\commerce\gql\handlers\ForCustomer;
 use craft\commerce\gql\handlers\HasProduct;
 use craft\commerce\gql\handlers\HasVariant;
 use craft\commerce\gql\handlers\RelatedProducts;
@@ -269,7 +268,7 @@ class Plugin extends BasePlugin
     /**
      * @inheritDoc
      */
-    public string $schemaVersion = '5.7.0.0';
+    public string $schemaVersion = '5.7.0.1';
 
     /**
      * @inheritdoc
@@ -1101,7 +1100,6 @@ class Plugin extends BasePlugin
         Event::on(ArgumentManager::class, ArgumentManager::EVENT_DEFINE_GQL_ARGUMENT_HANDLERS, static function(RegisterGqlArgumentHandlersEvent $event) {
             $event->handlers['hasProduct'] = HasProduct::class;
             $event->handlers['hasVariant'] = HasVariant::class;
-            $event->handlers['forCustomer'] = ForCustomer::class;
             $event->handlers['relatedToProducts'] = RelatedProducts::class;
             $event->handlers['relatedToVariants'] = RelatedVariants::class;
         });

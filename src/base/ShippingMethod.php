@@ -268,7 +268,7 @@ abstract class ShippingMethod extends BaseModel implements ShippingMethodInterfa
             return false;
         }
 
-        $customer = $order->getPricingCustomer();
+        $customer = $order->getCustomer();
         // If there is no customer on the order and there are customer conditions, we can't match.
         if (!$customer && !empty($this->getCustomerCondition()->getConditionRules())) {
             return false;

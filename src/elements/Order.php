@@ -2666,45 +2666,6 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
-     * Returns the customer whose customer-specific prices and promotions can apply to the order.
-     *
-     * On web requests, a cart's customer is only returned if they are the logged-in user, or if the logged-in user is
-     * managing orders from the control panel. Customers without an account can't log in, so they never qualify there.
-     *
-     * @return User|null
-     * @since 5.7.10
-     */
-    public function getPricingCustomer(): ?User
-    {
-        $customer = $this->getCustomer();
-
-        if (!$customer || $this->isCompleted) {
-            return $customer;
-        }
-
-        $request = Craft::$app->getRequest();
-        if ($request->getIsConsoleRequest()) {
-            return $customer;
-        }
-
-        $currentUser = Craft::$app->getUser()->getIdentity();
-        if (!$currentUser) {
-            return null;
-        }
-
-        if ($currentUser->id == $customer->id) {
-            return $customer;
-        }
-
-        // Public actions are also reachable via the control panel trigger, so a control panel request alone isn't enough
-        if ($request->getIsCpRequest() && $currentUser->can('accessCp') && $currentUser->can('commerce-manageOrders')) {
-            return $customer;
-        }
-
-        return null;
-    }
-
-    /**
      * Sets the order's customer.
      *
      * @param User|null $customer

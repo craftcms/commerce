@@ -113,11 +113,11 @@ class CatalogPricingCondition extends BaseCondition
                 ->where(['[[cpru.id]]' => null])
                 ->groupBy(['[[cpr.id]]']);
 
-            // A rule with customer conditions that currently matches nobody has no user rows, but can still have prices
-            // generated while it matched someone, so it must never count as open to everyone
+            // A rule with customer conditions that currently matches nobody has no user rows, but may still have
+            // prices generated while it matched someone, so it must never count as open to everyone
             $customerRuleIds = [];
             foreach (Plugin::getInstance()->getStores()->getAllStores() as $store) {
-                array_push($customerRuleIds, ...Plugin::getInstance()->getCatalogPricingRules()->getAllCatalogPricingRulesWithUserConditions($store->id)->pluck('id')->all());
+                array_push($customerRuleIds, ...Plugin::getInstance()->getCatalogPricingRules()->getAllCatalogPricingRulesWithUserConditions($store->id)->keys()->all());
             }
             if (!empty($customerRuleIds)) {
                 $publicRulesQuery->andWhere(['not', ['[[cpr.id]]' => $customerRuleIds]]);
@@ -131,14 +131,19 @@ class CatalogPricingCondition extends BaseCondition
         if ($customerRule = ArrayHelper::firstWhere($rules, fn(ConditionRuleInterface $rule) => $rule instanceof CatalogPricingCustomerConditionRule)) {
             /** @var CatalogPricingCustomerConditionRule $customerRule */
             // Sub query to figure out which catalog pricing rules are using user conditions
-            $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => (new Query())
+            $customerRulesQuery = (new Query())
                 ->select(['cpr.id as cprid'])
                 ->from([Table::CATALOG_PRICING_RULES . ' cpr'])
                 ->leftJoin([Table::CATALOG_PRICING_RULES_USERS . ' cpru'], '[[cpr.id]] = [[cpru.catalogPricingRuleId]]')
                 ->where(['[[cpru.userId]]' => $customerRule->customerId])
                 ->andWhere(['not', ['[[cpru.id]]' => null]])
-                ->groupBy(['[[cpr.id]]']),
-            ];
+                ->groupBy(['[[cpr.id]]']);
+
+            if (!Plugin::getInstance()->getCustomers()->isCurrentRequestForCustomer((int)$customerRule->customerId)) {
+                $customerRulesQuery->andWhere(['[[cpr.requireCustomerLogin]]' => false]);
+            }
+
+            $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => $customerRulesQuery];
 
             foreach ($rules as $key => $rule) {
                 if ($rule instanceof CatalogPricingCustomerConditionRule) {

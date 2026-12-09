@@ -447,7 +447,12 @@ class Sales extends Component
         }
 
         if ($order) {
-            $user = $order->getPricingCustomer();
+            $user = $order->getCustomer();
+
+            // Guests can set any user as the order’s customer, so only use their groups when they’re logged in
+            if ($user && !Plugin::getInstance()->getCustomers()->isCurrentRequestForCustomer($user->id)) {
+                $user = null;
+            }
 
             if (!$sale->allGroups) {
                 // User group condition means we have to have a real user

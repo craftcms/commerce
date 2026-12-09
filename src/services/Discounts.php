@@ -471,7 +471,7 @@ class Discounts extends Component
             return false;
         }
 
-        if ($discount->hasCustomerCondition() && (!$order->getPricingCustomer() || !$discount->getCustomerCondition()->matchElement($order->getPricingCustomer()))) {
+        if ($discount->hasCustomerCondition() && (!$order->getCustomer() || !$discount->getCustomerCondition()->matchElement($order->getCustomer()))) {
             $explanation = Craft::t('commerce', 'Coupon can not apply discount to this order due to customer mismatch.');
             return false;
         }
@@ -661,7 +661,7 @@ class Discounts extends Component
             return false;
         }
 
-        if ($discount->hasCustomerCondition() && (!$order->getPricingCustomer() || !$discount->getCustomerCondition()->matchElement($order->getPricingCustomer()))) {
+        if ($discount->hasCustomerCondition() && (!$order->getCustomer() || !$discount->getCustomerCondition()->matchElement($order->getCustomer()))) {
             return false;
         }
 
@@ -1384,16 +1384,8 @@ SQL;
                 return false;
             }
 
-            // Public actions are also reachable via the control panel trigger, so only order managers are exempt there
-            $request = Craft::$app->getRequest();
-            if (!$request->getIsConsoleRequest()) {
-                $currentUser = Craft::$app->getUser()->getIdentity();
-                $isCustomerCurrentUser = ($currentUser && $currentUser->id == $user->id);
-                $isOrderManager = ($currentUser && $request->getIsCpRequest() && $currentUser->can('accessCp') && $currentUser->can('commerce-manageOrders'));
-
-                if (!$isCustomerCurrentUser && !$isOrderManager) {
-                    return false;
-                }
+            if (!Plugin::getInstance()->getCustomers()->isCurrentRequestForCustomer($user->id)) {
+                return false;
             }
 
             $usage = (new Query())

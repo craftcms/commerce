@@ -402,7 +402,7 @@ class LineItems extends Component
         $lineItem->uid = $uid ?: StringHelper::UUID();
         $lineItem->setOrder($order);
 
-        $forCustomer = $order->getPricingCustomer()?->id ?? false;
+        $forCustomer = $order->customerId ?? false;
         $purchasable = Plugin::getInstance()->getPurchasables()->getPurchasableById($purchasableId, $order->orderSiteId, $forCustomer);
 
         if ($purchasable) {

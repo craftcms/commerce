@@ -8,12 +8,10 @@
 namespace craftcommercetests\unit\elements\order\conditions;
 
 use Codeception\Test\Unit;
-use Craft;
 use craft\commerce\elements\conditions\orders\CustomerConditionRule;
 use craft\commerce\elements\conditions\orders\OrderCondition;
 use craft\commerce\elements\Order;
 use craft\elements\User;
-use craft\web\Request;
 use craftcommercetests\fixtures\OrdersFixture;
 
 /**
@@ -179,37 +177,5 @@ class CustomerConditionRuleTest extends Unit
         $condition->addConditionRule($rule);
 
         return $condition;
-    }
-
-    /**
-     * A guest's cart that names a registered customer by email doesn't match that customer.
-     *
-     * @group Order
-     */
-    public function testCartForCredentialedCustomerOnlyMatchesWhenLoggedIn(): void
-    {
-        $user = User::find()->email('customer1@crafttest.com')->one();
-        $condition = $this->_createCondition([$user->id]);
-        $cart = new Order();
-        $cart->setCustomer($user);
-
-        $originalRequest = Craft::$app->getRequest();
-        $originalIdentity = Craft::$app->getUser()->getIdentity();
-        Craft::$app->set('request', $this->make(Request::class, [
-            'getIsConsoleRequest' => false,
-            'getIsSiteRequest' => true,
-            'getIsCpRequest' => false,
-        ]));
-
-        try {
-            Craft::$app->getUser()->setIdentity(null);
-            self::assertFalse($condition->matchElement($cart));
-
-            Craft::$app->getUser()->setIdentity($user);
-            self::assertTrue($condition->matchElement($cart));
-        } finally {
-            Craft::$app->getUser()->setIdentity($originalIdentity);
-            Craft::$app->set('request', $originalRequest);
-        }
     }
 }

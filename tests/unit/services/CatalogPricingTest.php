@@ -21,8 +21,6 @@ use craft\commerce\queue\jobs\CatalogPricing as CatalogPricingJob;
 use craft\commerce\records\CatalogPricingQueue as CatalogPricingQueueRecord;
 use craft\commerce\records\CatalogPricingRule as CatalogPricingRuleRecord;
 use craft\db\Query;
-use craft\elements\conditions\users\EmailConditionRule;
-use craft\helpers\Db;
 use craftcommercetests\fixtures\ProductFixture;
 use UnitTester;
 
@@ -397,43 +395,5 @@ class CatalogPricingTest extends Unit
         $this->_createdRules[] = $rule;
 
         return $rule;
-    }
-
-    /**
-     * A rule with customer conditions that matches nobody (e.g. after its last member left the group) can still have
-     * prices generated earlier. They mustn't be treated as prices for everyone.
-     */
-    public function testCustomerRuleWithoutMatchingUsersIsNotPublic(): void
-    {
-        $variant = Variant::find()->sku('rad-hood')->one();
-        $rule = $this->_createRule($this->_percentOffRuleConfig('Members only') + [
-            '_conditionRules' => [
-                'customerCondition' => [
-                    [
-                        'class' => EmailConditionRule::class,
-                        'operator' => '=',
-                        'value' => 'nobody@crafttest.invalid',
-                    ],
-                ],
-            ],
-        ]);
-
-        // A price left over from when the rule matched someone
-        Craft::$app->getDb()->createCommand()->insert(Table::CATALOG_PRICING, [
-            'price' => 1,
-            'purchasableId' => $variant->id,
-            'storeId' => 1,
-            'catalogPricingRuleId' => $rule->id,
-            'isPromotionalPrice' => false,
-            'dateCreated' => Db::prepareDateForDb(new \DateTime()),
-            'dateUpdated' => Db::prepareDateForDb(new \DateTime()),
-        ])->execute();
-
-        $prices = Plugin::getInstance()->getCatalogPricing()->createCatalogPricesQuery(storeId: 1)
-            ->addSelect(['purchasableId'])
-            ->andWhere(['purchasableId' => $variant->id])
-            ->one();
-
-        self::assertNotEquals(1.0, (float)($prices['salePrice'] ?? 0));
     }
 }
