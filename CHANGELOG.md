@@ -3,12 +3,14 @@
 ## Unreleased
 
 - Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
-- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39)
 - Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-fq7x-r2p3-q6vp)
 - Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) RCE vulnerability. (GHSA-8xqr-4pr2-cwwr)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) CSRF vulnerability. (GHSA-j4cf-j9q4-q925)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) TOCTOU race condition vulnerability. (GHSA-rh22-67xh-j2qh)
 - `craft\commerce\services\Payments::refundTransaction()` now throws a `RefundException` if the amount is negative, exceeds the transaction’s remaining refundable amount, or if nothing is left to refund. (GHSA-rh22-67xh-j2qh)
+- Reordering sales and adding purchasables to a sale now require the “Edit sales” permission.
+- Reordering discounts now requires the “Edit discounts” permission.
+- Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-5rm2-3vrr-mqcp)
 
 ## 5.7.9 - 2026-11-18
 
