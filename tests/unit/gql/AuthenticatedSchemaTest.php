@@ -99,7 +99,7 @@ class AuthenticatedSchemaTest extends TestCase
         self::assertSame(3, $this->execute(Craft::$app->getGql()->getSchemaForUser($other), $query)['data']['orderCount']);
     }
 
-    public function testProvisionalDraftsArePrivateButSavedDraftsAreShared(): void
+    public function testProvisionalDraftsArePrivateAndSavedDraftsNeedPeerPermissions(): void
     {
         $type = Plugin::getInstance()->getProductTypes()->getProductTypeByHandle('tShirts');
         $permissions = [
@@ -152,8 +152,17 @@ class AuthenticatedSchemaTest extends TestCase
         self::assertSame('Private title', Product::find()->id($product->id)->one()->title);
         self::assertEquals(87, Product::find()->id($product->id)->one()->getVariants(true)->first()->basePrice);
 
-        // Saved drafts deliberately remain collaborative.
+        // Saved drafts are shared only with users who can save other users’ drafts.
         $savedId = $this->execute($ownerSchema, "mutation { createProductDraft(id: $product->id, name: \"Shared\") }")['data']['createProductDraft'];
+        $result = $this->execute($peerSchema, "mutation { save_tShirts_ProductDraft(draftId: $savedId, title: \"Shared edit\") { id title } }");
+        self::assertSame('Unable to perform the action.', $result['errors'][0]['message'] ?? null, json_encode($result));
+
+        $peer = $this->user('customer2@crafttest.com', [
+            ...$permissions,
+            "commerce-viewPeerProductDrafts:$type->uid",
+            "commerce-savePeerProductDrafts:$type->uid",
+        ]);
+        $peerSchema = Craft::$app->getGql()->getSchemaForUser($peer);
         $result = $this->execute($peerSchema, "mutation { save_tShirts_ProductDraft(draftId: $savedId, title: \"Shared edit\") { id title } }");
         self::assertSame('Shared edit', $result['data']['save_tShirts_ProductDraft']['title']);
         $sharedProductId = $result['data']['save_tShirts_ProductDraft']['id'];
