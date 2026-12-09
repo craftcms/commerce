@@ -20,6 +20,8 @@
 - Per-user discount limits now only apply to logged-in customers on control panel requests, unless the current user has the “Access the control panel” and “Manage orders” permissions.
 - Catalog pricing rules with customer conditions no longer apply to everyone when they stop matching any customers.
 - Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-rfrf-g467-qm82)
+- The “Set default variant” element action is now only available to users who can view and save the variant’s product.
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-q5wh-7mv6-mr39, GHSA-j949-mc34-pp8h)
 
 ## 5.7.9 - 2026-11-18
 
