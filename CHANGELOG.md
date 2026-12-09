@@ -2,9 +2,10 @@
 
 ## Unreleased
 
+- Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-fq7x-r2p3-q6vp)
 - Reordering sales and adding purchasables to a sale now require the “Edit sales” permission.
 - Reordering discounts now requires the “Edit discounts” permission.
-- Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-5rm2-3vrr-mqcp)
 
 ## 5.7.9 - 2026-11-18
