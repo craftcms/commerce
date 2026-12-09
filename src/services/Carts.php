@@ -13,6 +13,7 @@ use craft\commerce\elements\Order;
 use craft\commerce\errors\OrderCompletedException;
 use craft\commerce\errors\OrderNumberConflictException;
 use craft\commerce\events\CartPurgeEvent;
+use craft\commerce\events\SessionCartSaveEvent;
 use craft\commerce\Plugin;
 use craft\db\Query;
 use craft\elements\User;
@@ -64,6 +65,12 @@ class Carts extends Component
      * ```
      */
     public const EVENT_BEFORE_PURGE_INACTIVE_CARTS = 'beforePurgeInactiveCarts';
+
+    /**
+     * @event SessionCartSaveEvent Triggered immediately before [[getCart()]] persists the session cart.
+     * @since 5.8.0
+     */
+    public const EVENT_BEFORE_SAVE_SESSION_CART = 'beforeSaveSessionCart';
 
     /**
      * @var array The configuration of the cart cookie.
@@ -142,6 +149,8 @@ class Carts extends Component
 
         $this->_getCartCount++; //useful when debugging
         $currentUser = Craft::$app->getUser()->getIdentity();
+        $forceSaveRequested = $forceSave;
+        $orderSiteSwitched = false;
 
         // If there is no cart set for this request, and we can't get a cart from session, create one.
         if (!isset($this->_cart) && !$this->_cart = $this->_getCart()) {
@@ -161,11 +170,13 @@ class Carts extends Component
             ]);
         } elseif ($this->_cart->orderSiteId != Craft::$app->getSites()->getCurrentSite()->id) {
             $this->_cart->orderSiteId = Craft::$app->getSites()->getCurrentSite()->id;
+            $orderSiteSwitched = true;
             $forceSave = true;
         }
 
         // Just in case the cart go put into a non all recalculation mode
-        if ($this->_cart->getRecalculationMode() !== Order::RECALCULATION_MODE_ALL) {
+        $recalculationModeReset = $this->_cart->getRecalculationMode() !== Order::RECALCULATION_MODE_ALL;
+        if ($recalculationModeReset) {
             $this->_cart->setRecalculationMode(Order::RECALCULATION_MODE_ALL);
             $forceSave = true;
         }
@@ -222,6 +233,25 @@ class Carts extends Component
             }
 
             $isNew = $this->_cart->id === null;
+            if ($this->hasEventHandlers(self::EVENT_BEFORE_SAVE_SESSION_CART)) {
+                $this->trigger(self::EVENT_BEFORE_SAVE_SESSION_CART, new SessionCartSaveEvent([
+                    'cart' => $this->_cart,
+                    'reasons' => array_filter([
+                        'forceSaveRequested' => $forceSaveRequested,
+                        'orderSiteSwitched' => $orderSiteSwitched,
+                        'recalculationModeReset' => $recalculationModeReset,
+                        'addressesAutoSet' => $autoSetAddresses,
+                        'shippingMethodAutoSet' => $autoSetShippingMethod,
+                        'paymentSourceAutoSet' => $autoSetPaymentSource,
+                        'ipChanged' => !$isNew && $hasIpChanged,
+                        'orderLanguageChanged' => !$isNew && $hasOrderLanguageChanged,
+                        'orderSiteIdChanged' => !$isNew && $hasOrderSiteIdChanged,
+                        'paymentCurrencyChanged' => !$isNew && $hasPaymentCurrencyChanged,
+                        'customerChanged' => !$isNew && $hasUserChanged,
+                    ]),
+                ]));
+            }
+
             try {
                 Craft::$app->getElements()->saveElement($this->_cart, false);
             } catch (OrderNumberConflictException $e) {
