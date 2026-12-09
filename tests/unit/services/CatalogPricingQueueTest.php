@@ -470,6 +470,38 @@ class CatalogPricingQueueTest extends Unit
         self::assertEqualsWithDelta($expected, $actual, 60);
     }
 
+    /**
+     * Test that each progress update keeps the job’s row reserved for another TTR, as Craft’s queue does for the job.
+     *
+     * @see https://github.com/craftcms/commerce/issues/4505
+     */
+    public function testProgressRenewsReservation(): void
+    {
+        $catalogPricing = Plugin::getInstance()->getCatalogPricing();
+        $catalogPricing->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $this->_storeId]);
+        $ttr = Craft::$app->getQueue()->ttr + 3600;
+        $row = $catalogPricing->reserveCatalogPricingQueueRow($ttr);
+
+        // Act as if the reservation is about to expire
+        Db::update(Table::CATALOG_PRICING_QUEUE, [
+            'reservedUntil' => Db::prepareDateForDb(DateTimeHelper::currentUTCDateTime()->modify('+5 seconds')),
+        ], ['id' => $row->id], updateTimestamp: false);
+
+        // Reports progress before it finds there are no purchasables to price
+        $queue = new class() extends Queue {
+            public function setProgress(int $progress, ?string $label = null): void
+            {
+            }
+        };
+        $catalogPricing->generateCatalogPrices([999999], queue: $queue);
+
+        $reservedUntil = (new Query())->select(['reservedUntil'])->from(Table::CATALOG_PRICING_QUEUE)->where(['id' => $row->id])->scalar();
+        $expected = DateTimeHelper::currentUTCDateTime()->modify("+$ttr seconds")->getTimestamp();
+        self::assertEqualsWithDelta($expected, DateTimeHelper::toDateTime($reservedUntil)->getTimestamp(), 60);
+
+        $catalogPricing->releaseCatalogPricingQueueRowById($row->id);
+    }
+
     private function _setReservation(int $id, ?int $expiresInSeconds, int $reservedSecondsAgo): void
     {
         $now = DateTimeHelper::currentUTCDateTime();

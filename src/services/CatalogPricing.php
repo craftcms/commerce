@@ -49,6 +49,11 @@ class CatalogPricing extends Component
     private ?array $_allCatalogPrices = null;
 
     /**
+     * @var array{id: int, ttr: int}|null The queue row this process reserved and is working on
+     */
+    private ?array $_reservation = null;
+
+    /**
      * @param Queue|QueueInterface|null $queue
      * @param float $progress
      * @param string|null $label
@@ -58,6 +63,13 @@ class CatalogPricing extends Component
     {
         if ($queue instanceof QueueInterface) {
             $queue->setProgress((int)$progress, $label);
+
+            // Craft's queue keeps a job alive for another TTR each time it reports progress, so keep its row reserved too
+            if ($this->_reservation) {
+                Db::update(Table::CATALOG_PRICING_QUEUE, [
+                    'reservedUntil' => Db::prepareDateForDb(DateTimeHelper::currentUTCDateTime()->modify(sprintf('+%d seconds', $this->_reservation['ttr']))),
+                ], ['id' => $this->_reservation['id'], 'reserved' => true], updateTimestamp: false);
+            }
         }
     }
 
@@ -593,6 +605,7 @@ class CatalogPricing extends Component
                 // UTC, so adding seconds across a daylight saving change doesn't shorten the reservation
                 $record->reservedUntil = DateTimeHelper::currentUTCDateTime()->modify(sprintf('+%d seconds', $ttr));
                 $record->save(false);
+                $this->_reservation = ['id' => $record->id, 'ttr' => $ttr];
 
                 $hasStaleRows = (new Query())
                     ->from(Table::CATALOG_PRICING_QUEUE)
@@ -651,6 +664,7 @@ class CatalogPricing extends Component
      */
     public function releaseCatalogPricingQueueRowById(int $id): void
     {
+        $this->_forgetReservation($id);
         $record = CatalogPricingQueueRecord::findOne($id);
         if ($record) {
             $record->reserved = false;
@@ -666,7 +680,15 @@ class CatalogPricing extends Component
      */
     public function deleteCatalogPricingQueueRowById(int $id): void
     {
+        $this->_forgetReservation($id);
         CatalogPricingQueueRecord::deleteAll(['id' => $id]);
+    }
+
+    private function _forgetReservation(int $id): void
+    {
+        if ($this->_reservation && $this->_reservation['id'] === $id) {
+            $this->_reservation = null;
+        }
     }
 
     /**
