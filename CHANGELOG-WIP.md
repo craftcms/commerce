@@ -14,6 +14,7 @@
 
 - GraphQL requests authenticated with OAuth access tokens can now query and mutate Commerce data that the authenticated user has access to. ([craftcms/cms#20147](https://github.com/craftcms/cms/pull/20147))
 - Users can query their own orders via authenticated GraphQL requests. Users with the “Manage orders” permission can query all orders.
+- Users can query live products and variants via authenticated GraphQL requests, at their own catalog prices. Disabled products, drafts, and revisions still require permission to view the product type.
 - Added the `productTypes` and `productType` GraphQL queries, and a `productType` field to products’ GraphQL data, enabled via the new “Query for product types” schema component.
 - Added the `stores` and `store` GraphQL queries, enabled via the new “Query for stores” schema component.
 - Added the `orderStatuses` and `orderStatus` GraphQL queries, enabled via the new “Query for order statuses” schema component.
@@ -82,6 +83,7 @@
 - Added `craft\commerce\gql\types\TransferDetail`.
 - Added `craft\commerce\helpers\Gql::canQueryOrders()`.
 - Added `craft\commerce\helpers\Gql::storefrontSchema()`.
+- Added `craft\commerce\helpers\Gql::getQueryableProductTypeIds()`.
 - Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 - Added `craft\commerce\elements\db\OrderQuery::lineItemSku()`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 

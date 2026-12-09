@@ -8,11 +8,13 @@
 namespace craft\commerce\helpers;
 
 use craft\behaviors\DraftBehavior;
+use craft\commerce\db\Table;
 use craft\commerce\elements\Product;
 use craft\commerce\gql\resolvers\mutations\Cart as CartResolver;
 use craft\commerce\models\ProductType;
 use craft\commerce\Plugin;
 use craft\elements\User;
+use craft\helpers\Db;
 use craft\helpers\Gql as GqlHelper;
 use craft\helpers\StringHelper;
 use craft\models\GqlSchema;
@@ -33,6 +35,29 @@ class Gql extends GqlHelper
     {
         $allowedEntities = self::extractAllowedEntitiesFromSchema();
         return isset($allowedEntities['productTypes']);
+    }
+
+    /**
+     * Returns the IDs of the product types a product or variant query can include.
+     *
+     * Those are the schema’s product types. Every signed-in user can read their live products, but other products,
+     * such as disabled ones, drafts and revisions, are limited to the product types the user can view.
+     *
+     * @param bool $liveOnly Whether the query only includes live, published products
+     * @return int[]
+     * @since 5.8.0
+     */
+    public static function getQueryableProductTypeIds(bool $liveOnly): array
+    {
+        $uids = self::extractAllowedEntitiesFromSchema()['productTypes'] ?? [];
+        $ids = Db::idsByUids(Table::PRODUCTTYPES, $uids);
+
+        $user = static::getSchemaUser();
+        if ($user && !$liveOnly) {
+            $ids = array_filter($ids, fn(string $uid) => $user->can("commerce-viewProductType:$uid"), ARRAY_FILTER_USE_KEY);
+        }
+
+        return array_values($ids);
     }
 
     /**

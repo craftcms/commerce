@@ -54,20 +54,42 @@ class AuthenticatedSchemaTest extends TestCase
         Craft::$app->getUser()->setIdentity(null);
     }
 
-    public function testProductsAreLimitedToViewableProductTypes(): void
+    public function testCustomersCanReadLiveProductsAndOtherProductsNeedPermission(): void
     {
-        $tShirts = Plugin::getInstance()->getProductTypes()->getProductTypeByHandle('tShirts');
-        $user = $this->user('customer2@crafttest.com', ["commerce-viewProductType:$tShirts->uid"]);
+        $hoodie = Product::find()->title('Rad Hoodie')->one();
+        $hoodie->enabled = false;
+        self::assertTrue(Craft::$app->getElements()->saveElement($hoodie));
 
-        $schema = Craft::$app->getGql()->getSchemaForUser($user);
-        self::assertContains("productTypes.$tShirts->uid:read", $schema->scope);
-        self::assertNotContains('settings.producttypes:read', $schema->scope);
+        try {
+            // Customers get every live product, without any permissions
+            $customer = $this->user('customer1@crafttest.com', []);
+            $result = $this->execute(Craft::$app->getGql()->getSchemaForUser($customer), '{ products { title } variants { sku } }');
+            self::assertSame(['Hypercolor T-Shirt'], $this->sorted($result['data']['products'], 'title'));
+            self::assertNotContains('rad-hood', array_column($result['data']['variants'], 'sku'));
+            self::assertContains('hct-blue', array_column($result['data']['variants'], 'sku'));
 
-        $result = $this->execute($schema, '{ products { title } variants { sku } }');
-        self::assertSame(['Hypercolor T-Shirt'], array_column($result['data']['products'], 'title'));
-        $skus = array_column($result['data']['variants'], 'sku');
-        sort($skus);
-        self::assertSame(['hct-blue', 'hct-white'], $skus);
+            // Disabled products are limited to the product types the user can view
+            $tShirts = Plugin::getInstance()->getProductTypes()->getProductTypeByHandle('tShirts');
+            $editor = $this->user('customer2@crafttest.com', ['accessCp', "commerce-viewProductType:$tShirts->uid"]);
+            $hoodies = Plugin::getInstance()->getProductTypes()->getProductTypeById($hoodie->typeId);
+            $hoodieEditor = $this->user('customer1@crafttest.com', ['accessCp', "commerce-viewProductType:$hoodies->uid"]);
+            $result = $this->execute(Craft::$app->getGql()->getSchemaForUser($hoodieEditor), '{ disabled: products(status: "disabled") { title } }');
+            self::assertSame(['Rad Hoodie'], $this->sorted($result['data']['disabled'], 'title'));
+
+            $result = $this->execute(Craft::$app->getGql()->getSchemaForUser($editor), '{
+                live: products { title }
+                any: products(status: null) { title }
+                disabled: products(status: "disabled") { title }
+                anyVariants: variants(status: null, productStatus: null) { sku }
+            }');
+            self::assertSame(['Hypercolor T-Shirt'], $this->sorted($result['data']['live'], 'title'));
+            self::assertSame(['Hypercolor T-Shirt'], $this->sorted($result['data']['any'], 'title'));
+            self::assertSame([], $result['data']['disabled']);
+            self::assertSame(['hct-blue', 'hct-white'], $this->sorted($result['data']['anyVariants'], 'sku'));
+        } finally {
+            $hoodie->enabled = true;
+            Craft::$app->getElements()->saveElement($hoodie);
+        }
     }
 
     public function testCustomersCanOnlyQueryTheirOwnOrders(): void
@@ -175,6 +197,13 @@ class AuthenticatedSchemaTest extends TestCase
         $user = Craft::$app->getUsers()->getUserByUsernameOrEmail($email);
         Craft::$app->getUserPermissions()->saveUserPermissions($user->id, $permissions);
         return Craft::$app->getUsers()->getUserById($user->id);
+    }
+
+    private function sorted(array $rows, string $column): array
+    {
+        $values = array_column($rows, $column);
+        sort($values);
+        return $values;
     }
 
     private function execute(GqlSchema $schema, string $query): array
