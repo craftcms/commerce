@@ -7,12 +7,10 @@
 
 namespace craft\commerce\gql\resolvers\elements;
 
-use craft\commerce\db\Table;
 use craft\commerce\elements\Product as ProductElement;
 use craft\commerce\helpers\Gql as GqlHelper;
 use craft\elements\db\ElementQuery;
 use craft\gql\base\ElementResolver;
-use craft\helpers\Db;
 
 /**
  * Class Product
@@ -51,13 +49,15 @@ class Product extends ElementResolver
             }
         }
 
-        $pairs = GqlHelper::extractAllowedEntitiesFromSchema();
-
         if (!GqlHelper::canQueryProducts()) {
             return [];
         }
 
-        $query->andWhere(['in', 'typeId', array_values(Db::idsByUids(Table::PRODUCTTYPES, $pairs['productTypes']))]);
+        $liveOnly = (array)$query->status === [ProductElement::STATUS_LIVE] &&
+            $query->drafts === false &&
+            $query->revisions === false &&
+            !$query->trashed;
+        $query->andWhere(['in', 'typeId', GqlHelper::getQueryableProductTypeIds($liveOnly)]);
 
         // Authenticated users can only see their own provisional drafts, like in the control panel
         $user = GqlHelper::getSchemaUser();

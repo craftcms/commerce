@@ -1216,7 +1216,8 @@ class Plugin extends BasePlugin
                     $name = Craft::t('site', $productType->name);
                     $productPermissions[$suffix . ':read'] = [
                         'label' => Craft::t('commerce', 'View product type - {productType}', ['productType' => $name]),
-                        'authenticated' => fn(UserElement $user) => $user->can("commerce-viewProductType:$productType->uid"),
+                        // Customers can read live products; anything else needs permission to view the product type
+                        'authenticated' => true,
                     ];
                     $productMutations[$suffix . ':edit'] = [
                         'label' => Craft::t('commerce', 'Edit products in the “{productType}” product type', ['productType' => $name]),

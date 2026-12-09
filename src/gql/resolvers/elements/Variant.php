@@ -15,7 +15,6 @@ use craft\commerce\helpers\Gql as GqlHelper;
 use craft\db\Table as CmsTable;
 use craft\elements\db\ElementQuery;
 use craft\gql\base\ElementResolver;
-use craft\helpers\Db;
 
 /**
  * Class Variant
@@ -54,8 +53,6 @@ class Variant extends ElementResolver
             }
         }
 
-        $pairs = GqlHelper::extractAllowedEntitiesFromSchema();
-
         if (!GqlHelper::canQueryProducts()) {
             return [];
         }
@@ -67,7 +64,13 @@ class Variant extends ElementResolver
         }
 
         $query->innerJoin(Table::PRODUCTS . ' p', '[[p.id]] = [[commerce_variants.primaryOwnerId]]');
-        $query->andWhere(['in', '[[p.typeId]]', array_values(Db::idsByUids(Table::PRODUCTTYPES, $pairs['productTypes']))]);
+        $liveOnly = $query instanceof VariantQuery &&
+            (array)$query->productStatus === [ProductElement::STATUS_LIVE] &&
+            (array)$query->status === [VariantElement::STATUS_ENABLED] &&
+            $query->drafts === false &&
+            $query->revisions === false &&
+            !$query->trashed;
+        $query->andWhere(['in', '[[p.typeId]]', GqlHelper::getQueryableProductTypeIds($liveOnly)]);
 
         // Modified variants are owned by a product draft; unchanged variants can still have a draft contextual owner.
         // Hide them unless the schema can query drafts, and limit authenticated users to their own provisional drafts.
