@@ -18,6 +18,7 @@ use yii\web\Response;
  *
  * @author Pixel & Tonic, Inc. <support@pixelandtonic.com>
  * @since 5.8.0
+ * @deprecated in 5.8.0. Use Craft’s `graphql/api` action with the `statefulDomains` config setting instead.
  */
 class StorefrontController extends BaseFrontEndController
 {
@@ -34,6 +35,13 @@ class StorefrontController extends BaseFrontEndController
     public function actionGraphql(): Response
     {
         $this->requirePostRequest();
+
+        Craft::$app->getDeprecator()->log(
+            'commerce/storefront/graphql',
+            'The `commerce/storefront/graphql` action is deprecated. Send storefront GraphQL requests to Craft’s `graphql/api` action, and add the front end’s domain to the `statefulDomains` config setting.',
+            __FILE__,
+            __LINE__,
+        );
 
         $query = $this->request->getBodyParam('query');
         $variables = $this->request->getBodyParam('variables');

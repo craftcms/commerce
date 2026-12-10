@@ -107,6 +107,8 @@ class Gql extends GqlHelper
      * @param User|null $user The session’s user
      * @return GqlSchema
      * @since 5.8.0
+     * @deprecated in 5.8.0. Craft’s `graphql/api` action runs session requests from the domains in the
+     * `statefulDomains` config setting.
      */
     public static function storefrontSchema(?User $user): GqlSchema
     {

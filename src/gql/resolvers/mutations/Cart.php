@@ -401,8 +401,18 @@ class Cart extends ElementMutationResolver
             ->all();
     }
 
+    /**
+     * Whether the cart can come from the session: on Craft’s `/api` endpoint for a domain listed in the
+     * `statefulDomains` config setting, or on the deprecated `commerce/storefront/graphql` action.
+     */
     private static function isSessionSchema(): bool
     {
+        // `GqlSchema::$session` was added in Craft 5.13
+        $schema = Craft::$app->getGql()->getActiveSchema();
+        if (property_exists($schema, 'session') && $schema->session) {
+            return true;
+        }
+
         [$component, $action] = explode(':', self::SESSION_SCOPE);
         return GqlHelper::canSchema($component, $action);
     }
