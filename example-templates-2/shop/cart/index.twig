@@ -1,0 +1,273 @@
+{% extends (_self|split('/')|first) ~ '/_private/layout' %}
+{#
+The cart, rendered in the browser from the `currentCart` query and re-rendered from every mutation’s payload.
+
+There are no payment templates: “Checkout” sends the customer to Commerce’s hosted checkout,
+which collects the addresses and payment. A payment method chosen here is preselected there.
+#}
+
+{% set inputClass = 'border border-gray-200 hover:border-gray-500 px-2 py-1 rounded' %}
+{% set boxClass = 'mt-3 p-4 border border-gray-200 rounded' %}
+{% set buttonClass = 'px-4 py-2 rounded text-white' %}
+
+{% block main %}
+  <h1 class="text-3xl">{{ 'Cart'|t }}</h1>
+
+  <p data-cart-loading class="mt-6 text-gray-500">{{ 'Loading…'|t }}</p>
+
+  <p data-cart-empty class="hidden mt-6">
+    {{ 'Empty cart. Add items on the {link} page.'|t({
+      link: tag('a', { href: siteUrl(shopPath), text: 'products'|t, class: 'underline' }),
+    })|raw }}
+  </p>
+
+  <div data-cart class="hidden lg:flex mt-6">
+    <div class="lg:w-2/3">
+      <form data-lines>
+        <table class="w-full">
+          <tbody data-line-items></tbody>
+        </table>
+
+        <div data-totals class="border-t-2 border-gray-300 pt-3 text-right"></div>
+
+        <div class="flex justify-end mt-6">
+          <button type="submit" class="{{ buttonClass }} bg-gray-500 hover:bg-gray-600 mr-2">{{ 'Update Cart'|t }}</button>
+          <a href="{{ craft.commerce.checkout.url() }}" class="{{ buttonClass }} bg-blue-500 hover:bg-blue-600">{{ 'Checkout'|t }}</a>
+        </div>
+      </form>
+    </div>
+
+    <div class="lg:w-1/3 lg:pl-8">
+      {% if not currentUser %}
+        <form data-email class="{{ boxClass }}">
+          <h5 class="font-bold">{{ 'Email'|t }}</h5>
+          <div class="flex mt-2">
+            {{ input('email', 'email', '', { required: true, class: inputClass ~ ' flex-grow mr-2' }) }}
+            <button type="submit" class="{{ buttonClass }} bg-gray-500 hover:bg-gray-600">{{ 'Save'|t }}</button>
+          </div>
+        </form>
+      {% endif %}
+
+      <form data-shipping-address class="{{ boxClass }}">
+        <h5 class="font-bold">{{ 'Shipping Estimate'|t }}</h5>
+        <p class="text-xs text-gray-500">{{ 'Enough of an address to see shipping methods and costs.'|t }}</p>
+        <label class="block mt-2" for="shipping-country">{{ 'Country'|t }}</label>
+        {% tag 'select' with { id: 'shipping-country', name: 'countryCode', required: true, class: inputClass ~ ' w-full h-9' } %}
+          <option value="">{{ 'Select country…'|t }}</option>
+          {% for code, name in craft.app.addresses.countryRepository.getList() %}
+            <option value="{{ code }}">{{ name }}</option>
+          {% endfor %}
+        {% endtag %}
+        <label class="block mt-2" for="shipping-postcode">{{ 'Postal Code'|t }}</label>
+        <div class="flex">
+          {{ input('text', 'postalCode', '', { id: 'shipping-postcode', class: inputClass ~ ' flex-grow mr-2' }) }}
+          <button type="submit" class="{{ buttonClass }} bg-gray-500 hover:bg-gray-600">{{ 'Save'|t }}</button>
+        </div>
+      </form>
+
+      <div data-shipping-methods class="{{ boxClass }}">
+        <h5 class="font-bold">{{ 'Shipping Method'|t }}</h5>
+        <div data-shipping-method-list class="mt-2"></div>
+      </div>
+
+      <div class="{{ boxClass }}">
+        <h5 class="font-bold">{{ 'Payment Method'|t }}</h5>
+        <p class="text-xs text-gray-500">{{ 'Preselected on the checkout page, where it can still be changed.'|t }}</p>
+        {% tag 'select' with { 'data-gateways': true, 'aria-label': 'Payment Method'|t, class: inputClass ~ ' w-full h-9 mt-2' } %}{% endtag %}
+      </div>
+
+      <form data-coupon class="{{ boxClass }}">
+        <h5 class="font-bold">{{ 'Coupon Code'|t }}</h5>
+        <div class="flex mt-2">
+          {{ input('text', 'couponCode', '', { class: inputClass ~ ' flex-grow mr-2' }) }}
+          <button type="submit" class="{{ buttonClass }} bg-gray-500 hover:bg-gray-600">{{ 'Apply'|t }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const {esc, run} = Storefront;
+    const $ = selector => document.querySelector(selector);
+    let cart = null;
+
+    const money = amount => Storefront.money(amount, cart.currency);
+
+    function renderAdjustments(adjustments) {
+      return adjustments.map(a => `
+        <div class="flex w-full mt-2 text-sm">
+          <div class="text-left">
+            <strong class="text-gray-400 text-xs uppercase">${esc(a.type)}</strong>
+            ${esc(a.name)}${a.included ? ' <i class="text-gray-500">(included)</i>' : ''}<br>
+            <span class="text-gray-600 text-xs">${esc(a.description)}</span>
+          </div>
+          <div class="ml-auto text-gray-500">${money(a.amount)}</div>
+        </div>`).join('');
+    }
+
+    function renderLine(item, index) {
+      const options = JSON.parse(item.options || '{}');
+      const border = index ? 'border-t border-gray-300 border-dashed' : '';
+      const adjustments = cart.adjustments.filter(a => a.lineItemId === item.id);
+      const giftWrap = 'giftWrapped' in options ? `
+        <select name="giftWrapped" class="mt-3 border border-gray-200 rounded px-2 py-1">
+          <option value="no" ${options.giftWrapped === 'no' ? 'selected' : ''}>No gift wrap</option>
+          <option value="yes" ${options.giftWrapped === 'yes' ? 'selected' : ''}>Gift wrapped</option>
+        </select>` : '';
+
+      return `
+        <tr class="align-top" data-line-item="${item.id}" data-options="${esc(item.options)}">
+          <td class="py-5 ${border}">
+            <strong class="text-lg">${esc(item.description)}</strong><br>
+            <span class="text-gray-500 font-mono text-xs">${esc(item.sku)}</span>
+            ${Object.keys(options).length ? `<div class="mt-2"><code class="text-xs p-2 bg-gray-100">${esc(item.options)}</code></div>` : ''}
+            <div class="mt-4">
+              <button type="button" data-remove="${item.id}" class="text-sm text-red-600 hover:text-red-800">Remove</button>
+            </div>
+          </td>
+          <td class="py-5 ${border}">
+            <div class="lg:flex">
+              <label class="lg:mr-3">
+                <span class="text-gray-500 text-xs block">Qty</span>
+                <input type="number" name="qty" min="0" value="${item.qty}" class="w-24 border border-gray-200 rounded px-2 py-1">
+              </label>
+              <label>
+                <span class="text-gray-500 text-xs block">Item Note</span>
+                <input type="text" name="note" value="${esc(item.note)}" placeholder="My Note" class="border border-gray-200 rounded px-2 py-1">
+              </label>
+            </div>
+            ${giftWrap}
+          </td>
+          <td class="py-5 ${border} text-right text-sm text-gray-500">
+            <div>Price: ${item.onSale ? `<del>${money(item.price)}</del> ` : ''}${money(item.salePrice)}</div>
+            <div>Subtotal: ${money(item.subtotal)}</div>
+            ${renderAdjustments(adjustments)}
+            <div class="mt-3 text-gray-800">Total: <strong>${money(item.total)}</strong></div>
+          </td>
+        </tr>`;
+    }
+
+    function renderTotals() {
+      const row = (label, amount, classes = 'text-xs text-gray-500') =>
+        `<div class="flex justify-end ${classes}"><div class="pr-2">${label}:</div><div class="tabular-nums">${money(amount)}</div></div>`;
+      const orderAdjustments = cart.adjustments.filter(a => a.lineItemId === null);
+
+      return `
+        ${row('Items Total', cart.itemTotal, 'text-sm')}
+        ${orderAdjustments.length ? `<div class="text-left mt-3 text-xs uppercase tracking-wider text-gray-600">Order Adjustments</div>${renderAdjustments(orderAdjustments)}` : ''}
+        <div class="mt-3">
+          ${row('Total Shipping', cart.totalShippingCost)}
+          ${row('Total Tax', cart.totalTax)}
+          ${row('Total Tax (inc)', cart.totalTaxIncluded)}
+          ${cart.totalDiscount ? row('Total Discount', cart.totalDiscount) : ''}
+        </div>
+        ${row('Total Price', cart.totalPrice, 'mt-3 text-xl font-bold')}`;
+    }
+
+    function render() {
+      $('[data-cart-loading]').classList.add('hidden');
+      const isEmpty = !cart || cart.isEmpty;
+      $('[data-cart-empty]').classList.toggle('hidden', !isEmpty);
+      $('[data-cart]').classList.toggle('hidden', isEmpty);
+      if (isEmpty) {
+        return;
+      }
+
+      $('[data-line-items]').innerHTML = cart.lineItems.map(renderLine).join('');
+      $('[data-totals]').innerHTML = renderTotals();
+
+      const emailForm = $('[data-email]');
+      if (emailForm) {
+        emailForm.elements.email.value = cart.email ?? '';
+      }
+
+      const address = cart.shippingAddress ?? cart.estimatedShippingAddress;
+      $('[data-shipping-address]').elements.countryCode.value = address?.countryCode ?? '';
+      $('[data-shipping-address]').elements.postalCode.value = address?.postalCode ?? '';
+
+      $('[data-shipping-methods]').classList.toggle('hidden', !cart.requiresShipping);
+      $('[data-shipping-method-list]').innerHTML = cart.availableShippingMethods.length
+        ? cart.availableShippingMethods.map(method => `
+            <label class="flex items-center">
+              <input type="radio" name="shippingMethod" value="${esc(method.handle)}" ${method.handle === cart.shippingMethodHandle ? 'checked' : ''}>
+              <span class="pl-2">${esc(method.name)}</span>
+              <span class="ml-auto">${money(method.price)}</span>
+            </label>`).join('')
+        : '<p class="text-sm text-gray-500">No shipping methods match this cart yet. Try adding a shipping address.</p>';
+
+      $('[data-gateways]').innerHTML = '<option value="">Select…</option>' + cart.availableGateways
+        .map(gateway => `<option value="${gateway.id}" ${gateway.id === cart.gatewayId ? 'selected' : ''}>${esc(gateway.name)}</option>`)
+        .join('');
+
+      $('[data-coupon]').elements.couponCode.value = cart.couponCode ?? '';
+    }
+
+    document.addEventListener('storefront:cart', ({detail}) => {
+      cart = detail;
+      render();
+    });
+
+    // Quantities, notes and options of every line, in one mutation
+    $('[data-lines]').addEventListener('submit', event => {
+      event.preventDefault();
+      const lines = [...document.querySelectorAll('[data-line-item]')].map(row => {
+        const line = {
+          id: Number(row.dataset.lineItem),
+          qty: Number(row.querySelector('[name=qty]').value),
+          note: row.querySelector('[name=note]').value,
+        };
+        const giftWrap = row.querySelector('[name=giftWrapped]');
+        if (giftWrap) {
+          line.options = {...JSON.parse(row.dataset.options || '{}'), giftWrapped: giftWrap.value};
+        }
+        return line;
+      });
+      run(event.target, () => Storefront.updateLines(lines), 'Cart updated.');
+    });
+
+    $('[data-line-items]').addEventListener('click', event => {
+      const button = event.target.closest('[data-remove]');
+      if (button) {
+        run(button, () => Storefront.removeLines([Number(button.dataset.remove)]), 'Item removed.');
+      }
+    });
+
+    $('[data-email]')?.addEventListener('submit', event => {
+      event.preventDefault();
+      run(event.target, () => Storefront.updateEmail(event.target.elements.email.value), 'Email saved.');
+    });
+
+    $('[data-shipping-address]').addEventListener('submit', event => {
+      event.preventDefault();
+      const {countryCode, postalCode} = event.target.elements;
+      run(event.target, () => Storefront.updateEstimatedShippingAddress({
+        countryCode: countryCode.value,
+        postalCode: postalCode.value,
+      }), 'Shipping estimate updated.');
+    });
+
+    $('[data-shipping-method-list]').addEventListener('change', event => {
+      run(event.target, () => Storefront.updateShippingMethod(event.target.value), 'Shipping method updated.');
+    });
+
+    $('[data-gateways]').addEventListener('change', event => {
+      if (event.target.value) {
+        run(event.target, () => Storefront.updateGateway(Number(event.target.value)), 'Payment method updated.');
+      }
+    });
+
+    $('[data-coupon]').addEventListener('submit', event => {
+      event.preventDefault();
+      const code = event.target.elements.couponCode.value;
+      run(event.target, async () => {
+        const payload = await Storefront.updateCouponCode(code);
+        // Commerce removes a coupon that doesn’t apply, and explains why in a notice
+        const removed = payload.cart?.notices.find(n => n.attribute === 'couponCode');
+        if (code && !payload.cart?.couponCode && removed) {
+          return {...payload, userErrors: [{field: 'couponCode', message: removed.message}]};
+        }
+        return payload;
+      }, code ? 'Coupon applied.' : 'Coupon removed.');
+    });
+  </script>
+{% endblock %}

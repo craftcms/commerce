@@ -1,0 +1,277 @@
+{#
+A small GraphQL client for the example pages.
+
+Every request goes to Craft’s GraphQL API (`actions/graphql/api`) with the session cookie and a CSRF token. When
+this site’s domain is listed in the `statefulDomains` config setting, Craft runs those requests with the session:
+they use the session’s cart (so these pages share a cart with the Twig example templates). Signed-in customers with
+the “Access the GraphQL API” permission get their own schema and catalog prices; everyone else uses the public schema.
+
+Every function returns the mutation payload, `{ cart, userErrors }`, and announces the updated cart
+with a `storefront:cart` event so the page can re-render.
+#}
+<script>
+window.Storefront = (() => {
+  const config = {{ {
+    endpoint: actionUrl('graphql/api'),
+    csrfToken: craft.app.request.csrfToken,
+    isGuest: currentUser is null,
+    productsUnavailable: 'The public GraphQL schema can’t read products. Go to Settings → GraphQL → Schemas → Public Schema and enable “View product type” for each product type.'|t,
+    statefulDomainsMissing: craft.app.config.general.statefulDomains is empty
+      ? 'Add this site’s domain to the `statefulDomains` config setting, so GraphQL requests can use your cart.'|t
+      : null,
+  }|json_encode|raw }};
+
+  // Everything the example pages show about a cart
+  const CART_FIELDS = `
+    fragment CartFields on Cart {
+      number email currency couponCode totalQty isEmpty requiresShipping
+      shippingMethodHandle gatewayId
+      itemTotal totalDiscount totalShippingCost totalTax totalTaxIncluded totalPrice
+      lineItems { id purchasableId description sku qty note options price salePrice subtotal total onSale }
+      adjustments { type name description amount included lineItemId }
+      shippingAddress { countryCode administrativeArea postalCode }
+      estimatedShippingAddress { countryCode postalCode }
+      availableShippingMethods { handle name price }
+      availableGateways { id name }
+      notices { type attribute message }
+    }
+  `;
+
+  const PAYLOAD = `cart { ...CartFields } userErrors { field message }`;
+
+  /**
+   * Sends a GraphQL operation and returns its data. GraphQL errors (as opposed to user errors) are thrown.
+   */
+  async function query(document, variables = {}) {
+    const response = await fetch(config.endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-Token': config.csrfToken,
+      },
+      body: JSON.stringify({query: document, variables}),
+    });
+    const json = await response.json();
+    if (json.errors?.length) {
+      // Fields the schema doesn’t include don’t exist in it, so this is how a missing permission shows up
+      if (json.errors.some(e => /^Cannot query field "product(s|Count)?" on type "Query"/.test(e.message))) {
+        throw new Error(config.productsUnavailable);
+      }
+      throw new Error(json.errors[0].message);
+    }
+    if (!response.ok) {
+      throw new Error(json.message ?? response.statusText);
+    }
+    return json.data;
+  }
+
+  // Everything the example pages show about a product
+  const PRODUCT_FIELDS = `
+    fragment ProductFields on ProductInterface {
+      id title slug defaultPriceAsCurrency
+      variants {
+        id title sku price salePrice priceAsCurrency salePriceAsCurrency
+        availableForPurchase isAvailable stock hasUnlimitedStock
+      }
+    }
+  `;
+
+  /** A page of products matching an optional search, and how many match in total. */
+  function getProducts({search = null, limit = 6, offset = 0} = {}) {
+    return query(`
+      query Products($search: String, $limit: Int, $offset: Int) {
+        products(search: $search, limit: $limit, offset: $offset) { ...ProductFields }
+        productCount(search: $search)
+      }` + PRODUCT_FIELDS, {search, limit, offset});
+  }
+
+  /** The product with the given slug, or null. */
+  async function getProduct(slug) {
+    const {product} = await query(`
+      query Product($slug: [String]) {
+        product(slug: $slug) { ...ProductFields }
+      }` + PRODUCT_FIELDS, {slug: [slug]});
+    return product;
+  }
+
+  async function mutate(document, field, variables) {
+    const data = await query(document + CART_FIELDS, variables);
+    const payload = data[field];
+    if (payload.cart) {
+      announce(payload.cart);
+    }
+    return payload;
+  }
+
+  function announce(cart) {
+    document.dispatchEvent(new CustomEvent('storefront:cart', {detail: cart}));
+  }
+
+  /** The session’s cart, or null if it doesn’t have one yet. */
+  async function getCart() {
+    const {currentCart} = await query(`{ currentCart { ...CartFields } }` + CART_FIELDS);
+    announce(currentCart);
+    return currentCart;
+  }
+
+  /**
+   * @param {Array<{purchasableId: number, qty?: number, note?: string, options?: object}>} lines
+   */
+  function addLines(lines) {
+    return mutate(`
+      mutation AddLines($lines: [CartLineInput!]!) {
+        cartLinesAdd(lines: $lines) { ${PAYLOAD} }
+      }`, 'cartLinesAdd', {lines: lines.map(encodeOptions)});
+  }
+
+  /**
+   * @param {Array<{id: number, qty?: number, note?: string, options?: object}>} lines A qty of 0 removes the line.
+   */
+  function updateLines(lines) {
+    return mutate(`
+      mutation UpdateLines($lines: [CartLineUpdateInput!]!) {
+        cartLinesUpdate(lines: $lines) { ${PAYLOAD} }
+      }`, 'cartLinesUpdate', {lines: lines.map(encodeOptions)});
+  }
+
+  function removeLines(lineItemIds) {
+    return mutate(`
+      mutation RemoveLines($lineItemIds: [Int!]!) {
+        cartLinesRemove(lineItemIds: $lineItemIds) { ${PAYLOAD} }
+      }`, 'cartLinesRemove', {lineItemIds});
+  }
+
+  /** An empty code removes the coupon. */
+  function updateCouponCode(couponCode) {
+    return mutate(`
+      mutation UpdateCoupon($couponCode: String) {
+        cartCouponCodeUpdate(couponCode: $couponCode) { ${PAYLOAD} }
+      }`, 'cartCouponCodeUpdate', {couponCode});
+  }
+
+  /** Guests only; signed-in customers’ carts use their account’s email address. */
+  function updateEmail(email) {
+    return mutate(`
+      mutation UpdateEmail($email: String!) {
+        cartEmailUpdate(email: $email) { ${PAYLOAD} }
+      }`, 'cartEmailUpdate', {email});
+  }
+
+  /** A full address, also used as the billing address. */
+  function updateShippingAddress(shippingAddress) {
+    return mutate(`
+      mutation UpdateAddress($shippingAddress: OrderAddressInput) {
+        cartAddressesUpdate(shippingAddress: $shippingAddress, billingSameAsShipping: true) { ${PAYLOAD} }
+      }`, 'cartAddressesUpdate', {shippingAddress});
+  }
+
+  /** A partial address, such as a country and postal code, to estimate shipping and tax with. */
+  function updateEstimatedShippingAddress(estimatedShippingAddress) {
+    return mutate(`
+      mutation UpdateEstimate($estimatedShippingAddress: OrderAddressInput) {
+        cartAddressesUpdate(estimatedShippingAddress: $estimatedShippingAddress) { ${PAYLOAD} }
+      }`, 'cartAddressesUpdate', {estimatedShippingAddress});
+  }
+
+  function clearNotices() {
+    return mutate(`
+      mutation ClearNotices {
+        cartNoticesClear { ${PAYLOAD} }
+      }`, 'cartNoticesClear', {});
+  }
+
+  function updateShippingMethod(shippingMethodHandle) {
+    return mutate(`
+      mutation UpdateShippingMethod($shippingMethodHandle: String!) {
+        cartShippingMethodUpdate(shippingMethodHandle: $shippingMethodHandle) { ${PAYLOAD} }
+      }`, 'cartShippingMethodUpdate', {shippingMethodHandle});
+  }
+
+  /** Preselects a payment gateway for the hosted checkout. */
+  function updateGateway(gatewayId) {
+    return mutate(`
+      mutation UpdateGateway($gatewayId: Int!) {
+        cartGatewayUpdate(gatewayId: $gatewayId) { ${PAYLOAD} }
+      }`, 'cartGatewayUpdate', {gatewayId});
+  }
+
+  // Line item options travel as JSON
+  function encodeOptions(line) {
+    return line.options === undefined ? line : {...line, options: JSON.stringify(line.options)};
+  }
+
+  /** Formats an amount in the cart’s currency. */
+  function money(amount, currency) {
+    return new Intl.NumberFormat(document.documentElement.lang || undefined, {style: 'currency', currency}).format(amount);
+  }
+
+  /** Escapes text for use in HTML, including attribute values. */
+  function esc(value) {
+    const entities = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
+    return String(value ?? '').replace(/[&<>"']/g, char => entities[char]);
+  }
+
+  /**
+   * Shows a message at the top of the page. Pass a payload’s user errors as the message to list them.
+   */
+  function flash(message, isError = false) {
+    const banner = document.querySelector('[data-flash]');
+    const text = Array.isArray(message) ? message.map(e => e.message).join(' ') : message;
+    banner.querySelector('[data-flash-message]').textContent = text;
+    banner.classList.remove('hidden', 'bg-blue-500', 'bg-red-500');
+    banner.classList.add(isError ? 'bg-red-500' : 'bg-blue-500');
+  }
+
+  /**
+   * Runs a mutation from a form or button: disables it while the request is in flight,
+   * and shows the result or the errors.
+   */
+  async function run(element, action, successMessage) {
+    element.disabled = true;
+    element.querySelectorAll?.('button, input, select').forEach(el => el.disabled = true);
+    try {
+      const {userErrors} = await action();
+      if (userErrors.length) {
+        flash(userErrors, true);
+      } else if (successMessage) {
+        flash(successMessage);
+      }
+      return userErrors.length === 0;
+    } catch (e) {
+      flash(e.message, true);
+      return false;
+    } finally {
+      element.disabled = false;
+      element.querySelectorAll?.('button, input, select').forEach(el => el.disabled = false);
+    }
+  }
+
+  // Keep the header’s quantity and the cart notices up to date on every page
+  document.addEventListener('storefront:cart', ({detail: cart}) => {
+    document.querySelectorAll('[data-cart-qty]').forEach(el => el.textContent = cart?.totalQty ?? 0);
+
+    const notices = cart?.notices ?? [];
+    const banner = document.querySelector('[data-cart-notices]');
+    banner.classList.toggle('hidden', notices.length === 0);
+    banner.querySelector('[data-cart-notices-list]').innerHTML = notices
+      .map(n => `<li class="list-disc ml-5" data-type="${esc(n.type)}" data-attribute="${esc(n.attribute)}">${esc(n.message)}</li>`)
+      .join('');
+  });
+
+  document.addEventListener('DOMContentLoaded', () => {
+    if (config.statefulDomainsMissing) {
+      flash(config.statefulDomainsMissing, true);
+    }
+    getCart().catch(e => flash(e.message, true));
+    const dismiss = document.querySelector('[data-cart-notices-dismiss]');
+    dismiss.addEventListener('click', () => run(dismiss, clearNotices, 'Notices dismissed.'));
+  });
+
+  return {
+    config, query, getProducts, getProduct, getCart, addLines, updateLines, removeLines, updateCouponCode, updateEmail,
+    updateShippingAddress, updateEstimatedShippingAddress, clearNotices, updateShippingMethod, updateGateway,
+    money, esc, flash, run,
+  };
+})();
+</script>

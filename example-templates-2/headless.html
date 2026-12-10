@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<!--
+A headless storefront on one static page, served from another origin than the Craft site, such as
+shop.example.com for a Craft site on cms.example.com.
+
+- It signs customers in with Craft's session, like Laravel Sanctum's SPA authentication: it posts to Craft's
+  `users/login` action, and the browser keeps Craft's session cookie. No tokens are stored in the browser.
+- GraphQL requests go to Craft's `/api` endpoint with that cookie and a CSRF token, so they run as the signed-in
+  customer: their own cart, and their own catalog prices.
+- Guests use the public schema, and their cart is found by the cart number this page keeps.
+- "Checkout" loads the cart into the Craft site's session and goes on to Commerce's hosted checkout.
+
+Set CRAFT_URL below, and see README.md for the Craft settings this page needs.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Headless Shop</title>
+    <link
+      href="https://unpkg.com/tailwindcss@^2/dist/tailwind.min.css"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="text-gray-800 leading-relaxed">
+    <header class="bg-gray-900">
+      <div class="container mx-auto p-6 flex items-center justify-between">
+        <h1 class="text-3xl text-white">Headless Shop</h1>
+        <div class="text-sm text-gray-300 flex items-center">
+          <span data-account></span>
+          <form data-sign-in class="hidden ml-3 flex items-center">
+            <input
+              name="loginName"
+              required
+              autocomplete="username"
+              placeholder="Email"
+              class="text-gray-800 px-2 py-1 rounded mr-2"
+            />
+            <input
+              name="password"
+              type="password"
+              required
+              autocomplete="current-password"
+              placeholder="Password"
+              class="text-gray-800 px-2 py-1 rounded mr-2"
+            />
+            <button
+              type="submit"
+              class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded"
+            >
+              Sign in
+            </button>
+          </form>
+          <button
+            type="button"
+            data-sign-out
+            class="hidden ml-3 bg-gray-700 hover:bg-gray-600 text-white px-3 py-1 rounded"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div data-flash class="hidden text-white">
+      <div class="container mx-auto px-6 py-4" data-flash-message></div>
+    </div>
+
+    <main class="container mx-auto p-6 grid gap-12 lg:grid-cols-3">
+      <section class="lg:col-span-2">
+        <h2 class="text-2xl">Products</h2>
+        <div data-products class="mt-4 grid gap-3 sm:grid-cols-2">
+          <p class="text-gray-500">Loading…</p>
+        </div>
+      </section>
+      <section>
+        <h2 class="text-2xl">Cart</h2>
+        <div data-cart class="mt-4"></div>
+      </section>
+    </main>
+
+    <script type="module">
+      // The Craft site’s URL
+      const CRAFT_URL = 'https://my-craft-site.test';
+
+      const action = (name) => `${CRAFT_URL}/actions/${name}`;
+
+      // Session -------------------------------------------------------------------------------------------------
+
+      // Every request includes credentials, so the browser sends Craft's session cookie
+      let session = {isGuest: true, csrfTokenValue: null, email: null};
+
+      /** Fetches the signed-in user and a CSRF token from `users/session-info`. */
+      async function loadSession() {
+        const response = await fetch(action('users/session-info'), {
+          credentials: 'include',
+          headers: {Accept: 'application/json'},
+        });
+        session = await response.json();
+      }
+
+      /** Posts form data to a Craft action, with the CSRF token. Throws Craft's message on failure. */
+      async function post(name, body = new FormData()) {
+        const response = await fetch(action(name), {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            Accept: 'application/json',
+            'X-CSRF-Token': session.csrfTokenValue,
+          },
+          body,
+        });
+        const json = await response.json();
+        if (!response.ok) {
+          throw new Error(json.message ?? 'Something went wrong.');
+        }
+        return json;
+      }
+
+      // GraphQL -------------------------------------------------------------------------------------------------
+
+      /**
+       * Runs a GraphQL operation. Signed-in customers' requests run as them; guests' use the public schema.
+       */
+      async function query(document, variables = {}) {
+        const response = await fetch(action('graphql/api'), {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-CSRF-Token': session.csrfTokenValue ?? '',
+          },
+          body: JSON.stringify({query: document, variables}),
+        });
+        const json = await response.json();
+        if (json.errors?.length) {
+          throw new Error(json.errors[0].message);
+        }
+        if (!response.ok) {
+          throw new Error(json.message ?? 'Something went wrong.');
+        }
+        return json.data;
+      }
+
+      const CART = `number email totalQty itemTotal totalPrice currency lineItems { id description qty subtotal }`;
+      let cart = null;
+
+      async function loadCart() {
+        if (!session.isGuest) {
+          cart = (await query(`{ currentCart { ${CART} } }`)).currentCart;
+        } else {
+          const number = localStorage.getItem('cartNumber');
+          cart = number
+            ? (
+                await query(
+                  `query($number: String!) { cart(number: $number) { ${CART} } }`,
+                  {number}
+                )
+              ).cart
+            : null;
+        }
+        renderCart();
+      }
+
+      async function mutate(field, document, variables) {
+        const payload = (await query(document, variables))[field];
+        if (payload.userErrors.length) {
+          throw new Error(payload.userErrors.map((e) => e.message).join(' '));
+        }
+        cart = payload.cart;
+        if (session.isGuest) {
+          localStorage.setItem('cartNumber', cart.number);
+        }
+        renderCart();
+      }
+
+      function addLine(purchasableId) {
+        const lines = [{purchasableId, qty: 1}];
+        return cart
+          ? mutate(
+              'cartLinesAdd',
+              `mutation($number: String, $lines: [CartLineInput!]!) {
+                cartLinesAdd(number: $number, lines: $lines) { cart { ${CART} } userErrors { message } }
+              }`,
+              {number: cart.number, lines}
+            )
+          : mutate(
+              'cartCreate',
+              `mutation($lines: [CartLineInput!]) {
+                cartCreate(lines: $lines) { cart { ${CART} } userErrors { message } }
+              }`,
+              {lines}
+            );
+      }
+
+      function removeLine(id) {
+        return mutate(
+          'cartLinesRemove',
+          `mutation($number: String, $ids: [Int!]!) {
+            cartLinesRemove(number: $number, lineItemIds: $ids) { cart { ${CART} } userErrors { message } }
+          }`,
+          {number: cart.number, ids: [id]}
+        );
+      }
+
+      // Signed-in customers get their own catalog prices
+      async function loadProducts() {
+        const {products} = await query(
+          `{ products { title variants { id sku salePriceAsCurrency availableForPurchase } } }`
+        );
+        renderProducts(products);
+      }
+
+      // Rendering -----------------------------------------------------------------------------------------------
+
+      const esc = (value) =>
+        String(value ?? '').replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              '&': '&amp;',
+              '<': '&lt;',
+              '>': '&gt;',
+              '"': '&quot;',
+              "'": '&#39;',
+            }[c])
+        );
+      const money = (amount, currency) =>
+        new Intl.NumberFormat(undefined, {style: 'currency', currency}).format(
+          amount
+        );
+
+      function flash(message, isError = true) {
+        const banner = document.querySelector('[data-flash]');
+        banner.querySelector('[data-flash-message]').textContent = message;
+        banner.classList.remove('hidden', 'bg-blue-500', 'bg-red-500');
+        banner.classList.add(isError ? 'bg-red-500' : 'bg-blue-500');
+      }
+
+      async function run(action, successMessage) {
+        try {
+          await action();
+          if (successMessage) {
+            flash(successMessage, false);
+          }
+        } catch (e) {
+          flash(e.message);
+        }
+      }
+
+      function renderProducts(products) {
+        document.querySelector('[data-products]').innerHTML =
+          products
+            .map(
+              (product) => `
+          <div class="bg-gray-50 rounded p-4">
+            <div class="text-lg">${esc(product.title)}</div>
+            ${product.variants
+              .map(
+                (variant) => `
+              <div class="flex items-center justify-between mt-2">
+                <span class="text-sm">${esc(variant.sku)}</span>
+                <span class="ml-auto mr-3">${esc(
+                  variant.salePriceAsCurrency
+                )}</span>
+                <button type="button" data-add="${variant.id}" ${
+                  variant.availableForPurchase ? '' : 'disabled'
+                }
+                  class="bg-blue-500 hover:bg-blue-600 text-white text-sm px-3 py-1 rounded">Add</button>
+              </div>`
+              )
+              .join('')}
+          </div>`
+            )
+            .join('') || '<p>No products found.</p>';
+      }
+
+      function renderCart() {
+        const container = document.querySelector('[data-cart]');
+        if (!cart || !cart.lineItems.length) {
+          container.innerHTML =
+            '<p class="text-gray-500">Your cart is empty.</p>';
+          return;
+        }
+        const checkoutUrl = `${action(
+          'commerce/cart/load-cart'
+        )}?number=${encodeURIComponent(cart.number)}`;
+        container.innerHTML = `
+          ${cart.lineItems
+            .map(
+              (line) => `
+            <div class="flex items-center justify-between py-2 border-b">
+              <span>${esc(line.qty)} × ${esc(line.description)}</span>
+              <span class="ml-auto">${esc(
+                money(line.subtotal, cart.currency)
+              )}</span>
+              <button type="button" data-remove="${
+                line.id
+              }" class="ml-3 text-sm text-red-600">Remove</button>
+            </div>`
+            )
+            .join('')}
+          <div class="flex justify-between py-2 font-bold"><span>Total</span><span>${esc(
+            money(cart.totalPrice, cart.currency)
+          )}</span></div>
+          <a href="${esc(
+            checkoutUrl
+          )}" class="block text-center mt-4 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">Checkout</a>`;
+      }
+
+      function renderAccount() {
+        document.querySelector('[data-account]').textContent = session.isGuest
+          ? 'Guest'
+          : session.email;
+        document
+          .querySelector('[data-sign-in]')
+          .classList.toggle('hidden', !session.isGuest);
+        document
+          .querySelector('[data-sign-out]')
+          .classList.toggle('hidden', session.isGuest);
+      }
+
+      async function refresh() {
+        await loadSession();
+        renderAccount();
+        await Promise.all([loadCart(), loadProducts()]);
+      }
+
+      document.addEventListener('click', (event) => {
+        const add = event.target.closest('[data-add]');
+        const remove = event.target.closest('[data-remove]');
+        if (add) {
+          run(() => addLine(Number(add.dataset.add)), 'Added to cart.');
+        } else if (remove) {
+          run(() => removeLine(Number(remove.dataset.remove)));
+        }
+      });
+
+      const signInForm = document.querySelector('[data-sign-in]');
+      signInForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const data = new FormData(signInForm);
+        run(async () => {
+          await post('users/login', data);
+          // A guest's cart stays with the page; the customer's own cart comes from currentCart
+          localStorage.removeItem('cartNumber');
+          signInForm.reset();
+          await refresh();
+        }, 'Signed in.');
+      });
+
+      document
+        .querySelector('[data-sign-out]')
+        .addEventListener('click', () => {
+          run(async () => {
+            await post('users/logout');
+            cart = null;
+            await refresh();
+          });
+        });
+
+      run(refresh);
+    </script>
+  </body>
+</html>

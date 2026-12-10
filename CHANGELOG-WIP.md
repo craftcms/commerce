@@ -25,9 +25,18 @@
 - Added the `save_<productType>_ProductDraft`, `createProductDraft`, and `publishProductDraft` GraphQL mutations, which work like their entry counterparts.
 - Products’ GraphQL data now includes `drafts`, `draftCreator`, `revisions`, `revisionCreator`, `currentRevision`, and other draft and revision fields, when drafts or revisions can be queried.
 - Added the `save_Order` and `deleteOrder` GraphQL mutations, enabled via new per-store “Edit orders” schema components. Orders’ line items, addresses, customers, and custom fields can be set, and orders can be marked as complete.
+- Added a hosted checkout: a single-page checkout built with Vue and Tailwind that talks to a cart-scoped GraphQL API, for guests and signed-in customers. Send customers to it with `{{ craft.commerce.checkout.url() }}`. It offers gateways that implement the new `CheckoutGatewayInterface`, which includes the Dummy and Manual gateways. Each gateway provides its own payment UI as a JavaScript module, and can add express payment buttons, such as Apple Pay and Google Pay, above the checkout. Signed-in customers can pick, add, edit, and delete addresses in their address book, through Craft’s `save_Address` and `deleteAddress` mutations.
+- Added “Checkouts” settings (Commerce → Settings → Checkouts), stored in project config, for configuring the hosted checkout’s appearance, order complete page, “Continue shopping” URL, allowed stores, allowed gateways, partial payments, billing address requirement, and an order condition that stops payment for orders that don’t match.
+- After paying, customers see the hosted checkout’s order complete page, in the checkout’s own style, with a heading and message set in the checkout’s settings. Checkouts can send customers to a custom order complete page instead, whose URL can include `{number}`, `{shortNumber}`, and `{id}`.
+- Checkouts can stop customers from changing quantities or removing items in the hosted checkout.
+- The hosted checkout updates its payment methods as the cart changes, so gateways whose order conditions stop matching (for example, after the shipping method changes) disappear, and the cart moves to another gateway if it was using one.
+- Gateways can collect the shipping or billing address with their own UI in the hosted checkout, which the checkout saves to the cart.
+- Craft Commerce now creates a default checkout on install, with only the Dummy gateway allowed.
+- The hosted checkout shows line items’ thumbnails, using the “Thumbnail Source” of their variant’s field layout, or of their product’s if the variant doesn’t have one.
 - Added a storefront cart GraphQL API, enabled via new per-store “Carts” schema components meant for the public schema. It adds the `cart` and `currentCart` queries, a `Cart` type, and the `cartCreate`, `cartLinesAdd`, `cartLinesUpdate`, `cartLinesRemove`, `cartCouponCodeUpdate`, `cartEmailUpdate`, `cartAddressesUpdate`, `cartNoticesClear`, `cartShippingMethodUpdate`, `cartGatewayUpdate`, and `cartFieldsUpdate` mutations, which return the cart along with any `userErrors`. Guest carts can be used by anyone with their number; carts that belong to a customer with an account can only be used by that customer.
 - Added the `commerce/storefront/graphql` action, which runs the storefront cart API as the current session’s user and cart, for front ends that don’t use OAuth. Signed-in customers can also manage their address book there with Craft’s `save_Address` and `deleteAddress` mutations.
 - The storefront cart API now uses the session’s cart on Craft’s `graphql/api` action, for front ends whose domains are listed in the `statefulDomains` config setting. ([craftcms/cms#21627](https://github.com/craftcms/cms/pull/21627))
+- Added `example-templates-2/`, example templates that list products and change the cart with Craft’s GraphQL API via the `statefulDomains` config setting, sign customers in, and send them to the hosted checkout to pay. It includes `headless.html`, a single-page storefront on another origin that signs customers in with Craft’s session via the new `statefulDomains` config setting.
 
 ### Extensibility
 
@@ -85,6 +94,17 @@
 - Added `craft\commerce\helpers\Gql::canQueryOrders()`.
 - Added `craft\commerce\helpers\Gql::storefrontSchema()`.
 - Added `craft\commerce\helpers\Gql::getQueryableProductTypeIds()`.
+- Added `craft\commerce\helpers\Purchasable::thumbnailAsset()` and `thumbnailUrl()`.
+- Added `craft\commerce\base\CheckoutGatewayInterface`, which gateways implement to take payments in the hosted checkout.
+- Added `craft\commerce\base\CheckoutAddressGatewayInterface`, which gateways implement to collect addresses with their own UI in the hosted checkout.
+- `craft\commerce\gateways\Dummy` and `craft\commerce\gateways\Manual` now implement `CheckoutGatewayInterface`.
+- Added `craft\commerce\models\Checkout`.
+- Added `craft\commerce\controllers\CheckoutController`.
+- Added `craft\commerce\controllers\CheckoutsController`.
+- Added `craft\commerce\elements\conditions\orders\CheckoutOrderCondition`.
+- Added `craft\commerce\records\Checkout`.
+- Added `craft\commerce\services\Checkout`, which issues cart-scoped checkout tokens and runs the checkout GraphQL API.
+- Added `craft\commerce\services\Checkouts`, and `craft\commerce\Plugin::getCheckout()` and `getCheckouts()`.
 - Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 - Added `craft\commerce\elements\db\OrderQuery::lineItemSku()`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 

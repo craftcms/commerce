@@ -8,10 +8,12 @@
 namespace craft\commerce\gateways;
 
 use Craft;
+use craft\commerce\base\CheckoutGatewayInterface;
 use craft\commerce\base\Plan;
 use craft\commerce\base\RequestResponseInterface;
 use craft\commerce\base\SubscriptionGateway;
 use craft\commerce\base\SubscriptionResponseInterface;
+use craft\commerce\elements\Order;
 use craft\commerce\elements\Subscription;
 use craft\commerce\models\payments\BasePaymentForm;
 use craft\commerce\models\payments\CreditCardPaymentForm;
@@ -24,6 +26,7 @@ use craft\commerce\models\subscriptions\DummyPlan;
 use craft\commerce\models\subscriptions\SubscriptionForm;
 use craft\commerce\models\subscriptions\SwitchPlansForm;
 use craft\commerce\models\Transaction;
+use craft\commerce\web\assets\checkout\CheckoutAsset;
 use craft\elements\User;
 use craft\helpers\StringHelper;
 use craft\web\Response as WebResponse;
@@ -37,8 +40,45 @@ use yii\base\NotSupportedException;
  * @author Pixel & Tonic, Inc. <support@pixelandtonic.com>
  * @since 2.0
  */
-class Dummy extends SubscriptionGateway
+class Dummy extends SubscriptionGateway implements CheckoutGatewayInterface
 {
+    /**
+     * @inheritdoc
+     */
+    public function getCheckoutModuleUrl(): string
+    {
+        return CheckoutAsset::moduleUrl('gateways/dummy.js');
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function getCheckoutConfig(Order $order): array
+    {
+        // Prefills a card that pays, as the payment form does
+        if (!Craft::$app->getConfig()->getGeneral()->devMode) {
+            return [];
+        }
+
+        return [
+            'testCard' => [
+                'firstName' => 'Jenny',
+                'lastName' => 'Andrews',
+                'number' => '4242424242424242',
+                'expiry' => '01/' . date('Y', strtotime('+1 year')),
+                'cvv' => '123',
+            ],
+        ];
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function getCheckoutPaymentAction(Transaction $transaction): ?array
+    {
+        return null;
+    }
+
     /**
      * @inheritdoc
      */

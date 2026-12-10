@@ -1,0 +1,71 @@
+{#
+Common layout for the GraphQL example templates.
+
+Pages load products and change the cart with Craft’s GraphQL API (`actions/graphql/api`) instead of the
+`commerce/cart/*` controller actions. The site’s domain must be listed in the `statefulDomains` config setting.
+
+The folder these templates live in is worked out from the template path,
+so they work wherever you copy them in your `templates/` folder.
+#}
+{% set shopPath = _self|split('/')|first %}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  <title>{{ siteName ~ ' Shop' }}</title>
+  <link href="https://unpkg.com/tailwindcss@^2/dist/tailwind.min.css" rel="stylesheet">
+  {{ include(shopPath ~ '/_private/storefront-js') }}
+</head>
+<body class="relative text-gray-800 flex flex-col min-h-screen leading-relaxed">
+<header>
+  <div class="bg-gray-900">
+    <div class="container mx-auto p-6 flex items-center justify-between">
+      <h1 class="text-3xl">
+        <a href="{{ siteUrl(shopPath) }}" class="text-white">{{ siteName ~ ' Shop' }}</a>
+      </h1>
+      <span class="text-xs uppercase tracking-wider text-gray-400">{{ 'GraphQL example'|t }}</span>
+    </div>
+  </div>
+  <div class="bg-gray-100">
+    <div class="container mx-auto px-6 py-3 flex items-center">
+      <a href="{{ siteUrl(shopPath) }}" class="mr-6 text-blue-600 hover:text-blue-800">{{ 'Products'|t }}</a>
+      <a href="{{ siteUrl(shopPath ~ '/cart') }}" class="text-blue-600 hover:text-blue-800">
+        {{ 'Cart'|t }} (<span data-cart-qty>0</span>)
+      </a>
+      <a href="{{ siteUrl(shopPath ~ '/account') }}" class="ml-auto text-sm text-blue-600 hover:text-blue-800">
+        {{- currentUser ? currentUser.email : 'Sign in'|t -}}
+      </a>
+    </div>
+  </div>
+</header>
+
+<div id="main" class="flex-grow">
+  {# Filled in by Storefront.flash() #}
+  <div data-flash class="hidden text-white">
+    <div class="container mx-auto px-6 py-4" data-flash-message></div>
+  </div>
+
+  {# Notices Commerce adds when it changes the cart, such as a removed coupon or an adjusted quantity #}
+  <div data-cart-notices class="hidden bg-blue-400 text-white">
+    <div class="container mx-auto px-6 py-4 relative">
+      <span>{{ 'Cart Notices'|t }}</span>
+      <ul data-cart-notices-list></ul>
+      <button type="button" data-cart-notices-dismiss class="absolute mt-4 mr-4 top-0 right-0 text-sm bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded">
+        {{- 'Dismiss'|t -}}
+      </button>
+    </div>
+  </div>
+
+  <div class="container mx-auto p-6">
+    {% block main %}{% endblock %}
+  </div>
+</div>
+
+<footer class="bg-gray-100">
+  <div class="container mx-auto p-6 text-sm text-gray-500">
+    {{ 'Every cart change on these pages is a GraphQL mutation. Open your browser’s network panel to see them.'|t }}
+  </div>
+</footer>
+</body>
+</html>
