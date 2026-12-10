@@ -16,14 +16,17 @@ use craft\commerce\controllers\OrdersController;
 use craft\commerce\elements\Order;
 use craft\commerce\events\RegisterAvailableShippingMethodsEvent;
 use craft\commerce\models\InventoryFulfillmentLevel;
+use craft\commerce\models\Store;
 use craft\commerce\Plugin;
 use craft\commerce\services\Inventory;
 use craft\commerce\services\ShippingMethods;
+use craft\commerce\services\Stores;
 use craft\elements\User;
 use craft\helpers\Json;
 use craft\web\Request;
 use craftcommercetests\fixtures\CustomerFixture;
 use craftcommercetests\fixtures\OrdersFixture;
+use craftcommercetests\fixtures\PaymentCurrenciesFixture;
 use Illuminate\Support\Collection;
 use UnitTester;
 use yii\base\Event;
@@ -67,6 +70,9 @@ class OrdersControllerTest extends Unit
         return [
             'customer' => [
                 'class' => CustomerFixture::class,
+            ],
+            'payment-currencies' => [
+                'class' => PaymentCurrenciesFixture::class,
             ],
             'orders' => [
                 'class' => OrdersFixture::class,
@@ -226,6 +232,41 @@ class OrdersControllerTest extends Unit
         foreach ($keys as $key) {
             self::assertArrayHasKey($key, array_shift($response->data['counts']));
         }
+    }
+
+    public function testPaymentAmountDataUsesOrderStore(): void
+    {
+        $plugin = Plugin::getInstance();
+        $stores = $plugin->getStores();
+        $order = $this->tester->grabFixture('orders')->getElement('completed-new');
+
+        // The current site belongs to a JPY store without the order's payment currencies.
+        $currentStore = new Store();
+        $currentStore->id = 999;
+        $currentStore->setCurrency('JPY');
+
+        $this->request->getHeaders()->set('Accept', 'application/json');
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        Craft::$app->getRequest()->setBodyParams([
+            'orderId' => $order->id,
+            'paymentCurrency' => 'AUD',
+            'paymentAmount' => '13.00',
+            'locale' => 'en-US',
+        ]);
+
+        try {
+            $plugin->set('stores', $this->make(Stores::class, [
+                'getCurrentStore' => $currentStore,
+            ]));
+
+            $response = $this->controller->runAction('payment-amount-data');
+        } finally {
+            $plugin->set('stores', $stores);
+            unset($_SERVER['REQUEST_METHOD']);
+        }
+
+        self::assertSame(200, $response->statusCode);
+        self::assertSame(10.0, $response->data['baseCurrencyPaymentAmount']);
     }
 
     public function testUpdateOrderAddressRejectsInvalidAddressType(): void
