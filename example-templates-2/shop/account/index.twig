@@ -2,9 +2,6 @@
 {#
 Signs customers in and out, and registers them, with Craft’s `users/*` actions. Craft’s GraphQL API has no
 login mutation. Once signed in, the storefront cart API runs as the customer, so the cart page shows their cart.
-
-The site’s `loginPath` config setting can point here. Then Craft sends signed-out customers here when an app
-asks them to authorize it with OAuth, and back to the app once they sign in.
 #}
 
 {% set defaultReturnUrl = siteUrl(craft.app.config.general.getPostLoginRedirect()) %}

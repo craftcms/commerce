@@ -15,17 +15,15 @@ These templates do what the Twig example templates in `example-templates/` do fo
 
 ## How the requests work
 
-The templates post to `actions/commerce/storefront/graphql`, the session endpoint for the cart API. It works like the cart controller:
+The templates post every query and mutation to Craft's GraphQL API at `actions/graphql/api`, with the session cookie and a CSRF token in an `X-CSRF-Token` header. Add the site's own domain to the `statefulDomains` config setting, such as `->statefulDomains(['shop.example.com'])`, so Craft runs those requests with the session. Then the API works like the cart controller:
 
 - It uses the session's cart, so these templates share a cart with the Twig example templates.
-- It acts as the signed-in user, if there is one.
-- It needs a CSRF token, which `_private/storefront-js.twig` sends in an `X-CSRF-Token` header.
+- Signed-in customers with the **Access the authenticated GraphQL API** permission get their own schema: their cart, their address book, and products at their own catalog prices.
+- Guests get the public schema. Enable its **Carts** permissions, and **View product type** for each product type (**Settings** → **GraphQL** → **Schemas** → **Public Schema**). Until then, the product pages show an error saying so.
 
-The endpoint works whether or not the site has enabled GraphQL or set up any schemas.
+Until the domain is in `statefulDomains`, the pages show a message saying so.
 
-Products come from Craft's public schema at `actions/graphql/api` instead, with no cookies, so guests see guest prices and the results can be cached. Enable **View product type** for each product type on the public schema (**Settings** → **GraphQL** → **Schemas** → **Public Schema**). Until then, the product pages show an error saying so.
-
-Headless front ends use the same queries and mutations through Craft's `/api` endpoint instead, passing the cart `number` to each mutation for guests. `headless.html` shows how (see below).
+Headless front ends on another domain use the same API, passing the cart `number` to each mutation for guests. `headless.html` shows how (see below).
 
 `_private/storefront-js.twig` holds the whole GraphQL client: one function per mutation, each written out as a plain GraphQL document.
 

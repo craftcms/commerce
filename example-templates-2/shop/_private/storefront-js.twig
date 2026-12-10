@@ -1,12 +1,10 @@
 {#
 A small GraphQL client for the example pages.
 
-Products come from Craft’s public GraphQL schema (`actions/graphql/api`). Those requests send no cookies or
-CSRF token, so any storefront or CDN can make them.
-
-The cart comes from Commerce’s storefront cart API at `actions/commerce/storefront/graphql`, which runs as the
-current session: it uses the session’s cart (so these pages share a cart with the Twig example templates) and
-the signed-in user, and needs a CSRF token like any other front-end POST request.
+Every request goes to Craft’s GraphQL API (`actions/graphql/api`) with the session cookie and a CSRF token. When
+this site’s domain is listed in the `statefulDomains` config setting, Craft runs those requests with the session:
+they use the session’s cart (so these pages share a cart with the Twig example templates). Signed-in customers with
+the “Access the GraphQL API” permission get their own schema and catalog prices; everyone else uses the public schema.
 
 Every function returns the mutation payload, `{ cart, userErrors }`, and announces the updated cart
 with a `storefront:cart` event so the page can re-render.
@@ -14,11 +12,13 @@ with a `storefront:cart` event so the page can re-render.
 <script>
 window.Storefront = (() => {
   const config = {{ {
-    endpoint: actionUrl('commerce/storefront/graphql'),
-    publicEndpoint: actionUrl('graphql/api'),
+    endpoint: actionUrl('graphql/api'),
     csrfToken: craft.app.request.csrfToken,
     isGuest: currentUser is null,
     productsUnavailable: 'The public GraphQL schema can’t read products. Go to Settings → GraphQL → Schemas → Public Schema and enable “View product type” for each product type.'|t,
+    statefulDomainsMissing: craft.app.config.general.statefulDomains is empty
+      ? 'Add this site’s domain to the `statefulDomains` config setting, so GraphQL requests can use your cart.'|t
+      : null,
   }|json_encode|raw }};
 
   // Everything the example pages show about a cart
@@ -54,29 +54,14 @@ window.Storefront = (() => {
     });
     const json = await response.json();
     if (json.errors?.length) {
-      throw new Error(json.errors[0].message);
-    }
-    return json.data;
-  }
-
-  /**
-   * Sends a query to Craft’s public schema, without the session. Products need the public schema’s
-   * “Product Types” query permission.
-   */
-  async function publicQuery(document, variables = {}) {
-    const response = await fetch(config.publicEndpoint, {
-      method: 'POST',
-      credentials: 'omit',
-      headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-      body: JSON.stringify({query: document, variables}),
-    });
-    const json = await response.json();
-    if (json.errors?.length) {
       // Fields the schema doesn’t include don’t exist in it, so this is how a missing permission shows up
       if (json.errors.some(e => /^Cannot query field "product(s|Count)?" on type "Query"/.test(e.message))) {
         throw new Error(config.productsUnavailable);
       }
       throw new Error(json.errors[0].message);
+    }
+    if (!response.ok) {
+      throw new Error(json.message ?? response.statusText);
     }
     return json.data;
   }
@@ -94,7 +79,7 @@ window.Storefront = (() => {
 
   /** A page of products matching an optional search, and how many match in total. */
   function getProducts({search = null, limit = 6, offset = 0} = {}) {
-    return publicQuery(`
+    return query(`
       query Products($search: String, $limit: Int, $offset: Int) {
         products(search: $search, limit: $limit, offset: $offset) { ...ProductFields }
         productCount(search: $search)
@@ -103,7 +88,7 @@ window.Storefront = (() => {
 
   /** The product with the given slug, or null. */
   async function getProduct(slug) {
-    const {product} = await publicQuery(`
+    const {product} = await query(`
       query Product($slug: [String]) {
         product(slug: $slug) { ...ProductFields }
       }` + PRODUCT_FIELDS, {slug: [slug]});
@@ -275,13 +260,16 @@ window.Storefront = (() => {
   });
 
   document.addEventListener('DOMContentLoaded', () => {
+    if (config.statefulDomainsMissing) {
+      flash(config.statefulDomainsMissing, true);
+    }
     getCart().catch(e => flash(e.message, true));
     const dismiss = document.querySelector('[data-cart-notices-dismiss]');
     dismiss.addEventListener('click', () => run(dismiss, clearNotices, 'Notices dismissed.'));
   });
 
   return {
-    config, query, publicQuery, getProducts, getProduct, getCart, addLines, updateLines, removeLines, updateCouponCode, updateEmail,
+    config, query, getProducts, getProduct, getCart, addLines, updateLines, removeLines, updateCouponCode, updateEmail,
     updateShippingAddress, updateEstimatedShippingAddress, clearNotices, updateShippingMethod, updateGateway,
     money, esc, flash, run,
   };

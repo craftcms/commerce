@@ -1,8 +1,8 @@
 {#
 Common layout for the GraphQL example templates.
 
-Pages load products from Craft’s public GraphQL schema, and change the cart with the storefront cart API
-(`actions/commerce/storefront/graphql`) instead of the `commerce/cart/*` controller actions.
+Pages load products and change the cart with Craft’s GraphQL API (`actions/graphql/api`) instead of the
+`commerce/cart/*` controller actions. The site’s domain must be listed in the `statefulDomains` config setting.
 
 The folder these templates live in is worked out from the template path,
 so they work wherever you copy them in your `templates/` folder.
