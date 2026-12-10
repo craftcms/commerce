@@ -35,7 +35,8 @@
 - The hosted checkout shows line items’ thumbnails, using the “Thumbnail Source” of their variant’s field layout, or of their product’s if the variant doesn’t have one.
 - Added a storefront cart GraphQL API, enabled via new per-store “Carts” schema components meant for the public schema. It adds the `cart` and `currentCart` queries, a `Cart` type, and the `cartCreate`, `cartLinesAdd`, `cartLinesUpdate`, `cartLinesRemove`, `cartCouponCodeUpdate`, `cartEmailUpdate`, `cartAddressesUpdate`, `cartNoticesClear`, `cartShippingMethodUpdate`, `cartGatewayUpdate`, and `cartFieldsUpdate` mutations, which return the cart along with any `userErrors`. Guest carts can be used by anyone with their number; carts that belong to a customer with an account can only be used by that customer.
 - Added the `commerce/storefront/graphql` action, which runs the storefront cart API as the current session’s user and cart, for front ends that don’t use OAuth. Signed-in customers can also manage their address book there with Craft’s `save_Address` and `deleteAddress` mutations.
-- Added `example-templates-2/`, example templates that list products and change the cart with GraphQL, sign customers in, and send them to the hosted checkout to pay. It includes `headless.html`, a single-page storefront on another origin that signs customers in with Craft’s session via the new `statefulDomains` config setting.
+- The storefront cart API now uses the session’s cart on Craft’s `graphql/api` action, for front ends whose domains are listed in the `statefulDomains` config setting. ([craftcms/cms#21627](https://github.com/craftcms/cms/pull/21627))
+- Added `example-templates-2/`, example templates that list products and change the cart with Craft’s GraphQL API via the `statefulDomains` config setting, sign customers in, and send them to the hosted checkout to pay. It includes `headless.html`, a single-page storefront on another origin that signs customers in with Craft’s session via the new `statefulDomains` config setting.
 
 ### Extensibility
 
@@ -106,6 +107,12 @@
 - Added `craft\commerce\services\Checkouts`, and `craft\commerce\Plugin::getCheckout()` and `getCheckouts()`.
 - Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 - Added `craft\commerce\elements\db\OrderQuery::lineItemSku()`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
+
+### Deprecated
+
+- Deprecated the `commerce/storefront/graphql` action. Craft’s `graphql/api` action with the `statefulDomains` config setting should be used instead. ([craftcms/cms#21627](https://github.com/craftcms/cms/pull/21627))
+- Deprecated `craft\commerce\controllers\StorefrontController`.
+- Deprecated `craft\commerce\helpers\Gql::storefrontSchema()`.
 
 ### System
 
