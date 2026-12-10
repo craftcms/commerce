@@ -1,5 +1,9 @@
 # Release Notes for Craft Commerce
 
+## Unreleased
+
+- Fixed a bug where the payment modal in the control panel converted partial payment amounts using the current store’s payment currencies, rather than the order’s store.
+
 ## 5.7.10 - 2026-12-10
 
 - Added the “Require customer to be logged in” setting to catalog pricing rules.

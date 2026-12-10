@@ -1436,7 +1436,9 @@ JS, []);
         $paymentAmount = MoneyHelper::toMoney(['value' => $paymentAmount, 'currency' => $baseCurrency, 'locale' => $locale]);
         $paymentAmount = MoneyHelper::toDecimal($paymentAmount);
 
-        $baseCurrencyPaymentAmount = $paymentCurrencies->convertCurrency((float)$paymentAmount, $paymentCurrency, $baseCurrency);
+        $paymentCurrencyTeller = Plugin::getInstance()->getCurrencies()->getTeller($paymentCurrency);
+        $baseCurrencyMoney = $paymentCurrencies->convertAmount($paymentCurrencyTeller->convertToMoney($paymentAmount), $baseCurrency, $order->getStore()->id);
+        $baseCurrencyPaymentAmount = (float)$order->getTeller()->convertToString($baseCurrencyMoney);
         $baseCurrencyPaymentAmountAsCurrency = Craft::t('commerce', 'Pay {amount} of {currency} on the order.', ['amount' => Currency::formatAsCurrency($baseCurrencyPaymentAmount, $baseCurrency), 'currency' => $baseCurrency]);
 
         $outstandingBalance = $order->outstandingBalance;
