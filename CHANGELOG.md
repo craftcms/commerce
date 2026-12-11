@@ -23,7 +23,7 @@
 - Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
 - Fixed a bug where shipping methods from an order’s store could be missing when working with the order from another store’s site, such as when editing a completed order in the control panel. ([#4512](https://github.com/craftcms/commerce/pull/4512))
 - Fixed a bug where partial payment amounts on orders from other stores used the current store’s payment currencies. ([#4504](https://github.com/craftcms/commerce/pull/4504))
-- Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. (GHSA-fq7x-r2p3-q6vp)
+- Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. ([GHSA-fq7x-r2p3-q6vp](https://github.com/craftcms/commerce/security/advisories/GHSA-fq7x-r2p3-q6vp))
 - Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) RCE vulnerability. (GHSA-8xqr-4pr2-cwwr)
 - Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-5rm2-3vrr-mqcp, GHSA-hhxx-m8gw-q8w4, GHSA-rfrf-g467-qm82, GHSA-j949-mc34-pp8h, GHSA-264r-5gjh-r683)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) CSRF vulnerability. (GHSA-j4cf-j9q4-q925)
