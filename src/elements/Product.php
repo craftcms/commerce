@@ -1457,6 +1457,16 @@ JS, [
     {
         if ($handle == 'variants') {
             /** @var Variant[] $elements */
+            foreach ($elements as $variant) {
+                if ($variant->primaryOwnerId === $this->id) {
+                    $variant->setPrimaryOwner($this);
+                }
+
+                if ($variant->ownerId === $this->id) {
+                    $variant->setOwner($this);
+                }
+            }
+
             $this->setVariants($elements);
         } else {
             parent::setEagerLoadedElements($handle, $elements, $plan);
