@@ -1,5 +1,10 @@
 # Release Notes for Craft Commerce
 
+## Unreleased
+
+- Fixed a bug where shipping categories, shipping methods, and shipping zones couldn’t be deleted from stores other than the current one. ([#4514](https://github.com/craftcms/commerce/pull/4514))
+- Fixed an error that could occur when accessing a line item’s shipping category for an order from another store. ([#4514](https://github.com/craftcms/commerce/pull/4514))
+
 ## 5.7.10 - 2026-12-10
 
 - Added the “Require customer to be logged in” setting to catalog pricing rules.
