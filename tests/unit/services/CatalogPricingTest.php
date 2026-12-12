@@ -392,6 +392,8 @@ class CatalogPricingTest extends Unit
     private function _vipRuleConfig(): array
     {
         return array_merge($this->_percentOffRuleConfig('VIP 10% off'), [
+            // These tests look up prices for users who aren't logged in, so the rule can't require a login
+            'requireCustomerLogin' => false,
             '_conditionRules' => [
                 'customerCondition' => [
                     [

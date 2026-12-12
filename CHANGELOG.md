@@ -2,13 +2,39 @@
 
 ## Unreleased
 
-- Improved the performance of inventory level queries on MySQL. ([#4494](https://github.com/craftcms/commerce/issues/4494))
-- Fixed a bug where line item prices, promotional amounts, and subtotals were rounded using the current store’s currency instead of the order’s currency.
-- Fixed a bug where per item discounts were rounded using the current store’s currency instead of the order’s currency.
-- Fixed a bug where shipping methods from an order’s store could be missing when working with the order from another store’s site, such as when editing a completed order in the control panel.
-- Fixed a bug where partial payment amounts on orders from other stores used the current store’s payment currencies. ([#4504](https://github.com/craftcms/commerce/pull/4504))
-- Fixed bugs where catalog pricing rules with customer conditions could apply to the wrong customers, and rules that hadn’t started yet could lose their prices. ([#4515](https://github.com/craftcms/commerce/pull/4515))
 - Fixed a bug where links in the HTML versions of the default PDF download and cart recovery emails were double-encoded. ([#4506](https://github.com/craftcms/commerce/issues/4506))
+
+## 5.7.10 - 2026-12-10
+
+- Added the “Require customer to be logged in” setting to catalog pricing rules.
+- Added the “Must be signed in” setting to the “Customer” rule in gateway conditions.
+- Shipping method and shipping rule customer conditions now offer the “Signed In” rule.
+- Sales limited to user groups now only apply to logged-in customers.
+- Catalog pricing rules with customer conditions no longer apply to everyone when they stop matching any customers.
+- When a customer logs in and a previous cart is restored for them, the cart now gets a new cart number.
+- Improved the performance of inventory level queries on MySQL. ([#4494](https://github.com/craftcms/commerce/issues/4494))
+- Per-user discount limits now only apply to logged-in customers on control panel requests, unless the current user has the “Access the control panel” and “Manage orders” permissions.
+- Updating an order’s fulfillment now requires permission to edit the order, and only accepts the order’s own line items, inventory items, and locations.
+- The “Set default variant” element action is now only available to users who can view and save the variant’s product.
+- Reordering sales and adding purchasables to a sale now require the “Edit sales” permission.
+- Reordering discounts now requires the “Edit discounts” permission.
+- Shipping rules can now only be saved, reordered, or deleted by users who can manage the store they belong to, and a shipping rule’s shipping method must belong to the submitted store.
+- Store management save actions now return a 404 when an existing record’s ID doesn’t belong to the posted store, rather than moving it to that store.
+- `commerce/orders/*` actions now require a control panel request. (GHSA-98x9-65ph-m8gq)
+- `craft\commerce\services\Payments::refundTransaction()` now throws a `RefundException` if the amount is negative, exceeds the transaction’s remaining refundable amount, or if nothing is left to refund. (GHSA-rh22-67xh-j2qh)
+- Fixed bugs where catalog pricing rules with customer conditions could apply to the wrong customers, and rules that hadn’t started yet could lose their prices. ([#4515](https://github.com/craftcms/commerce/pull/4515))
+- Fixed a bug where line item prices, promotional amounts, and subtotals were rounded using the current store’s currency instead of the order’s currency. ([#4498](https://github.com/craftcms/commerce/pull/4498))
+- Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a bug where shipping methods from an order’s store could be missing when working with the order from another store’s site, such as when editing a completed order in the control panel. ([#4512](https://github.com/craftcms/commerce/pull/4512))
+- Fixed a bug where partial payment amounts on orders from other stores used the current store’s payment currencies. ([#4504](https://github.com/craftcms/commerce/pull/4504))
+- Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. ([GHSA-fq7x-r2p3-q6vp](https://github.com/craftcms/commerce/security/advisories/GHSA-fq7x-r2p3-q6vp))
+- Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) RCE vulnerability. (GHSA-8xqr-4pr2-cwwr)
+- Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-5rm2-3vrr-mqcp, GHSA-hhxx-m8gw-q8w4, GHSA-rfrf-g467-qm82, GHSA-j949-mc34-pp8h, GHSA-264r-5gjh-r683)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) CSRF vulnerability. (GHSA-j4cf-j9q4-q925)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) information disclosure vulnerability. (GHSA-98x9-65ph-m8gq)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) TOCTOU race condition vulnerability. (GHSA-rh22-67xh-j2qh)
+- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-4xpm-mwhj-hrj8)
+- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) session fixation vulnerability. (GHSA-573h-88w5-5pm4)
 
 ## 5.7.9 - 2026-11-18
 
@@ -22,6 +48,7 @@
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-98wq-3mvx-6jvv)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-grgh-r768-2cxf)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-ch56-6g32-55wc)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-f2w2-mq53-5v2w)
 
 ## 5.7.8 - 2026-11-04
 

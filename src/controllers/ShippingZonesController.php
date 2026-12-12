@@ -20,6 +20,7 @@ use Twig\Error\SyntaxError;
 use yii\base\Exception;
 use yii\web\BadRequestHttpException;
 use yii\web\HttpException;
+use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
@@ -154,6 +155,12 @@ JS;
         $shippingZone->id = $this->request->getBodyParam('shippingZoneId');
         $shippingZone->storeId = $this->request->getBodyParam('storeId');
         $this->requireStoreAccess($shippingZone->storeId);
+
+        // An existing shipping zone has to belong to the posted store, so another store's shipping zone can't be edited or moved
+        if ($shippingZone->id && !Plugin::getInstance()->getShippingZones()->getShippingZoneById((int)$shippingZone->id, $shippingZone->storeId)) {
+            throw new NotFoundHttpException('Shipping zone not found');
+        }
+
         $shippingZone->name = $this->request->getBodyParam('name');
         $shippingZone->description = $this->request->getBodyParam('description');
         $shippingZone->setCondition($this->request->getBodyParam('condition'));
