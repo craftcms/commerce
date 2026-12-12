@@ -1412,7 +1412,7 @@ class Plugin extends BasePlugin
     {
         return "Hello,\n\n" .
             "You requested a PDF download for your order. Click the link below to download your PDF:\n\n" .
-            "[Download PDF]({{ link }})\n\n" .
+            "[Download PDF]({{ link|raw }})\n\n" .
             "**Please note:** This link will expire for security purposes.\n\n" .
             "Thank you!";
     }
@@ -1426,7 +1426,7 @@ class Plugin extends BasePlugin
     {
         return "Hello,\n\n" .
             "You requested a link to recover your shopping cart. Click the link below to continue shopping:\n\n" .
-            "[Recover My Cart]({{ link }})\n\n" .
+            "[Recover My Cart]({{ link|raw }})\n\n" .
             "**Please note:** This link will expire for security purposes.\n\n" .
             "Thank you!";
     }

@@ -1,5 +1,9 @@
 # Release Notes for Craft Commerce
 
+## Unreleased
+
+- Fixed a bug where links in the HTML versions of the default PDF download and cart recovery emails were double-encoded. ([#4506](https://github.com/craftcms/commerce/issues/4506))
+
 ## 5.7.10 - 2026-12-10
 
 - Added the “Require customer to be logged in” setting to catalog pricing rules.
