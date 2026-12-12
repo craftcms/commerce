@@ -17,4 +17,13 @@ use craft\elements\conditions\users\UserCondition;
  */
 class ShippingMethodCustomerCondition extends UserCondition
 {
+    /**
+     * @inheritdoc
+     */
+    protected function selectableConditionRules(): array
+    {
+        return array_merge(parent::selectableConditionRules(), [
+            SignedInConditionRule::class,
+        ]);
+    }
 }

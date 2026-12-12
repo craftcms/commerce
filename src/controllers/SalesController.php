@@ -241,6 +241,7 @@ class SalesController extends BaseStoreManagementController
     {
         $this->requirePostRequest();
         $this->requireAcceptsJson();
+        $this->requirePermission('commerce-editSales');
 
         $ids = Json::decode($this->request->getRequiredBodyParam('ids'));
         if (!Plugin::getInstance()->getSales()->reorderSales($ids)) {
@@ -380,6 +381,7 @@ class SalesController extends BaseStoreManagementController
     {
         $this->requirePostRequest();
         $this->requireAcceptsJson();
+        $this->requirePermission('commerce-editSales');
         $ids = $this->request->getParam('ids', []);
         $saleId = $this->request->getParam('saleId');
 

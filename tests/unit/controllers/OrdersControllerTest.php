@@ -7,6 +7,7 @@
 
 namespace craftcommercetests\unit\controllers;
 
+use Codeception\Stub\Expected;
 use Codeception\Test\Unit;
 use Craft;
 use craft\commerce\base\ShippingMethodInterface;
@@ -15,15 +16,21 @@ use craft\commerce\controllers\OrdersController;
 use craft\commerce\elements\Order;
 use craft\commerce\events\RegisterAvailableShippingMethodsEvent;
 use craft\commerce\helpers\Currency;
+use craft\commerce\models\InventoryFulfillmentLevel;
 use craft\commerce\Plugin;
+use craft\commerce\services\Inventory;
 use craft\commerce\services\ShippingMethods;
 use craft\commerce\services\Stores;
+use craft\elements\User;
 use craft\helpers\Json;
 use craft\web\Request;
+use craftcommercetests\fixtures\CustomerFixture;
 use craftcommercetests\fixtures\OrdersFixture;
 use Illuminate\Support\Collection;
 use UnitTester;
 use yii\base\Event;
+use yii\web\BadRequestHttpException;
+use yii\web\ForbiddenHttpException;
 use yii\web\Response;
 
 /**
@@ -50,11 +57,19 @@ class OrdersControllerTest extends Unit
     protected Request $request;
 
     /**
+     * @var bool
+     */
+    private bool $_enableCsrfProtection;
+
+    /**
      * @return array
      */
     public function _fixtures(): array
     {
         return [
+            'customer' => [
+                'class' => CustomerFixture::class,
+            ],
             'orders' => [
                 'class' => OrdersFixture::class,
             ],
@@ -74,9 +89,28 @@ class OrdersControllerTest extends Unit
         );
         Craft::$app->getUser()->getIdentity()->password = '$2y$13$tAtJfYFSRrnOkIbkruGGEu7TPh0Ixvxq0r.XgWqIgNWuWpxpA7SxK';
 
-        $this->controller = new OrdersController('orders', Plugin::getInstance());
         $this->request = Craft::$app->getRequest();
         $this->request->enableCsrfValidation = false;
+        // `OrdersController::init()` requires a control panel request
+        $this->request->setIsCpRequest(true);
+        $this->controller = new OrdersController('orders', Plugin::getInstance());
+
+        // Control panel JSON responses add an `X-CSRF-Token` header, which needs request cookies
+        $generalConfig = Craft::$app->getConfig()->getGeneral();
+        $this->_enableCsrfProtection = $generalConfig->enableCsrfProtection;
+        $generalConfig->enableCsrfProtection = false;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    protected function _after(): void
+    {
+        $this->request->setIsCpRequest(null);
+        $this->request->getHeaders()->remove('X-Http-Method-Override');
+        Craft::$app->getConfig()->getGeneral()->enableCsrfProtection = $this->_enableCsrfProtection;
+
+        parent::_after();
     }
 
     public function testPurchasablesTable(): void
@@ -147,6 +181,35 @@ class OrdersControllerTest extends Unit
         }
 
         self::assertEquals('customer1@crafttest.com', $customer['email']);
+    }
+
+    public function testGetCustomerAddresses(): void
+    {
+        $customer = Craft::$app->getUsers()->getUserByUsernameOrEmail('customer1');
+        self::assertNotNull($customer);
+
+        $this->request->getHeaders()->set('Accept', 'application/json');
+        $this->request->setQueryParams(['id' => $customer->id]);
+
+        $response = $this->controller->runAction('get-customer-addresses');
+
+        self::assertEquals(200, $response->statusCode);
+        self::assertArrayHasKey('addresses', $response->data);
+        self::assertArrayHasKey('total', $response->data);
+    }
+
+    /**
+     * The site action route doesn't enforce `accessCp`, so the order editor's actions,
+     * including the customer lookups that expose user records and address books,
+     * must only be reachable from the control panel.
+     */
+    public function testRequiresCpRequest(): void
+    {
+        $this->request->setIsCpRequest(false);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->expectExceptionMessage('Request must be a control panel request');
+        new OrdersController('orders', Plugin::getInstance());
     }
 
     public function testGetIndexSourcesBadgeCounts(): void
@@ -348,6 +411,140 @@ class OrdersControllerTest extends Unit
         self::assertArrayHasKey('myCustomCarrier', $options);
         self::assertEquals('My Custom Carrier', $options['myCustomCarrier']['name']);
         self::assertEquals('myCustomCarrier', $options['myCustomCarrier']['handle']);
+    }
+
+    public function testFulfillDeniedWithoutEditOrdersPermission(): void
+    {
+        $this->_mockInventory(fulfilledQuantity: 0, expectExecute: false);
+        $this->_setOperator(['accessCp', 'commerce-manageOrders']);
+
+        $this->expectException(ForbiddenHttpException::class);
+        $this->_runFulfill(1);
+    }
+
+    public function testFulfillRejectsUnknownLineItem(): void
+    {
+        $this->_mockInventory(fulfilledQuantity: 0, expectExecute: false);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->_runFulfill(1, ['lineItemId' => 999999]);
+    }
+
+    public function testFulfillRejectsInventoryItemNotOnTheOrder(): void
+    {
+        $this->_mockInventory(fulfilledQuantity: 0, expectExecute: false);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->_runFulfill(1, ['inventoryItemId' => 999999]);
+    }
+
+    public function testFulfillRejectsUnfulfillingMoreThanFulfilled(): void
+    {
+        $this->_mockInventory(fulfilledQuantity: 2, expectExecute: false);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->_runFulfill(-3);
+    }
+
+    public function testFulfillRejectsRepeatedFulfillmentLevel(): void
+    {
+        $this->_mockInventory(fulfilledQuantity: 2, expectExecute: false);
+        $ids = $this->_fulfillmentLevelIds();
+        $row = [
+            'quantity' => -2,
+            'lineItemId' => $ids['lineItemId'],
+            'inventoryItemId' => $ids['inventoryItemId'],
+            'inventoryLocationId' => $ids['inventoryLocationId'],
+        ];
+
+        $this->request->getHeaders()->set('Accept', 'application/json');
+        $this->request->getHeaders()->set('X-Http-Method-Override', 'POST');
+        $this->request->setBodyParams(['fulfillment' => [$row, $row]]);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->controller->runAction('fulfill');
+    }
+
+    public function testFulfillAllowedWithEditOrdersPermission(): void
+    {
+        $this->_mockInventory(fulfilledQuantity: 0, expectExecute: true);
+        $this->_setOperator(['accessCp', 'commerce-manageOrders', 'commerce-editOrders']);
+
+        $response = $this->_runFulfill(1);
+
+        self::assertSame(200, $response->statusCode);
+    }
+
+    public function testUnfulfillAllowedUpToFulfilledQuantity(): void
+    {
+        $this->_mockInventory(fulfilledQuantity: 2, expectExecute: true);
+        $this->_setOperator(['accessCp', 'commerce-manageOrders', 'commerce-editOrders']);
+
+        $response = $this->_runFulfill(-2);
+
+        self::assertSame(200, $response->statusCode);
+    }
+
+    private function _fulfillmentLevelIds(): array
+    {
+        /** @var Order $order */
+        $order = $this->tester->grabFixture('orders')->getElement('completed-new');
+        $lineItem = $order->getLineItems()[0];
+
+        return [
+            'lineItemId' => $lineItem->id,
+            'orderId' => $order->id,
+            'inventoryItemId' => 1,
+            'inventoryLocationId' => Plugin::getInstance()->getInventoryLocations()->getAllInventoryLocations()->first()->id,
+        ];
+    }
+
+    private function _mockInventory(int $fulfilledQuantity, bool $expectExecute): void
+    {
+        $ids = $this->_fulfillmentLevelIds();
+        $level = new InventoryFulfillmentLevel([
+            'lineItemId' => $ids['lineItemId'],
+            'orderId' => $ids['orderId'],
+            'inventoryItemId' => $ids['inventoryItemId'],
+            'inventoryLocationId' => $ids['inventoryLocationId'],
+            'committedQuantity' => 5,
+            'outstandingCommittedQuantity' => 5 - $fulfilledQuantity,
+            'fulfilledQuantity' => $fulfilledQuantity,
+        ]);
+
+        Plugin::getInstance()->set('inventory', $this->make(Inventory::class, [
+            'getInventoryFulfillmentLevels' => fn() => collect([$level]),
+            'getFulfillableQuantity' => fn() => 10,
+            'executeInventoryMovements' => $expectExecute ? Expected::once(true) : Expected::never(),
+        ]));
+    }
+
+    private function _setOperator(array $permissions): void
+    {
+        /** @var User $operator */
+        $operator = $this->tester->grabFixture('customer')->getElement('customer2');
+        Craft::$app->getUserPermissions()->saveUserPermissions($operator->id, $permissions);
+        Craft::$app->getUser()->setIdentity($operator);
+    }
+
+    private function _runFulfill(int $quantity, array $overrides = []): ?Response
+    {
+        $ids = $this->_fulfillmentLevelIds();
+
+        $this->request->getHeaders()->set('Accept', 'application/json');
+        $this->request->getHeaders()->set('X-Http-Method-Override', 'POST');
+        $this->request->setBodyParams([
+            'fulfillment' => [
+                array_merge([
+                    'quantity' => $quantity,
+                    'lineItemId' => $ids['lineItemId'],
+                    'inventoryItemId' => $ids['inventoryItemId'],
+                    'inventoryLocationId' => $ids['inventoryLocationId'],
+                ], $overrides),
+            ],
+        ]);
+
+        return $this->controller->runAction('fulfill');
     }
 
     private function _buildOrderPayload(Order $order, array $overrides = []): array
