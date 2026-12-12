@@ -73,6 +73,14 @@ EOT;
             return false;
         }
 
+        // Changing the default variant modifies the product, so the user must be able to save it
+        $elementsService = Craft::$app->getElements();
+        $user = Craft::$app->getUser()->getIdentity();
+        if (!$elementsService->canView($product, $user) || !$elementsService->canSave($product, $user)) {
+            $this->setMessage(Craft::t('commerce', 'This action is not allowed for the current user.'));
+            return false;
+        }
+
         // Update product row
         Craft::$app->getDb()->createCommand()->update(
             Table::PRODUCTS,

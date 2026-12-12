@@ -12,6 +12,7 @@ use craft\base\conditions\BaseCondition;
 use craft\base\conditions\ConditionRuleInterface;
 use craft\commerce\base\CatalogPricingConditionRuleInterface;
 use craft\commerce\db\Table;
+use craft\commerce\Plugin;
 use craft\db\Query;
 use craft\helpers\ArrayHelper;
 use craft\helpers\Json;
@@ -115,14 +116,19 @@ class CatalogPricingCondition extends BaseCondition
         if ($customerRule = ArrayHelper::firstWhere($rules, fn(ConditionRuleInterface $rule) => $rule instanceof CatalogPricingCustomerConditionRule)) {
             /** @var CatalogPricingCustomerConditionRule $customerRule */
             // Sub query to figure out which catalog pricing rules are using user conditions
-            $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => (new Query())
+            $customerRulesQuery = (new Query())
                 ->select(['cpr.id as cprid'])
                 ->from([Table::CATALOG_PRICING_RULES . ' cpr'])
                 ->leftJoin([Table::CATALOG_PRICING_RULES_USERS . ' cpru'], '[[cpr.id]] = [[cpru.catalogPricingRuleId]]')
                 ->where(['[[cpru.userId]]' => $customerRule->customerId])
                 ->andWhere(['not', ['[[cpru.id]]' => null]])
-                ->groupBy(['[[cpr.id]]']),
-            ];
+                ->groupBy(['[[cpr.id]]']);
+
+            if (!Plugin::getInstance()->getCustomers()->isCurrentRequestForCustomer((int)$customerRule->customerId)) {
+                $customerRulesQuery->andWhere(['[[cpr.requireCustomerLogin]]' => false]);
+            }
+
+            $catalogPricingRuleIdWhere[] = ['catalogPricingRuleId' => $customerRulesQuery];
 
             foreach ($rules as $key => $rule) {
                 if ($rule instanceof CatalogPricingCustomerConditionRule) {

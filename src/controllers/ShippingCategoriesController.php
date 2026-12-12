@@ -21,6 +21,7 @@ use yii\base\Exception;
 use yii\base\InvalidConfigException;
 use yii\web\BadRequestHttpException;
 use yii\web\HttpException;
+use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
@@ -214,6 +215,12 @@ JS;
         $shippingCategory->id = $this->request->getBodyParam('shippingCategoryId');
         $shippingCategory->storeId = $this->request->getBodyParam('storeId');
         $this->requireStoreAccess($shippingCategory->storeId);
+
+        // An existing shipping category has to belong to the posted store, so another store's shipping category can't be edited or moved
+        if ($shippingCategory->id && !Plugin::getInstance()->getShippingCategories()->getShippingCategoryById((int)$shippingCategory->id, $shippingCategory->storeId)) {
+            throw new NotFoundHttpException('Shipping category not found');
+        }
+
         $shippingCategory->name = $this->request->getBodyParam('name');
         $shippingCategory->handle = $this->request->getBodyParam('handle');
         $shippingCategory->icon = $this->request->getBodyParam('icon');
