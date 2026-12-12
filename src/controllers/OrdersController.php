@@ -1443,7 +1443,7 @@ JS, []);
         $outstandingBalanceAsCurrency = $order->outstandingBalanceAsCurrency;
 
         $message = '';
-        if (Currency::round($baseCurrencyPaymentAmount) > Currency::round($outstandingBalance)) {
+        if (Currency::round($baseCurrencyPaymentAmount, $baseCurrency) > Currency::round($outstandingBalance, $baseCurrency)) {
             $baseCurrencyPaymentAmount = $outstandingBalance;
             $baseCurrencyPaymentAmountAsCurrency = Craft::t('commerce', 'Pay {amount} of {currency} on the order.', ['amount' => $outstandingBalanceAsCurrency, 'currency' => $baseCurrency]);
             $message = Craft::t('commerce', 'Order payment balance is {outstandingBalanceAsCurrency}. This is the maximum value that will be charged.', ['outstandingBalanceAsCurrency' => $outstandingBalanceAsCurrency]);
