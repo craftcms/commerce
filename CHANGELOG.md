@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed a bug where the control panel’s payment modal used the current store’s payment currencies for orders from other stores. ([#4516](https://github.com/craftcms/commerce/pull/4516))
+- Fixed a bug where the payment modal used the wrong store’s payment currencies. ([#4516](https://github.com/craftcms/commerce/pull/4516))
 
 ## 5.7.10 - 2026-12-10
 
