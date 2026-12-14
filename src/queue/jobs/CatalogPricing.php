@@ -35,7 +35,7 @@ class CatalogPricing extends BaseJob implements RetryableJobInterface
 
     /**
      * @var int|null The priority the job was queued with, carried over to any follow-up job
-     * @since 5.7.8
+     * @since 5.7.11
      */
     public ?int $priority = null;
 

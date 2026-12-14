@@ -327,7 +327,7 @@ class CatalogPricingRules extends Component
     /**
      * Clears the memoized catalog pricing rules.
      *
-     * @since 5.7.8
+     * @since 5.7.11
      */
     public function clearCaches(): void
     {

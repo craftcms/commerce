@@ -572,7 +572,7 @@ class CatalogPricing extends Component
      * doesn't drain the queued rows.
      *
      * @return void
-     * @since 5.7.8
+     * @since 5.7.11
      */
     public function flushBufferedCatalogPricingIds(): void
     {
@@ -765,7 +765,7 @@ class CatalogPricing extends Component
      * Returns whether any queue rows are waiting to be reserved.
      *
      * @return bool
-     * @since 5.7.8
+     * @since 5.7.11
      */
     public function hasUnreservedCatalogPricingQueueRows(): bool
     {
