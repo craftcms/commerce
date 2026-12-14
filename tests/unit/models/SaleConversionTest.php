@@ -1,0 +1,192 @@
+<?php
+/**
+ * @link https://craftcms.com/
+ * @copyright Copyright (c) Pixel & Tonic, Inc.
+ * @license https://craftcms.github.io/license/
+ */
+
+namespace craftcommercetests\unit\models;
+
+use Codeception\Test\Unit;
+use Craft;
+use craft\commerce\elements\conditions\purchasables\CatalogPricingRulePurchasableCategoryConditionRule;
+use craft\commerce\elements\conditions\purchasables\PurchasableConditionRule;
+use craft\commerce\elements\conditions\purchasables\PurchasableTypeConditionRule;
+use craft\commerce\elements\Variant;
+use craft\commerce\models\CatalogPricingRule;
+use craft\commerce\models\Sale;
+use craft\commerce\models\SaleConversion;
+use craft\commerce\Plugin;
+use craft\commerce\records\Sale as SaleRecord;
+use craft\elements\conditions\RelatedToConditionRule;
+use craft\elements\conditions\users\GroupConditionRule;
+use craftcommercetests\fixtures\ProductFixture;
+use craftcommercetests\fixtures\UserGroupsFixture;
+use UnitTester;
+
+/**
+ * @since 5.8.0
+ */
+class SaleConversionTest extends Unit
+{
+    protected UnitTester $tester;
+
+    public function _fixtures(): array
+    {
+        return [
+            'products' => ['class' => ProductFixture::class],
+            'userGroups' => ['class' => UserGroupsFixture::class],
+        ];
+    }
+
+    /**
+     * @dataProvider pricesMatchDataProvider
+     */
+    public function testConvertedRulesGiveTheSalePrice(array $saleConfig, array $skus): void
+    {
+        $variants = Variant::find()->sku(array_keys($skus))->indexBy('sku')->all();
+        if (isset($saleConfig['_skus'])) {
+            $saleConfig['purchasableIds'] = array_map(fn(string $sku) => $variants[$sku]->id, $saleConfig['_skus']);
+            unset($saleConfig['_skus']);
+        }
+        $sale = $this->_createSale($saleConfig);
+
+        $salePrices = [];
+        foreach ($variants as $sku => $variant) {
+            $salePrices[$sku] = Plugin::getInstance()->getSales()->getSalePriceForPurchasable($variant);
+            self::assertSame($skus[$sku], $salePrices[$sku] < $variant->basePrice, "$sku matches the sale");
+        }
+
+        $this->_convert($sale);
+
+        foreach (Variant::find()->sku(array_keys($skus))->indexBy('sku')->all() as $sku => $variant) {
+            self::assertEquals($skus[$sku] ? $salePrices[$sku] : null, $variant->getPromotionalPrice(), $sku);
+        }
+    }
+
+    public function pricesMatchDataProvider(): array
+    {
+        return [
+            'purchasables' => [
+                ['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, '_skus' => ['rad-hood']],
+                ['rad-hood' => true, 'hct-white' => false],
+            ],
+            'all purchasables to flat' => [
+                ['apply' => SaleRecord::APPLY_TO_FLAT, 'applyAmount' => -5, 'allPurchasables' => true],
+                ['rad-hood' => true, 'hct-white' => true],
+            ],
+            'by flat' => [
+                ['apply' => SaleRecord::APPLY_BY_FLAT, 'applyAmount' => -3.5, '_skus' => ['hct-white', 'hct-blue']],
+                ['rad-hood' => false, 'hct-white' => true, 'hct-blue' => true],
+            ],
+        ];
+    }
+
+    public function testConvertedRulesSkipPurchasablesThatArentPromotable(): void
+    {
+        $variant = Variant::find()->sku('rad-hood')->one();
+        $variant->promotable = false;
+        Craft::$app->getElements()->saveElement($variant, false);
+
+        $sale = $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'allPurchasables' => true]);
+        $rule = SaleConversion::create($sale, 1)->rules[0];
+
+        self::assertInstanceOf(PurchasableTypeConditionRule::class, $rule->getPurchasableCondition()->getConditionRules()[0]);
+        self::assertNotContains($variant->id, $rule->getPurchasableIds());
+        self::assertContains(Variant::find()->sku('hct-white')->one()->id, $rule->getPurchasableIds());
+    }
+
+    public function testCategorySaleBecomesPurchasableAndProductRules(): void
+    {
+        $sale = $this->_createSale([
+            'apply' => SaleRecord::APPLY_BY_PERCENT,
+            'applyAmount' => -0.2,
+            'allPurchasables' => true,
+            'allCategories' => false,
+            'categoryIds' => [$this->_productId('rad-hood')],
+            'categoryRelationshipType' => SaleRecord::CATEGORY_RELATIONSHIP_TYPE_SOURCE,
+            'allGroups' => false,
+            'userGroupIds' => [1000, 1001],
+        ]);
+
+        $conversion = SaleConversion::create($sale, 1);
+        [$purchasableRule, $productRule] = $conversion->rules;
+
+        $categoryRule = $purchasableRule->getPurchasableCondition()->getConditionRules()[0];
+        self::assertInstanceOf(CatalogPricingRulePurchasableCategoryConditionRule::class, $categoryRule);
+        self::assertSame(CatalogPricingRulePurchasableCategoryConditionRule::CATEGORY_RELATIONSHIP_TYPE_TARGET, $categoryRule->categoryRelationshipType);
+
+        $relatedToRule = $productRule->getProductCondition()->getConditionRules()[0];
+        self::assertInstanceOf(RelatedToConditionRule::class, $relatedToRule);
+        self::assertEquals($sale->getCategoryIds(), $relatedToRule->getElementIds());
+
+        foreach ($conversion->rules as $rule) {
+            /** @var GroupConditionRule $groupRule */
+            $groupRule = $rule->getCustomerCondition()->getConditionRules()[0];
+            self::assertEqualsCanonicalizing(['usergroup-1000-------------------uid', 'usergroup-1001-------------------uid'], $groupRule->getValues());
+            self::assertTrue($rule->requireCustomerLogin);
+            self::assertTrue($rule->enabled);
+        }
+
+        self::assertCount(1, $conversion->notes);
+    }
+
+    public function testSaleThatNeverAppliedBecomesDisabledRule(): void
+    {
+        $sale = $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'allPurchasables' => true, 'allGroups' => false]);
+
+        $conversion = SaleConversion::create($sale, 1);
+
+        self::assertFalse($conversion->rules[0]->enabled);
+        self::assertCount(1, $conversion->notes);
+    }
+
+    public function testTrashedPurchasablesAreDropped(): void
+    {
+        $kept = Variant::find()->sku('hct-white')->one();
+        $trashed = Variant::find()->sku('hct-blue')->one();
+        $sale = $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$kept->id, $trashed->id]]);
+        Craft::$app->getElements()->deleteElement($trashed);
+
+        $conversion = SaleConversion::create($sale, 1);
+
+        /** @var PurchasableConditionRule $purchasableRule */
+        $purchasableRule = $conversion->rules[0]->getPurchasableCondition()->getConditionRules()[0];
+        self::assertSame([$kept->id], $purchasableRule->getElementIds());
+        self::assertStringContainsString((string)$trashed->id, $conversion->notes[0]);
+    }
+
+    private function _createSale(array $config): Sale
+    {
+        $sale = new Sale(array_merge([
+            'name' => 'Test sale',
+            'enabled' => true,
+            'allGroups' => true,
+            'allPurchasables' => false,
+            'allCategories' => true,
+        ], array_diff_key($config, array_flip(['purchasableIds', 'categoryIds', 'userGroupIds']))));
+        $sale->setPurchasableIds($config['purchasableIds'] ?? []);
+        $sale->setCategoryIds($config['categoryIds'] ?? []);
+        $sale->setUserGroupIds($config['userGroupIds'] ?? []);
+
+        Plugin::getInstance()->getSales()->saveSale($sale);
+
+        return Plugin::getInstance()->getSales()->getSaleById($sale->id);
+    }
+
+    private function _convert(Sale $sale): void
+    {
+        $storeId = Plugin::getInstance()->getStores()->getPrimaryStore()->id;
+        array_map(
+            fn(CatalogPricingRule $rule) => Plugin::getInstance()->getCatalogPricingRules()->saveCatalogPricingRule($rule),
+            SaleConversion::create($sale, $storeId)->rules,
+        );
+        Plugin::getInstance()->getSales()->deleteSaleById($sale->id);
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+    }
+
+    private function _productId(string $sku): int
+    {
+        return Variant::find()->sku($sku)->one()->getOwnerId();
+    }
+}

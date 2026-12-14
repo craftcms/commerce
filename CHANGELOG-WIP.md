@@ -15,6 +15,7 @@
 ### Extensibility
 
 - Added `craft\commerce\utilities\Commerce6Ready`. ([#4416](https://github.com/craftcms/commerce/pull/4416))
+- Added `craft\commerce\models\SaleConversion`.
 - Added `craft\commerce\elements\conditions\purchasables\CatalogPricingRulePurchasableCategoryConditionRule::getElementType()`. ([#4416](https://github.com/craftcms/commerce/pull/4416))
 - Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 - Added `craft\commerce\elements\db\OrderQuery::lineItemSku()`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
