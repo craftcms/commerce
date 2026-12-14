@@ -234,7 +234,10 @@ class OrdersControllerTest extends Unit
         }
     }
 
-    public function testPaymentAmountDataUsesOrderStore(): void
+    /**
+     * @dataProvider paymentAmountDataUsesOrderStoreDataProvider
+     */
+    public function testPaymentAmountDataUsesOrderStore(string $paymentCurrency, string $paymentAmount, float $expected): void
     {
         $plugin = Plugin::getInstance();
         $stores = $plugin->getStores();
@@ -249,8 +252,8 @@ class OrdersControllerTest extends Unit
         $_SERVER['REQUEST_METHOD'] = 'POST';
         Craft::$app->getRequest()->setBodyParams([
             'orderId' => $order->id,
-            'paymentCurrency' => 'AUD',
-            'paymentAmount' => '13.00',
+            'paymentCurrency' => $paymentCurrency,
+            'paymentAmount' => $paymentAmount,
             'locale' => 'en-US',
         ]);
 
@@ -266,7 +269,15 @@ class OrdersControllerTest extends Unit
         }
 
         self::assertSame(200, $response->statusCode);
-        self::assertSame(10.0, $response->data['baseCurrencyPaymentAmount']);
+        self::assertSame($expected, $response->data['baseCurrencyPaymentAmount']);
+    }
+
+    public function paymentAmountDataUsesOrderStoreDataProvider(): array
+    {
+        return [
+            'other payment currency' => ['AUD', '13.00', 10.0],
+            'order currency' => ['USD', '7.50', 7.5],
+        ];
     }
 
     public function testUpdateOrderAddressRejectsInvalidAddressType(): void
