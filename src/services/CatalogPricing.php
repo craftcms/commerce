@@ -199,7 +199,9 @@ class CatalogPricing extends Component
             Console::stdout(PHP_EOL . 'Created ' . count($catalogPricing) . ' rule price data in ' . round($cprExecutionLength, 2) . ' seconds' . PHP_EOL);
         }
 
-        $this->setQueueProgress($queue, 40, 'Clearing existing catalog prices');
+        // Report progress outside the transaction: queue writes and reservation renewals made inside it would
+        // hold locks until it commits, and a failure in them would leave a half-run transaction behind
+        $this->setQueueProgress($queue, 40, 'Updating catalog prices');
         $transaction = Craft::$app->getDb()->beginTransaction();
         try {
             // Truncate the catalog pricing table
@@ -224,7 +226,6 @@ class CatalogPricing extends Component
 
             // If there are no specific catalog pricing rules passed in then copy the base prices into the catalog pricing table
             if (empty($catalogPricingRules)) {
-                $this->setQueueProgress($queue, 60, 'Copying base prices to catalog pricing');
                 $total = count($purchasableIds);
                 $baseStateTime = microtime(true);
                 $count = 1;
@@ -268,7 +269,6 @@ class CatalogPricing extends Component
                 }
             }
 
-            $this->setQueueProgress($queue, 80, 'Inserting catalog pricing');
             // Batch through `$catalogPricing` and insert into the catalog pricing table
             if (!empty($catalogPricing)) {
                 $count = 1;

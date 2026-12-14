@@ -23,10 +23,11 @@ use craft\commerce\records\CatalogPricingRule as CatalogPricingRuleRecord;
 use craft\db\Query;
 use craft\elements\conditions\users\FirstNameConditionRule;
 use craft\elements\User;
-use craft\errors\MutexException;
+use craft\i18n\Formatter;
 use craft\queue\Queue;
 use craftcommercetests\fixtures\ProductFixture;
 use DateTime;
+use RuntimeException;
 use UnitTester;
 
 /**
@@ -348,23 +349,34 @@ class CatalogPricingTest extends Unit
         $purchasableId = (int)$purchasableIds[0];
         Plugin::getInstance()->getCatalogPricing()->createCatalogPricingJob(['purchasableIds' => [$purchasableId]]);
 
-        // Fail the way Craft's queue does when it can't get its mutex, after the job has deleted the purchasable's prices
+        // Record the transaction level whenever the job reports progress
         $queue = new class() extends Queue {
+            public array $transactionLevels = [];
+
             public function setProgress(int $progress, ?string $label = null): void
             {
-                if ($progress === 60) {
-                    throw new MutexException('queue', 'Could not acquire a mutex lock for the queue (queue).');
-                }
+                $this->transactionLevels[] = Craft::$app->getDb()->getTransaction()?->level ?? 0;
             }
         };
 
         $db = Craft::$app->getDb();
         $transactionLevel = $db->getTransaction()?->level ?? 0;
 
+        // Fail after the job has deleted the purchasable's prices
+        $formatter = Craft::$app->getFormatter();
+        Craft::$app->set('formatter', new class() extends Formatter {
+            public function asDecimal($value, $decimals = null, $options = [], $textOptions = []): string
+            {
+                throw new RuntimeException('Formatting failed.');
+            }
+        });
+
         try {
             (new CatalogPricingJob())->execute($queue);
             self::fail('The job should have failed.');
-        } catch (MutexException) {
+        } catch (RuntimeException) {
+        } finally {
+            Craft::$app->set('formatter', $formatter);
         }
 
         // Roll back a leaked transaction before asserting, so a regression fails instead of hanging on its locks
@@ -373,6 +385,8 @@ class CatalogPricingTest extends Unit
             $db->getTransaction()->rollBack();
         }
 
+        self::assertNotEmpty($queue->transactionLevels);
+        self::assertSame([$transactionLevel], array_values(array_unique($queue->transactionLevels)), 'The job reported progress inside its transaction.');
         self::assertSame($transactionLevel, $leakedLevel, 'The job left a transaction open.');
         self::assertSame($catalogPriceCount, $this->_countCatalogPrices());
         self::assertSame(0, (int)CatalogPricingQueueRecord::find()->where(['reserved' => true])->count());
