@@ -128,6 +128,12 @@ class CatalogPricingRule extends Model implements HasStoreInterface
     public bool $isPromotionalPrice = false;
 
     /**
+     * @var bool Whether the customer condition only matches when the customer is logged in
+     * @since 5.7.10
+     */
+    public bool $requireCustomerLogin = true;
+
+    /**
      * @var DateTime|null
      * @since 3.4
      */
@@ -178,6 +184,7 @@ class CatalogPricingRule extends Model implements HasStoreInterface
                 'metadata',
                 'productCondition',
                 'purchasableCondition',
+                'requireCustomerLogin',
                 'storeId',
                 'variantCondition',
             ], 'safe'],

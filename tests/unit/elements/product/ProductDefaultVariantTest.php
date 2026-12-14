@@ -13,11 +13,15 @@ use craft\commerce\db\Table;
 use craft\commerce\elements\actions\SetDefaultVariant;
 use craft\commerce\elements\Product;
 use craft\commerce\elements\Variant;
+use craft\controllers\ElementIndexesController;
 use craft\db\Query;
 use craft\db\Table as CraftTable;
+use craft\elements\db\ElementQueryInterface;
+use craft\elements\User;
 use craft\helpers\Db;
 use craftcommercetests\fixtures\ProductFixture;
 use DateTime;
+use yii\base\Module;
 
 /**
  * ProductDefaultVariantTest
@@ -40,6 +44,95 @@ class ProductDefaultVariantTest extends Unit
             'products' => [
                 'class' => ProductFixture::class,
             ],
+        ];
+    }
+
+    protected function _before(): void
+    {
+        parent::_before();
+
+        // Element actions run as the current user
+        Craft::$app->getUser()->setIdentity(new User(['id' => 1, 'admin' => true]));
+    }
+
+    protected function _after(): void
+    {
+        Craft::$app->getUser()->setIdentity(null);
+
+        parent::_after();
+    }
+
+    public function testUserWithSavePermissionCanSetDefaultVariant(): void
+    {
+        [$product, $variantA, $variantB] = $this->_createProduct('save-permission');
+
+        try {
+            $this->_loginWithPermissions($product, ['commerce-viewProductType', 'commerce-saveProductType']);
+
+            self::assertTrue($this->_isActionOffered(['ownerId' => $product->id]));
+
+            $action = new SetDefaultVariant();
+            self::assertTrue($action->performAction(
+                Variant::find()->ownerId($product->id)->id($variantB->id)->status(null)
+            ));
+
+            self::assertSame($variantB->id, $this->_defaultVariantId($product->id));
+            self::assertSame([$variantB->id], $this->_flaggedVariantIds($product->id));
+        } finally {
+            Craft::$app->getUser()->setIdentity(new User(['id' => 1, 'admin' => true]));
+            Craft::$app->getElements()->deleteElementById($product->id, Product::class, null, true);
+        }
+    }
+
+    /**
+     * @dataProvider unauthorizedPermissionsDataProvider
+     * @param string $handle
+     * @param string[] $permissions
+     */
+    public function testUnauthorizedUserCannotSetDefaultVariant(string $handle, array $permissions): void
+    {
+        [$product, $variantA, $variantB] = $this->_createProduct($handle);
+
+        try {
+            $this->_loginWithPermissions($product, $permissions);
+
+            self::assertFalse($this->_isActionOffered(['ownerId' => $product->id]));
+
+            $action = new SetDefaultVariant();
+            self::assertFalse($action->performAction(
+                Variant::find()->ownerId($product->id)->id($variantB->id)->status(null)
+            ));
+
+            self::assertSame($variantA->id, $this->_defaultVariantId($product->id));
+            self::assertSame([$variantA->id], $this->_flaggedVariantIds($product->id));
+        } finally {
+            Craft::$app->getUser()->setIdentity(new User(['id' => 1, 'admin' => true]));
+            Craft::$app->getElements()->deleteElementById($product->id, Product::class, null, true);
+        }
+    }
+
+    public function testActionNotOfferedWithoutSingleProduct(): void
+    {
+        [$product, $variantA, $variantB] = $this->_createProduct('no-single-owner');
+        [$otherProduct] = $this->_createProduct('no-single-owner-other');
+
+        try {
+            self::assertTrue($this->_isActionOffered(['ownerId' => $product->id]));
+            self::assertFalse($this->_isActionOffered([]));
+            self::assertFalse($this->_isActionOffered(['ownerId' => [$product->id, $otherProduct->id]]));
+            self::assertFalse($this->_isActionOffered(['ownerId' => "$product->id,$otherProduct->id"]));
+        } finally {
+            Craft::$app->getElements()->deleteElementById($product->id, Product::class, null, true);
+            Craft::$app->getElements()->deleteElementById($otherProduct->id, Product::class, null, true);
+        }
+    }
+
+    public static function unauthorizedPermissionsDataProvider(): array
+    {
+        return [
+            'no product permissions' => ['no-permissions', []],
+            'view only' => ['view-only', ['commerce-viewProductType']],
+            'save without view' => ['save-without-view', ['commerce-saveProductType']],
         ];
     }
 
@@ -177,6 +270,64 @@ class ProductDefaultVariantTest extends Unit
         self::assertNotNull($product);
 
         return [$product, $variantA, $variantB];
+    }
+
+    /**
+     * Logs in a non-admin user who has the given product type permissions for the product’s type,
+     * plus permission to edit the product’s site.
+     *
+     * @param string[] $productTypePermissions
+     */
+    private function _loginWithPermissions(Product $product, array $productTypePermissions): void
+    {
+        $permissions = ['editsite:' . strtolower($product->getSite()->uid)];
+        foreach ($productTypePermissions as $permission) {
+            $permissions[] = strtolower($permission . ':' . $product->getType()->uid);
+        }
+
+        $this->tester->mockMethods(
+            Craft::$app,
+            'userPermissions',
+            [
+                'getPermissionsByUserId' => fn() => $permissions,
+            ],
+            []
+        );
+
+        Craft::$app->getUser()->setIdentity(new User(['id' => 1, 'admin' => false]));
+    }
+
+    /**
+     * Returns whether the nested variant index offers the action for an element index request with the given criteria.
+     */
+    private function _isActionOffered(array $criteria): bool
+    {
+        $query = Variant::find();
+        Craft::configure($query, $criteria);
+
+        $previousController = Craft::$app->controller;
+        Craft::$app->controller = new class('element-indexes', Craft::$app, $query) extends ElementIndexesController {
+            public function __construct(string $id, Module $module, private ElementQueryInterface $query)
+            {
+                parent::__construct($id, $module);
+            }
+
+            public function getElementQuery(): ElementQueryInterface
+            {
+                return $this->query;
+            }
+        };
+
+        try {
+            foreach (Variant::actions('__IMP__') as $action) {
+                if (is_array($action) && $action['type'] === SetDefaultVariant::class) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            Craft::$app->controller = $previousController;
+        }
     }
 
     private function _defaultVariantId(int $productId): ?int

@@ -125,13 +125,6 @@ class CatalogPricing extends Component
             return;
         }
 
-        // Rules with user ID records
-        $cprWithUserIds = (new Query())
-            ->select(['catalogPricingRuleId'])
-            ->from(Table::CATALOG_PRICING_RULES_USERS)
-            ->groupBy('catalogPricingRuleId')
-            ->column();
-
         // @TODO Consider marking catalog prices for the affected purchasables as pending here so consumers can detect a stale state while regeneration is in progress
 
         $cprStartTime = microtime(true);
@@ -149,7 +142,10 @@ class CatalogPricing extends Component
                 ->indexBy('purchasableId')
                 ->all();
 
-            $runCatalogPricingRules = $catalogPricingRules ?? Plugin::getInstance()->getCatalogPricingRules()->getAllActiveCatalogPricingRules($store->id)->all();
+            // Include rules that haven't started yet, as their prices only apply between the rule's dates
+            $runCatalogPricingRules = $catalogPricingRules ?? Plugin::getInstance()->getCatalogPricingRules()->getAllEnabledCatalogPricingRules($store->id)
+                ->filter(fn(CatalogPricingRule $rule) => $rule->dateTo === null || $rule->dateTo->getTimestamp() >= time())
+                ->all();
 
             foreach ($runCatalogPricingRules as $catalogPricingRule) {
                 // Skip rule processing if it isn't for this store.
@@ -160,11 +156,6 @@ class CatalogPricing extends Component
 
                 // Skip rule if the rule is not enabled
                 if (!$catalogPricingRule->enabled) {
-                    continue;
-                }
-
-                // Skip if the rule has user conditions but didn't generate any applicable users
-                if (!empty($catalogPricingRule->getCustomerCondition()->getConditionRules()) && !in_array($catalogPricingRule->id, $cprWithUserIds, true)) {
                     continue;
                 }
 

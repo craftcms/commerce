@@ -268,7 +268,7 @@ class Plugin extends BasePlugin
     /**
      * @inheritDoc
      */
-    public string $schemaVersion = '5.7.0.1';
+    public string $schemaVersion = '5.7.0.2';
 
     /**
      * @inheritdoc

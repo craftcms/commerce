@@ -236,10 +236,10 @@ class PaymentsController extends BaseFrontEndController
         // See CartController::updateCart()
         if ($paymentSourceId = $this->request->getParam('paymentSourceId')) {
             if ($paymentSource = $plugin->getPaymentSources()->getPaymentSourceById($paymentSourceId)) {
-                // The payment source can only be used by the same user as the cart's user.
+                // The payment source can only be used by its owner, on their own cart.
                 $cartUserId = $order->getCustomer()?->id;
                 $paymentSourceUserId = $paymentSource->getCustomer()?->id;
-                $allowedToUsePaymentSource = ($cartUserId && $paymentSourceUserId && $currentUser && $isSiteRequest && ($paymentSourceUserId == $cartUserId));
+                $allowedToUsePaymentSource = ($cartUserId && $paymentSourceUserId && $currentUser && $isSiteRequest && ($paymentSourceUserId == $cartUserId) && ($currentUser->id == $paymentSourceUserId));
                 if ($allowedToUsePaymentSource) {
                     $order->setPaymentSource($paymentSource);
                 }
