@@ -309,6 +309,7 @@ JS;
         $catalogPricingRule->apply = $this->request->getBodyParam('apply');
         $catalogPricingRule->enabled = (bool)$this->request->getBodyParam('enabled');
         $catalogPricingRule->isPromotionalPrice = (bool)$this->request->getBodyParam('isPromotionalPrice');
+        $catalogPricingRule->requireCustomerLogin = (bool)$this->request->getBodyParam('requireCustomerLogin', $catalogPricingRule->requireCustomerLogin);
         $catalogPricingRule->applyPriceType = $this->request->getBodyParam('applyPriceType');
 
         $catalogPricingRule->dateFrom =
@@ -404,9 +405,10 @@ JS;
         }
 
         foreach ($ids as $id) {
-            $catalogPricingRule = Plugin::getInstance()->getcatalogPricingRules()->getcatalogPricingRuleById($id);
+            // Look it up in every store, not just the current one, so another store's catalog pricing rule can't skip the store check
+            $catalogPricingRule = CatalogPricingRuleRecord::findOne((int)$id);
             if ($catalogPricingRule) {
-                $this->requireStoreAccess($catalogPricingRule->storeId);
+                $this->requireStoreAccess((int)$catalogPricingRule->storeId);
             }
 
             Plugin::getInstance()->getcatalogPricingRules()->deletecatalogPricingRuleById($id);

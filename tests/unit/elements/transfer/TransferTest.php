@@ -10,9 +10,13 @@ namespace craftcommercetests\unit\elements\transfer;
 use Codeception\Test\Unit;
 use Craft;
 use craft\commerce\elements\Transfer;
+use craft\commerce\elements\Variant;
+use craft\commerce\models\TransferDetail;
 use craft\elements\User;
 use craftcommercetests\fixtures\CustomerFixture;
+use craftcommercetests\fixtures\ProductFixture;
 use UnitTester;
+use yii\behaviors\TimestampBehavior;
 
 /**
  * TransferTest
@@ -32,6 +36,9 @@ class TransferTest extends Unit
         return [
             'customer' => [
                 'class' => CustomerFixture::class,
+            ],
+            'products' => [
+                'class' => ProductFixture::class,
             ],
         ];
     }
@@ -53,5 +60,39 @@ class TransferTest extends Unit
         self::assertTrue($transfer->canView($user));
         self::assertTrue($transfer->canSave($user));
         self::assertTrue($transfer->canDelete($user));
+    }
+
+    public function testSetDetailsIgnoresBehaviorsAndEventHandlers(): void
+    {
+        $inventoryItemId = Variant::find()->sku('rad-hood')->one()->inventoryItemId;
+        $handlerCalled = false;
+        $transfer = new Transfer();
+        $transfer->setDetails([
+            [
+                'uid' => 'detail-1',
+                'inventoryItemId' => $inventoryItemId,
+                'quantity' => 3,
+                'on init' => function() use (&$handlerCalled) {
+                    $handlerCalled = true;
+                },
+                'as demo' => ['class' => TimestampBehavior::class],
+            ],
+            [
+                'uid' => 'detail-2',
+                'quantity' => 1,
+            ],
+        ]);
+
+        self::assertFalse($handlerCalled);
+
+        $details = $transfer->getDetails();
+        self::assertCount(1, $details);
+
+        $detail = reset($details);
+        self::assertInstanceOf(TransferDetail::class, $detail);
+        self::assertNull($detail->getBehavior('demo'));
+        self::assertSame('detail-1', $detail->uid);
+        self::assertSame($inventoryItemId, $detail->inventoryItemId);
+        self::assertSame(3, $detail->quantity);
     }
 }

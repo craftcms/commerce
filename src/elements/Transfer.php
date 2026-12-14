@@ -22,6 +22,7 @@ use craft\elements\conditions\ElementConditionInterface;
 use craft\elements\db\ElementQueryInterface;
 use craft\elements\User;
 use craft\helpers\ArrayHelper;
+use craft\helpers\Component as ComponentHelper;
 use craft\helpers\Html;
 use craft\helpers\UrlHelper;
 use craft\models\FieldLayout;
@@ -178,7 +179,8 @@ class Transfer extends Element
             $this->setTransferStatus(TransferStatusType::RECEIVED);
         }
 
-        if ($this->getTotalReceived() > 0 && $this->getTotalReceived() < $this->getTotalQuantity()) {
+        // Compare each item rather than the totals, since a surplus on one item can make up the total while another is still outstanding
+        if ($this->getTotalReceived() > 0 && !$this->isAllReceived()) {
             $this->setTransferStatus(TransferStatusType::PARTIAL);
         }
     }
@@ -687,7 +689,8 @@ JS, [
     {
         foreach ($value as $key => $detail) {
             if (!$detail instanceof TransferDetail) {
-                $value[$key] = new TransferDetail($detail);
+                // Never let a caller attach behaviors or event handlers
+                $value[$key] = new TransferDetail(ComponentHelper::cleanseConfig($detail));
             }
 
             $value[$key]->setTransfer($this);

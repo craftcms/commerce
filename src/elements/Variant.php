@@ -29,6 +29,7 @@ use craft\commerce\models\ShippingCategory;
 use craft\commerce\models\TaxCategory;
 use craft\commerce\Plugin;
 use craft\commerce\records\Variant as VariantRecord;
+use craft\controllers\ElementIndexesController;
 use craft\db\Query;
 use craft\db\Table as CraftTable;
 use craft\elements\actions\Copy;
@@ -1448,7 +1449,7 @@ class Variant extends Purchasable implements NestedElementInterface
             'failMessage' => Craft::t('commerce', 'Variants not restored.'),
         ]);
 
-        if ($source === '__IMP__') {
+        if ($source === '__IMP__' && self::_canSetDefaultVariant()) {
             $actions[] = ['type' => SetDefaultVariant::class];
         }
 
@@ -1458,6 +1459,37 @@ class Variant extends Purchasable implements NestedElementInterface
         }
 
         return $actions;
+    }
+
+    /**
+     * Returns whether the current user can save the product whose variants the element index is showing.
+     *
+     * The action’s query is limited to the same `ownerId`, so it can only reach that product’s variants.
+     * `SetDefaultVariant::performAction()` checks the permission again for each request.
+     */
+    private static function _canSetDefaultVariant(): bool
+    {
+        $controller = Craft::$app->controller;
+        if (!$controller instanceof ElementIndexesController) {
+            return false;
+        }
+
+        /** @var VariantQuery $query */
+        $query = $controller->getElementQuery();
+        $ownerId = is_array($query->ownerId) && count($query->ownerId) === 1 ? reset($query->ownerId) : $query->ownerId;
+        if (!is_numeric($ownerId)) {
+            return false;
+        }
+
+        $elementsService = Craft::$app->getElements();
+        $siteId = is_numeric($query->siteId) ? (int)$query->siteId : null;
+        $product = $elementsService->getElementById((int)$ownerId, Product::class, $siteId);
+        if (!$product) {
+            return false;
+        }
+
+        $user = Craft::$app->getUser()->getIdentity();
+        return $elementsService->canView($product, $user) && $elementsService->canSave($product, $user);
     }
 
     /**
