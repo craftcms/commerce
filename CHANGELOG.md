@@ -1,5 +1,9 @@
 # Release Notes for Craft Commerce
 
+## Unreleased
+
+- Commerce no longer requires `iio/libmergepdf` or `tecnickcom/tcpdf`, so it can be installed when Composer blocks packages with security advisories.
+
 ## 5.7.10 - 2026-12-10
 
 - Added the “Require customer to be logged in” setting to catalog pricing rules.
