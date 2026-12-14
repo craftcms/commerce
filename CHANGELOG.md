@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed a bug where the payment modal used the wrong store’s payment currencies. ([#4516](https://github.com/craftcms/commerce/pull/4516))
+- Fixed a PHP error that occurred when the “Complete payment” action was requested without a transaction hash. ([#4521](https://github.com/craftcms/commerce/pull/4521))
 
 ## 5.7.10 - 2026-12-10
 
