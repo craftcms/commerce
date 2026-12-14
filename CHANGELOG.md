@@ -1,5 +1,9 @@
 # Release Notes for Craft Commerce
 
+## Unreleased
+
+- Fixed a bug where the payment modal used the wrong store’s payment currencies. ([#4516](https://github.com/craftcms/commerce/pull/4516))
+
 ## 5.7.10 - 2026-12-10
 
 - Added the “Require customer to be logged in” setting to catalog pricing rules.
