@@ -35,6 +35,11 @@ class SaleConversionTest extends Unit
 {
     protected UnitTester $tester;
 
+    /**
+     * @var CatalogPricingRule[]
+     */
+    private array $_createdRules = [];
+
     public function _fixtures(): array
     {
         return [
@@ -42,6 +47,16 @@ class SaleConversionTest extends Unit
             'userGroups' => ['class' => UserGroupsFixture::class],
             'categories' => ['class' => CategoriesFixture::class],
         ];
+    }
+
+    protected function _after()
+    {
+        parent::_after();
+
+        // Generating prices truncates a table, which commits the test transaction on MySQL
+        foreach ($this->_createdRules as $rule) {
+            Plugin::getInstance()->getCatalogPricingRules()->deleteCatalogPricingRuleById($rule->id);
+        }
     }
 
     /**
@@ -230,10 +245,10 @@ class SaleConversionTest extends Unit
     private function _convert(Sale $sale): void
     {
         $storeId = Plugin::getInstance()->getStores()->getPrimaryStore()->id;
-        array_map(
-            fn(CatalogPricingRule $rule) => Plugin::getInstance()->getCatalogPricingRules()->saveCatalogPricingRule($rule),
-            SaleConversion::create($sale, $storeId)->rules,
-        );
+        foreach (SaleConversion::create($sale, $storeId)->rules as $rule) {
+            Plugin::getInstance()->getCatalogPricingRules()->saveCatalogPricingRule($rule);
+            $this->_createdRules[] = $rule;
+        }
         Plugin::getInstance()->getSales()->deleteSaleById($sale->id);
         Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
     }
