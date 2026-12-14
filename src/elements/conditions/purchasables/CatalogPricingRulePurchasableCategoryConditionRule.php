@@ -60,7 +60,7 @@ class CatalogPricingRulePurchasableCategoryConditionRule extends BaseConditionRu
      * Every other rule selects entries, which is the only option in Commerce 6.
      *
      * @return class-string<Category|Entry>
-     * @since 5.7.8
+     * @since 5.8.0
      */
     public function getElementType(): string
     {

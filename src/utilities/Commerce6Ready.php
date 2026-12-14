@@ -26,7 +26,7 @@ use craft\helpers\UrlHelper;
 /**
  * Lists what needs to be fixed or updated before upgrading to Commerce 6.
  *
- * @since 5.7.8
+ * @since 5.8.0
  */
 class Commerce6Ready extends Utility
 {
