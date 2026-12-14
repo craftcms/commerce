@@ -18,8 +18,12 @@ use craft\commerce\models\Sale;
 use craft\commerce\models\SaleConversion;
 use craft\commerce\Plugin;
 use craft\commerce\records\Sale as SaleRecord;
+use craft\db\Query;
+use craft\db\Table as CraftTable;
+use craft\elements\Category;
 use craft\elements\conditions\RelatedToConditionRule;
 use craft\elements\conditions\users\GroupConditionRule;
+use craftcommercetests\fixtures\CategoriesFixture;
 use craftcommercetests\fixtures\ProductFixture;
 use craftcommercetests\fixtures\UserGroupsFixture;
 use UnitTester;
@@ -36,6 +40,7 @@ class SaleConversionTest extends Unit
         return [
             'products' => ['class' => ProductFixture::class],
             'userGroups' => ['class' => UserGroupsFixture::class],
+            'categories' => ['class' => CategoriesFixture::class],
         ];
     }
 
@@ -48,6 +53,17 @@ class SaleConversionTest extends Unit
         if (isset($saleConfig['_skus'])) {
             $saleConfig['purchasableIds'] = array_map(fn(string $sku) => $variants[$sku]->id, $saleConfig['_skus']);
             unset($saleConfig['_skus']);
+        }
+        if (isset($saleConfig['_categories'])) {
+            $saleConfig['categoryIds'] = Category::find()->title($saleConfig['_categories'])->ids();
+            self::assertCount(count($saleConfig['_categories']), $saleConfig['categoryIds']);
+            unset($saleConfig['_categories']);
+        }
+        if (isset($saleConfig['_productRelations'])) {
+            foreach ($saleConfig['_productRelations'] as $categoryTitle => $sku) {
+                $this->_relateCategoryToProduct($categoryTitle, $sku);
+            }
+            unset($saleConfig['_productRelations']);
         }
         $sale = $this->_createSale($saleConfig);
 
@@ -79,6 +95,43 @@ class SaleConversionTest extends Unit
                 ['apply' => SaleRecord::APPLY_BY_FLAT, 'applyAmount' => -3.5, '_skus' => ['hct-white', 'hct-blue']],
                 ['rad-hood' => false, 'hct-white' => true, 'hct-blue' => true],
             ],
+            // The fixture categories are related to the `hct-white` variant, with the category as the source
+            'categories either way' => [
+                self::_categorySaleConfig(SaleRecord::CATEGORY_RELATIONSHIP_TYPE_BOTH),
+                ['rad-hood' => false, 'hct-white' => true, 'hct-blue' => false],
+            ],
+            'categories as the source' => [
+                self::_categorySaleConfig(SaleRecord::CATEGORY_RELATIONSHIP_TYPE_TARGET),
+                ['rad-hood' => false, 'hct-white' => true, 'hct-blue' => false],
+            ],
+            'categories as the target' => [
+                self::_categorySaleConfig(SaleRecord::CATEGORY_RELATIONSHIP_TYPE_SOURCE),
+                ['rad-hood' => false, 'hct-white' => false, 'hct-blue' => false],
+            ],
+            'categories related to the product' => [
+                self::_categorySaleConfig(SaleRecord::CATEGORY_RELATIONSHIP_TYPE_BOTH, ['Commerce Category #2' => 'rad-hood']),
+                ['rad-hood' => true, 'hct-white' => true, 'hct-blue' => false],
+            ],
+            'categories and purchasables' => [
+                array_merge(self::_categorySaleConfig(SaleRecord::CATEGORY_RELATIONSHIP_TYPE_BOTH, ['Commerce Category #2' => 'rad-hood']), [
+                    'allPurchasables' => false,
+                    '_skus' => ['rad-hood', 'hct-blue'],
+                ]),
+                ['rad-hood' => true, 'hct-white' => false, 'hct-blue' => false],
+            ],
+        ];
+    }
+
+    private static function _categorySaleConfig(string $relationshipType, array $productRelations = []): array
+    {
+        return [
+            'apply' => SaleRecord::APPLY_BY_PERCENT,
+            'applyAmount' => -0.15,
+            'allPurchasables' => true,
+            'allCategories' => false,
+            'categoryRelationshipType' => $relationshipType,
+            '_categories' => ['Commerce Category #2'],
+            '_productRelations' => $productRelations,
         ];
     }
 
@@ -183,6 +236,16 @@ class SaleConversionTest extends Unit
         );
         Plugin::getInstance()->getSales()->deleteSaleById($sale->id);
         Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+    }
+
+    private function _relateCategoryToProduct(string $categoryTitle, string $sku): void
+    {
+        Craft::$app->getDb()->createCommand()->insert(CraftTable::RELATIONS, [
+            'fieldId' => (new Query())->select(['id'])->from(CraftTable::FIELDS)->where(['handle' => 'commerceProductVariants'])->scalar(),
+            'sourceId' => Category::find()->title($categoryTitle)->one()->id,
+            'targetId' => $this->_productId($sku),
+            'sortOrder' => 1,
+        ])->execute();
     }
 
     private function _productId(string $sku): int
