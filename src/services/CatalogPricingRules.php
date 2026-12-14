@@ -273,6 +273,7 @@ class CatalogPricingRules extends Component
         $record->description = $catalogPricingRule->description;
         $record->enabled = $catalogPricingRule->enabled;
         $record->isPromotionalPrice = $catalogPricingRule->isPromotionalPrice;
+        $record->requireCustomerLogin = $catalogPricingRule->requireCustomerLogin;
         $record->name = $catalogPricingRule->name;
         $record->storeId = $catalogPricingRule->storeId;
         $record->metadata = $catalogPricingRule->getMetadata();
@@ -363,6 +364,7 @@ class CatalogPricingRules extends Component
                 'name',
                 'productCondition',
                 'purchasableCondition',
+                'requireCustomerLogin',
                 'storeId',
                 'variantCondition',
             ])

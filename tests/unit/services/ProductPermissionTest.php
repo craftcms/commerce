@@ -9,6 +9,7 @@ namespace craftcommercetests\unit\services;
 
 use Codeception\Test\Unit;
 use Craft;
+use craft\behaviors\DraftBehavior;
 use craft\commerce\elements\Product;
 use craft\commerce\models\ProductType;
 use craft\elements\User;
@@ -171,6 +172,61 @@ class ProductPermissionTest extends Unit
         $this->assertTrue($product->canCreateDrafts($user));
     }
 
+    public function testOwnDraftNeedsNoPeerPermissions()
+    {
+        [$user, $draft] = $this->_draft(creatorId: 1);
+
+        $this->mockPermissions(['commerce-viewproducttype:randomuid']);
+        $this->assertTrue($draft->canView($user));
+        $this->assertTrue($draft->canSave($user));
+        $this->assertTrue($draft->canDelete($user));
+    }
+
+    public function testPeerDraftNeedsPeerPermissions()
+    {
+        [$user, $draft] = $this->_draft(creatorId: 2);
+
+        // Product type permissions don’t extend to other users’ drafts
+        $this->mockPermissions([
+            'commerce-viewproducttype:randomuid',
+            'commerce-saveproducttype:randomuid',
+            'commerce-deleteproducttype:randomuid',
+        ]);
+        $this->assertFalse($draft->canView($user));
+        $this->assertFalse($draft->canSave($user));
+        $this->assertFalse($draft->canDelete($user));
+
+        $this->mockPermissions([
+            'commerce-viewproducttype:randomuid',
+            'commerce-viewpeerproductdrafts:randomuid',
+            'commerce-savepeerproductdrafts:randomuid',
+        ]);
+        $this->assertTrue($draft->canView($user));
+        $this->assertTrue($draft->canSave($user));
+        $this->assertFalse($draft->canDelete($user));
+
+        $this->mockPermissions([
+            'commerce-viewproducttype:randomuid',
+            'commerce-viewpeerproductdrafts:randomuid',
+            'commerce-deletepeerproductdrafts:randomuid',
+        ]);
+        $this->assertFalse($draft->canSave($user));
+        $this->assertTrue($draft->canDelete($user));
+    }
+
+    public function testPeerDraftPermissionsAreScopedToProductType()
+    {
+        [$user, $draft] = $this->_draft(creatorId: 2);
+
+        $this->mockPermissions([
+            'commerce-viewproducttype:randomuid',
+            'commerce-viewpeerproductdrafts:anotherrandomuid',
+            'commerce-savepeerproductdrafts:anotherrandomuid',
+        ]);
+        $this->assertFalse($draft->canView($user));
+        $this->assertFalse($draft->canSave($user));
+    }
+
     public function testAdminBypassesAllPermissions()
     {
         $user = new User();
@@ -220,6 +276,18 @@ class ProductPermissionTest extends Unit
         ]);
 
         return [$user, $product];
+    }
+
+    /**
+     * @return array{User, Product}
+     */
+    private function _draft(int $creatorId): array
+    {
+        [$user, $draft] = $this->_existingProduct();
+        $draft->draftId = 5;
+        $draft->attachBehavior('draft', new DraftBehavior(['creatorId' => $creatorId]));
+
+        return [$user, $draft];
     }
 
     private function _makeProductType(): ProductType

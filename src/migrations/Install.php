@@ -100,6 +100,7 @@ class Install extends Migration
             'customerCondition' => $this->text(),
             'enabled' => $this->boolean()->notNull()->defaultValue(true),
             'isPromotionalPrice' => $this->boolean()->notNull()->defaultValue(false),
+            'requireCustomerLogin' => $this->boolean()->notNull()->defaultValue(false),
             'metadata' => $this->text(),
             'dateCreated' => $this->dateTime()->notNull(),
             'dateUpdated' => $this->dateTime()->notNull(),

@@ -1384,13 +1384,8 @@ SQL;
                 return false;
             }
 
-            if (Craft::$app->getRequest()->getIsSiteRequest()) {
-                $currentUser = Craft::$app->getUser()->getIdentity();
-                $isCustomerCurrentUser = ($currentUser && $currentUser->id == $user->id);
-
-                if (!$isCustomerCurrentUser) {
-                    return false;
-                }
+            if (!Plugin::getInstance()->getCustomers()->isCurrentRequestForCustomer($user->id)) {
+                return false;
             }
 
             $usage = (new Query())

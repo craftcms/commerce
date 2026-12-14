@@ -8,10 +8,13 @@
 namespace craftcommercetests\unit\gql;
 
 use Codeception\Test\Unit;
+use craft\commerce\elements\Product;
 use craft\commerce\gql\handlers\HasProduct;
 use craft\commerce\gql\handlers\HasVariant;
+use craft\commerce\gql\handlers\RelatedProducts;
 use craft\gql\ArgumentManager;
 use craft\gql\handlers\RelatedEntries;
+use craftcommercetests\fixtures\ProductFixture;
 use UnitTester;
 
 /**
@@ -26,6 +29,18 @@ class ArgumentHandlerTest extends Unit
      * @var UnitTester
      */
     protected UnitTester $tester;
+
+    /**
+     * @return array
+     */
+    public function _fixtures(): array
+    {
+        return [
+            'products' => [
+                'class' => ProductFixture::class,
+            ],
+        ];
+    }
 
     /**
      * Tests that HasProduct processes nested GQL relation arguments (e.g. relatedToEntries)
@@ -128,5 +143,27 @@ class ArgumentHandlerTest extends Unit
         ]);
 
         self::assertSame(['sku' => 'hct-blue'], $result['hasVariant']);
+    }
+
+    /**
+     * Tests that query builder params nested in a `relatedToProducts` argument’s `hasVariant` criteria
+     * don’t reach the variant query.
+     */
+    public function testRelatedToProductsIgnoresNestedQueryBuilderParams(): void
+    {
+        $argumentManager = new ArgumentManager();
+        $argumentManager->setHandler('relatedToProducts', RelatedProducts::class);
+        $argumentManager->setHandler('hasVariant', HasVariant::class);
+
+        $result = $argumentManager->prepareArguments([
+            'relatedToProducts' => [
+                ['hasVariant' => ['sku' => 'rad-hood', 'where' => '0=1']],
+            ],
+        ]);
+
+        $productIds = Product::find()->slug('rad-hoodie')->ids();
+
+        self::assertCount(1, $productIds);
+        self::assertEquals(['and', ['element' => $productIds]], $result['relatedTo']);
     }
 }

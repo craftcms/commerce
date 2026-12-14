@@ -113,6 +113,7 @@ class InventoryController extends BaseCpController
      */
     public function actionItemSave(): Response
     {
+        $this->requirePostRequest();
         $this->requirePermission('commerce-manageInventoryStockLevels');
 
         $inventoryItemId = Craft::$app->getRequest()->getRequiredParam('inventoryItemId');
@@ -542,6 +543,7 @@ JS, [
      */
     public function actionUpdateLevels(): Response
     {
+        $this->requirePostRequest();
         $this->requirePermission('commerce-manageInventoryStockLevels');
 
         $updateAction = InventoryUpdateQuantityType::from(Craft::$app->getRequest()->getRequiredParam('updateAction'));
@@ -647,6 +649,7 @@ JS, [
      */
     public function actionSaveInventoryMovement(): Response
     {
+        $this->requirePostRequest();
         $this->requirePermission('commerce-manageInventoryStockLevels');
 
         $fromInventoryLocationId = (int)Craft::$app->getRequest()->getRequiredParam('inventoryMovement.fromInventoryLocationId');

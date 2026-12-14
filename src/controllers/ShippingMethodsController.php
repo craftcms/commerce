@@ -20,6 +20,7 @@ use yii\base\InvalidConfigException;
 use yii\db\Exception;
 use yii\web\BadRequestHttpException;
 use yii\web\HttpException;
+use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
@@ -218,6 +219,12 @@ JS;
         $shippingMethod->color = $this->request->getBodyParam('color');
         $shippingMethod->storeId = $this->request->getBodyParam('storeId');
         $this->requireStoreAccess($shippingMethod->storeId);
+
+        // An existing shipping method has to belong to the posted store, so another store's shipping method can't be edited or moved
+        if ($shippingMethod->id && !Plugin::getInstance()->getShippingMethods()->getShippingMethodById((int)$shippingMethod->id, $shippingMethod->storeId)) {
+            throw new NotFoundHttpException('Shipping method not found');
+        }
+
         $shippingMethod->setOrderCondition($this->request->getBodyParam('orderCondition'));
         $shippingMethod->setCustomerCondition($this->request->getBodyParam('customerCondition'));
         $shippingMethod->enabled = (bool)$this->request->getBodyParam('enabled');

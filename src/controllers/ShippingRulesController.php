@@ -28,6 +28,7 @@ use yii\base\InvalidRouteException;
 use yii\db\StaleObjectException;
 use yii\web\BadRequestHttpException;
 use yii\web\HttpException;
+use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
@@ -145,6 +146,20 @@ class ShippingRulesController extends BaseShippingSettingsController
             $shippingRule->id = $this->request->getBodyParam('id');
         }
         $shippingRule->storeId = $this->request->getBodyParam('storeId');
+        $shippingRule->methodId = $this->request->getBodyParam('methodId');
+        $this->requireStoreAccess($shippingRule->storeId);
+
+        // The shipping method, and an existing rule, have to belong to the posted store
+        if (!$shippingRule->methodId || !Plugin::getInstance()->getShippingMethods()->getShippingMethodById((int)$shippingRule->methodId, $shippingRule->storeId)) {
+            throw new NotFoundHttpException('Shipping method not found');
+        }
+
+        if ($shippingRule->id) {
+            $existingRule = Plugin::getInstance()->getShippingRules()->getShippingRuleById((int)$shippingRule->id);
+            if (!$existingRule || $existingRule->storeId !== $shippingRule->storeId) {
+                throw new NotFoundHttpException('Shipping rule not found');
+            }
+        }
 
         $moneyInputs = [
             'baseRate',
@@ -164,7 +179,6 @@ class ShippingRulesController extends BaseShippingSettingsController
 
         $shippingRule->name = $this->request->getBodyParam('name');
         $shippingRule->description = $this->request->getBodyParam('description');
-        $shippingRule->methodId = $this->request->getBodyParam('methodId');
         $shippingRule->enabled = (bool)$this->request->getBodyParam('enabled');
         $shippingRule->orderConditionFormula = trim($this->request->getBodyParam('orderConditionFormula', ''));
         $shippingRule->percentageRate = Localization::normalizeNumber($this->request->getBodyParam('percentageRate'));
@@ -222,7 +236,27 @@ class ShippingRulesController extends BaseShippingSettingsController
         $this->requireAcceptsJson();
 
         $ids = Json::decode($this->request->getRequiredBodyParam('ids'));
-        Plugin::getInstance()->getShippingRules()->reorderShippingRules($ids);
+        if (!is_array($ids)) {
+            throw new BadRequestHttpException('Invalid shipping rule IDs');
+        }
+
+        $ruleIds = [];
+        foreach ($ids as $id) {
+            // Only accept integer IDs, so nothing else can reach the reorder query
+            if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
+                throw new BadRequestHttpException('Invalid shipping rule IDs');
+            }
+
+            $rule = Plugin::getInstance()->getShippingRules()->getShippingRuleById((int)$id);
+            if (!$rule) {
+                throw new NotFoundHttpException('Shipping rule not found');
+            }
+
+            $this->requireStoreAccess($rule->storeId);
+            $ruleIds[] = (int)$id;
+        }
+
+        Plugin::getInstance()->getShippingRules()->reorderShippingRules($ruleIds);
 
         return $this->asSuccess();
     }
@@ -251,6 +285,8 @@ class ShippingRulesController extends BaseShippingSettingsController
         if (!$rule) {
             throw new Exception('Cannot find shipping rule to delete');
         }
+
+        $this->requireStoreAccess($rule->storeId);
 
         if (!Plugin::getInstance()->getShippingRules()->deleteShippingRuleById($id)) {
             return $this->asFailure(Craft::t('commerce', 'Could not delete shipping rule'));
