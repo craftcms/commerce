@@ -622,8 +622,8 @@ class Discounts extends Component
                 if (!isset($this->_matchingLineItemCategoryCondition[$key])) {
                     $relatedTo = [$discount->categoryRelationshipType => $purchasable->getPromotionRelationSource()];
 
-                    $relatedEntries = Entry::find()->siteId($siteId)->relatedTo($relatedTo)->ids();
-                    $relatedCategories = Category::find()->siteId($siteId)->relatedTo($relatedTo)->ids();
+                    $relatedEntries = Entry::find()->id($discount->getCategoryIds())->siteId($siteId)->relatedTo($relatedTo)->ids();
+                    $relatedCategories = Category::find()->id($discount->getCategoryIds())->siteId($siteId)->relatedTo($relatedTo)->ids();
 
                     $relatedCategoriesOrEntries = array_merge($relatedEntries, $relatedCategories);
                     $purchasableIsRelateToOneOrMoreCategories = (bool)array_intersect($relatedCategoriesOrEntries, $discount->getCategoryIds());
