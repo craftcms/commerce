@@ -309,15 +309,23 @@ class MutationsTest extends TestCase
         $white = Variant::find()->sku('hct-white')->one()->id;
         $blue = Variant::find()->sku('hct-blue')->one()->id;
 
+        // The order’s site must belong to its store
+        $result = $this->execute($schema, 'mutation { save_Order(email: "gql@example.com", orderSiteId: 1001) { id } }');
+        self::assertSame('No such site exists in the order’s store', $result['errors'][0]['message'] ?? null, json_encode($result));
+
+        // The order language follows its site
+        $siteStore = Plugin::getInstance()->getStores()->getStoreBySiteId(1001);
+        $siteStoreSchema = $this->schema(["orders.$siteStore->uid:create"]);
+        $id = $this->execute($siteStoreSchema, "mutation { save_Order(email: \"gql@example.com\", storeId: $siteStore->id, orderSiteId: 1001) { id } }")['data']['save_Order']['id'];
+        self::assertSame('nl', Order::find()->id($id)->one()->orderLanguage);
+
         $order = $this->execute($schema, "mutation {
-            save_Order(email: \"gql@example.com\", orderSiteId: 1001, lineItems: [{purchasableId: $white, qty: 2}]) {
+            save_Order(email: \"gql@example.com\", lineItems: [{purchasableId: $white, qty: 2}]) {
                 id email isCompleted lineItems { id sku qty }
             }
         }")['data']['save_Order'];
 
         self::assertSame('gql@example.com', $order['email']);
-        // The order language follows its site
-        self::assertSame('nl', Order::find()->id($order['id'])->one()->orderLanguage);
         self::assertFalse($order['isCompleted']);
         self::assertSame([['sku' => 'hct-white', 'qty' => 2]], array_map(fn($li) => ['sku' => $li['sku'], 'qty' => $li['qty']], $order['lineItems']));
 

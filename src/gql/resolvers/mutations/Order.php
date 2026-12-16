@@ -107,6 +107,11 @@ class Order extends ElementMutationResolver
             throw new Error('No such order status exists');
         }
 
+        // An order’s site must belong to its store, like the sites the control panel offers
+        if (isset($arguments['orderSiteId']) && !$order->getStore()->getSites()->firstWhere('id', $arguments['orderSiteId'])) {
+            throw new Error('No such site exists in the order’s store');
+        }
+
         if (!empty($arguments['recalculationMode'])) {
             $order->setRecalculationMode($arguments['recalculationMode']);
         }
