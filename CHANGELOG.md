@@ -1,5 +1,9 @@
 # Release Notes for Craft Commerce
 
+## Unreleased
+
+- Fixed a bug where eager-loaded variants weren’t linked to their product, causing extra queries. ([#4518](https://github.com/craftcms/commerce/pull/4518))
+
 ## 5.7.10 - 2026-12-10
 
 - Added the “Require customer to be logged in” setting to catalog pricing rules.
