@@ -85,6 +85,7 @@
 - Added `craft\commerce\helpers\Gql::canQueryOrders()`.
 - Added `craft\commerce\helpers\Gql::storefrontSchema()`.
 - Added `craft\commerce\helpers\Gql::getQueryableProductTypeIds()`.
+- Added `craft\commerce\services\Transfers::eagerLoadDetailsForTransfers()`.
 - Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 - Added `craft\commerce\elements\db\OrderQuery::lineItemSku()`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 

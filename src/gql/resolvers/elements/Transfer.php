@@ -8,10 +8,12 @@
 namespace craft\commerce\gql\resolvers\elements;
 
 use craft\commerce\elements\Transfer as TransferElement;
+use craft\commerce\Plugin;
 use craft\elements\db\ElementQuery;
 use craft\elements\ElementCollection;
 use craft\gql\base\ElementResolver;
 use craft\helpers\Gql as GqlHelper;
+use GraphQL\Type\Definition\ResolveInfo;
 use yii\base\UnknownMethodException;
 
 /**
@@ -22,6 +24,21 @@ use yii\base\UnknownMethodException;
  */
 class Transfer extends ElementResolver
 {
+    /**
+     * @inheritdoc
+     */
+    public static function resolve(mixed $source, array $arguments, mixed $context, ResolveInfo $resolveInfo): mixed
+    {
+        $transfers = parent::resolve($source, $arguments, $context, $resolveInfo);
+
+        // Load every transfer’s details at once instead of one query per transfer
+        if (is_array($transfers) && $transfers && isset($resolveInfo->getFieldSelection()['details'])) {
+            $transfers = Plugin::getInstance()->getTransfers()->eagerLoadDetailsForTransfers($transfers);
+        }
+
+        return $transfers;
+    }
+
     /**
      * @inheritdoc
      */

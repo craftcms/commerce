@@ -10,10 +10,12 @@ namespace craft\commerce\gql\resolvers\elements;
 use craft\commerce\db\Table;
 use craft\commerce\elements\Order as OrderElement;
 use craft\commerce\helpers\Gql as GqlHelper;
+use craft\commerce\Plugin;
 use craft\elements\db\ElementQuery;
 use craft\elements\ElementCollection;
 use craft\gql\base\ElementResolver;
 use craft\helpers\Db;
+use GraphQL\Type\Definition\ResolveInfo;
 use yii\base\UnknownMethodException;
 
 /**
@@ -24,6 +26,27 @@ use yii\base\UnknownMethodException;
  */
 class Order extends ElementResolver
 {
+    /**
+     * @inheritdoc
+     */
+    public static function resolve(mixed $source, array $arguments, mixed $context, ResolveInfo $resolveInfo): mixed
+    {
+        $orders = parent::resolve($source, $arguments, $context, $resolveInfo);
+
+        // Load the selected customers and addresses for every order at once instead of one query per order
+        if (is_array($orders) && $orders) {
+            $selection = $resolveInfo->getFieldSelection();
+            if (isset($selection['email'])) {
+                $orders = Plugin::getInstance()->getCustomers()->eagerLoadCustomerForOrders($orders);
+            }
+            if (isset($selection['billingAddress']) || isset($selection['shippingAddress'])) {
+                $orders = Plugin::getInstance()->getOrders()->eagerLoadAddressesForOrders($orders);
+            }
+        }
+
+        return $orders;
+    }
+
     /**
      * @inheritdoc
      */
