@@ -17,6 +17,8 @@ use craft\commerce\models\CatalogPricingRule;
 use craft\commerce\models\Sale;
 use craft\commerce\models\SaleConversion;
 use craft\commerce\Plugin;
+use craft\commerce\records\CatalogPricingQueue as CatalogPricingQueueRecord;
+use craft\commerce\records\CatalogPricingRule as CatalogPricingRuleRecord;
 use craft\commerce\records\Sale as SaleRecord;
 use craft\db\Query;
 use craft\db\Table as CraftTable;
@@ -222,6 +224,74 @@ class SaleConversionTest extends Unit
         $purchasableRule = $conversion->rules[0]->getPurchasableCondition()->getConditionRules()[0];
         self::assertSame([$kept->id], $purchasableRule->getElementIds());
         self::assertStringContainsString((string)$trashed->id, $conversion->notes[0]);
+    }
+
+    public function testReportListsOnlyPricesThatChange(): void
+    {
+        $radHood = Variant::find()->sku('rad-hood')->one();
+        $first = $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id], 'sortOrder' => 1]);
+        $sales = Plugin::getInstance()->getSales();
+
+        self::assertSame([], $sales->getConversionPriceDifferences($sales->getCatalogPricingRuleConversions()));
+
+        $second = $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id], 'sortOrder' => 2]);
+        $differences = $sales->getConversionPriceDifferences($sales->getCatalogPricingRuleConversions());
+
+        // Guests and each of the three user groups get both sales
+        self::assertCount(4, $differences);
+        self::assertSame('rad-hood', $differences[0]['sku']);
+        self::assertEquals(99.19, $differences[0]['salePrice']);
+        self::assertEquals(111.59, $differences[0]['rulePrice']);
+        self::assertEqualsCanonicalizing([$first->id, $second->id], $differences[0]['saleIds']);
+    }
+
+    public function testReportComparesGroupSalesPerGroup(): void
+    {
+        $radHood = Variant::find()->sku('rad-hood')->one();
+        $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id]]);
+        $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id], 'allGroups' => false, 'userGroupIds' => [1000]]);
+        $sales = Plugin::getInstance()->getSales();
+
+        $differences = $sales->getConversionPriceDifferences($sales->getCatalogPricingRuleConversions());
+
+        self::assertSame(['Group 1'], array_column($differences, 'customer'));
+    }
+
+    public function testConvertReplacesSalesAndQueuesPrices(): void
+    {
+        $radHood = Variant::find()->sku('rad-hood')->one();
+        $sale = $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id]]);
+        $sales = Plugin::getInstance()->getSales();
+        $conversions = $sales->getCatalogPricingRuleConversions();
+        CatalogPricingQueueRecord::deleteAll();
+
+        $sales->convertToCatalogPricingRules($conversions);
+        array_push($this->_createdRules, ...$conversions[0]->rules);
+
+        self::assertSame([], $sales->getAllSales());
+        self::assertNotNull($conversions[0]->rules[0]->id);
+        self::assertStringContainsString("#$sale->id", $conversions[0]->rules[0]->description);
+        self::assertSame(1, (int)CatalogPricingQueueRecord::find()->where(['type' => CatalogPricingQueueRecord::TYPE_PURCHASABLE])->count());
+    }
+
+    public function testConvertChangesNothingWhenARuleFails(): void
+    {
+        $radHood = Variant::find()->sku('rad-hood')->one();
+        $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id]]);
+        $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id]]);
+        $sales = Plugin::getInstance()->getSales();
+        $conversions = $sales->getCatalogPricingRuleConversions();
+        $conversions[1]->rules[0]->apply = 'invalid';
+        $ruleCount = (int)CatalogPricingRuleRecord::find()->count();
+
+        try {
+            $sales->convertToCatalogPricingRules($conversions);
+            self::fail('The conversion should have failed.');
+        } catch (\yii\base\Exception) {
+        }
+
+        self::assertCount(2, $sales->getAllSales());
+        self::assertSame($ruleCount, (int)CatalogPricingRuleRecord::find()->count());
     }
 
     private function _createSale(array $config): Sale

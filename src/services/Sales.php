@@ -16,6 +16,7 @@ use craft\commerce\events\SaleEvent;
 use craft\commerce\events\SaleMatchEvent;
 use craft\commerce\helpers\Currency as CurrencyHelper;
 use craft\commerce\models\Sale;
+use craft\commerce\models\SaleConversion;
 use craft\commerce\Plugin;
 use craft\commerce\records\Sale as SaleRecord;
 use craft\commerce\records\SaleCategory as SaleCategoryRecord;
@@ -338,8 +339,17 @@ class Sales extends Component
     public function getSalePriceForPurchasable(PurchasableInterface $purchasable, Order $order = null): float
     {
         $sales = $this->getSalesForPurchasable($purchasable, $order);
-        $originalPrice = $purchasable->getPrice();
 
+        return $this->_getSalePriceFromSales($purchasable->getPrice(), $sales);
+    }
+
+    /**
+     * Returns the price after applying the matched sales, in order, to the original price.
+     *
+     * @param Sale[] $sales
+     */
+    private function _getSalePriceFromSales(float $originalPrice, array $sales): float
+    {
         $takeOffAmount = 0;
         $newPrice = null;
 
@@ -694,6 +704,206 @@ class Sales extends Component
 
 
         return $result;
+    }
+
+    /**
+     * Returns the catalog pricing rules that would replace each sale, without saving them.
+     *
+     * @return SaleConversion[]
+     * @since 5.8.0
+     */
+    public function getCatalogPricingRuleConversions(): array
+    {
+        $storeId = Plugin::getInstance()->getStores()->getPrimaryStore()->id;
+
+        return array_values(array_map(fn(Sale $sale) => SaleConversion::create($sale, $storeId), $this->getAllSales()));
+    }
+
+    /**
+     * Returns the prices that would change if the sales were replaced by the converted catalog pricing rules.
+     *
+     * Prices are compared right now, for guests and for each user group, on the primary site. Each row has the
+     * purchasable’s `purchasableId` and `sku`, the `customer` it applies to, the current `salePrice`, the `rulePrice`
+     * it would have, the `saleIds` that apply to it, and the `reason` they differ.
+     *
+     * @param SaleConversion[] $conversions
+     * @return array[]
+     * @since 5.8.0
+     */
+    public function getConversionPriceDifferences(array $conversions): array
+    {
+        $siteId = Craft::$app->getSites()->getPrimarySite()->id;
+        $storeId = Plugin::getInstance()->getStores()->getPrimaryStore()->id;
+        $now = new DateTime();
+
+        $customers = [[null, Craft::t('commerce', 'Guests')]];
+        foreach (Craft::$app->getUserGroups()->getAllGroups() as $group) {
+            $customers[] = [$group->id, $group->name];
+        }
+
+        // Purchasables any rule matches, plus those with base promotional prices, which sales ignore but rules don’t
+        $purchasableIds = [];
+        foreach ($conversions as $conversion) {
+            foreach ($conversion->rules as $rule) {
+                $ruleIds = $rule->getPurchasableIds();
+                if ($ruleIds === null) {
+                    $purchasableIds = null;
+                    break 2;
+                }
+                array_push($purchasableIds, ...$ruleIds);
+            }
+        }
+
+        if ($purchasableIds === null) {
+            $purchasableIds = (new Query())->select(['id'])->from(Table::PURCHASABLES)->column();
+        } else {
+            array_push($purchasableIds, ...(new Query())
+                ->select(['purchasableId'])
+                ->from(Table::PURCHASABLES_STORES)
+                ->where(['storeId' => $storeId])
+                ->andWhere(['not', ['basePromotionalPrice' => null]])
+                ->column());
+        }
+
+        $typesById = (new Query())
+            ->select(['type'])
+            ->from(\craft\db\Table::ELEMENTS)
+            ->where(['id' => array_unique($purchasableIds), 'dateDeleted' => null])
+            ->indexBy('id')
+            ->column();
+
+        $differences = [];
+        foreach (array_unique($typesById) as $type) {
+            $ids = array_keys(array_filter($typesById, fn($t) => $t === $type));
+            foreach (array_chunk($ids, 100) as $idsChunk) {
+                /** @var Purchasable $purchasable */
+                foreach ($type::find()->id($idsChunk)->siteId($siteId)->status(null)->all() as $purchasable) {
+                    array_push($differences, ...$this->_getConversionPriceDifferences($purchasable, $conversions, $customers, $now));
+                }
+            }
+        }
+
+        // Matching for the comparison memoized results for copies of the sales
+        $this->_clearCaches();
+
+        return $differences;
+    }
+
+    /**
+     * Replaces sales with the catalog pricing rules from their conversions, deletes the sales, and queues the catalog
+     * prices to be regenerated.
+     *
+     * @param SaleConversion[] $conversions
+     * @throws \Throwable if a rule can’t be saved, in which case nothing changes
+     * @since 5.8.0
+     */
+    public function convertToCatalogPricingRules(array $conversions): void
+    {
+        $transaction = Craft::$app->getDb()->beginTransaction();
+
+        try {
+            foreach ($conversions as $conversion) {
+                foreach ($conversion->rules as $rule) {
+                    if (!Plugin::getInstance()->getCatalogPricingRules()->saveCatalogPricingRule($rule)) {
+                        throw new Exception(sprintf('Couldn’t save the catalog pricing rule for sale #%s: %s', $conversion->sale->id, implode(' ', $rule->getErrorSummary(true))));
+                    }
+                }
+
+                $this->deleteSaleById($conversion->sale->id);
+            }
+
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            $transaction->rollBack();
+            throw $e;
+        }
+
+        // Base prices are used once the sales are gone, so regenerate every price rather than just the new rules’
+        Plugin::getInstance()->getCatalogPricing()->createCatalogPricingJob([
+            'storeId' => Plugin::getInstance()->getStores()->getPrimaryStore()->id,
+        ]);
+    }
+
+    /**
+     * @param SaleConversion[] $conversions
+     * @param array $customers `[userGroupId|null, label]` pairs
+     * @return array[]
+     */
+    private function _getConversionPriceDifferences(Purchasable $purchasable, array $conversions, array $customers, DateTime $now): array
+    {
+        // Sales that match the purchasable for any customer, in order. Copies are matched so group checks are skipped.
+        $matchedSales = [];
+        foreach ($this->_getAllEnabledSales() as $sale) {
+            $anyGroupSale = clone $sale;
+            $anyGroupSale->allGroups = true;
+            if ($this->matchPurchasableAndSale($purchasable, $anyGroupSale)) {
+                $matchedSales[] = $sale;
+            }
+        }
+
+        $appliesTo = fn(Sale $sale, ?int $groupId) => $sale->allGroups || ($groupId !== null && in_array($groupId, $sale->getUserGroupIds(), false));
+        $basePrice = (float)$purchasable->basePrice;
+        $differences = [];
+
+        foreach ($customers as [$groupId, $label]) {
+            $appliedSales = [];
+            foreach ($matchedSales as $sale) {
+                if ($appliesTo($sale, $groupId)) {
+                    $appliedSales[] = $sale;
+                    if ($sale->stopProcessing) {
+                        break;
+                    }
+                }
+            }
+            $salePrice = $appliedSales ? $this->_getSalePriceFromSales($basePrice, $appliedSales) : $basePrice;
+
+            $rulePrices = [$basePrice];
+            if ($purchasable->basePromotionalPrice !== null) {
+                $rulePrices[] = (float)$purchasable->basePromotionalPrice;
+            }
+            foreach ($conversions as $conversion) {
+                if (!$appliesTo($conversion->sale, $groupId)) {
+                    continue;
+                }
+                foreach ($conversion->rules as $rule) {
+                    $ruleIds = $rule->getPurchasableIds();
+                    if (
+                        !$rule->enabled ||
+                        ($rule->dateFrom && $rule->dateFrom > $now) ||
+                        ($rule->dateTo && $rule->dateTo < $now) ||
+                        ($ruleIds !== null && !in_array($purchasable->id, $ruleIds, false))
+                    ) {
+                        continue;
+                    }
+                    $rulePrices[] = $rule->getRulePriceFromPrice($basePrice);
+                }
+            }
+            $rulePrice = min($rulePrices);
+
+            if (abs($salePrice - $rulePrice) < 0.005) {
+                continue;
+            }
+
+            if ($purchasable->basePromotionalPrice !== null && $purchasable->basePromotionalPrice < $salePrice) {
+                $reason = Craft::t('commerce', 'The base promotional price applies, which sales ignore.');
+            } elseif (count($appliedSales) > 1) {
+                $reason = Craft::t('commerce', 'Several sales apply, and rules don’t combine.');
+            } else {
+                $reason = Craft::t('commerce', 'The sale and its rules match different purchasables.');
+            }
+
+            $differences[] = [
+                'purchasableId' => $purchasable->id,
+                'sku' => $purchasable->getSku(),
+                'customer' => $label,
+                'salePrice' => $salePrice,
+                'rulePrice' => $rulePrice,
+                'saleIds' => array_map(fn(Sale $sale) => $sale->id, $appliedSales),
+                'reason' => $reason,
+            ];
+        }
+
+        return $differences;
     }
 
     /**
