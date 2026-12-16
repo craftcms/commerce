@@ -13,6 +13,7 @@ use craft\commerce\db\Table;
 use craft\commerce\elements\Product;
 use craft\commerce\elements\Variant;
 use craft\commerce\Plugin;
+use craft\commerce\records\CatalogPricingQueue as CatalogPricingQueueRecord;
 use craft\db\Query;
 use craft\db\Table as CraftTable;
 use craft\elements\User;
@@ -361,6 +362,50 @@ class ProductTest extends Unit
 
         // Remove the product
         \Craft::$app->getElements()->deleteElementById($product->id, Product::class, null, true);
+    }
+
+    /**
+     * Test that saving a new product queues its variants once, for the product's store.
+     *
+     * @group Product
+     */
+    public function testSavingNewProductQueuesVariantsForItsStoreOnly(): void
+    {
+        $catalogPricing = Plugin::getInstance()->getCatalogPricing();
+        $catalogPricing->flushBufferedCatalogPricingIds();
+        CatalogPricingQueueRecord::deleteAll();
+
+        $product = new Product();
+        $product->title = 'Queue Test Product';
+        $product->typeId = 2000;
+        $product->enabled = true;
+
+        $variants = [];
+        foreach (['queue-test-a', 'queue-test-b'] as $sku) {
+            $variant = new Variant();
+            $variant->title = $sku;
+            $variant->sku = $sku;
+            $variant->basePrice = 10;
+            $variants[] = $variant;
+        }
+        $product->setVariants($variants);
+
+        try {
+            self::assertTrue(Craft::$app->getElements()->saveElement($product, false));
+            $catalogPricing->flushBufferedCatalogPricingIds();
+
+            $variantIds = array_map(fn(Variant $variant) => $variant->id, $variants);
+            sort($variantIds);
+
+            /** @var CatalogPricingQueueRecord[] $rows */
+            $rows = CatalogPricingQueueRecord::find()->all();
+            self::assertCount(1, $rows);
+            self::assertSame(Plugin::getInstance()->getStores()->getStoreBySiteId($product->siteId)->id, $rows[0]->storeId);
+            self::assertSame($variantIds, $rows[0]->getIds());
+        } finally {
+            CatalogPricingQueueRecord::deleteAll();
+            Craft::$app->getElements()->deleteElement($product, true);
+        }
     }
 
     /**
