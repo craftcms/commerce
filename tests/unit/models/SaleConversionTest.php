@@ -245,6 +245,22 @@ class SaleConversionTest extends Unit
         self::assertEqualsCanonicalizing([$first->id, $second->id], $differences[0]['saleIds']);
     }
 
+    public function testReportExplainsStopProcessingDifferences(): void
+    {
+        $radHood = Variant::find()->sku('rad-hood')->one();
+        $stopping = $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id], 'stopProcessing' => true]);
+        $later = $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.5, 'purchasableIds' => [$radHood->id]]);
+        $sales = Plugin::getInstance()->getSales();
+        $sales->reorderSales([$stopping->id, $later->id]);
+
+        $differences = $sales->getConversionPriceDifferences($sales->getCatalogPricingRuleConversions());
+
+        // Only the first sale applies, but the second sale’s rule gives a lower price
+        self::assertCount(4, $differences);
+        self::assertSame([$stopping->id], $differences[0]['saleIds']);
+        self::assertSame('A sale stops processing later sales, and rules can’t.', $differences[0]['reason']);
+    }
+
     public function testReportComparesGroupSalesPerGroup(): void
     {
         $radHood = Variant::find()->sku('rad-hood')->one();

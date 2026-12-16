@@ -205,7 +205,7 @@ class Commerce6Ready extends Utility
         return [
             'label' => Craft::t('commerce', 'Convert sales to catalog pricing rules'),
             'ready' => empty($items),
-            'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support sales. Run `{dryRunCommand}` to see which prices would change, then `{command}` to replace the sales with catalog pricing rules. Prices change where more than one sale applies to a purchasable, as rules don’t combine.', [
+            'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support sales. Run `{dryRunCommand}` to see which prices would change, then `{command}` to replace the sales with catalog pricing rules. Prices change where more than one sale applies to a purchasable, because rules don’t combine or stop later rules.', [
                 'dryRunCommand' => 'php craft commerce/sales/convert-to-catalog-pricing-rules --dry-run',
                 'command' => 'php craft commerce/sales/convert-to-catalog-pricing-rules',
             ]),

@@ -888,6 +888,8 @@ class Sales extends Component
                 $reason = Craft::t('commerce', 'The base promotional price applies, which sales ignore.');
             } elseif (count($appliedSales) > 1) {
                 $reason = Craft::t('commerce', 'Several sales apply, and rules don’t combine.');
+            } elseif ($appliedSales && end($appliedSales)->stopProcessing) {
+                $reason = Craft::t('commerce', 'A sale stops processing later sales, and rules can’t.');
             } else {
                 $reason = Craft::t('commerce', 'The sale and its rules match different purchasables.');
             }
