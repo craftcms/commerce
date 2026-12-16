@@ -27,6 +27,7 @@ use craft\helpers\ArrayHelper;
 use craft\helpers\Db;
 use craft\mail\Mailer;
 use craft\mail\Message;
+use craft\web\Request as WebRequest;
 use yii\db\Expression;
 use yii\mail\MailEvent;
 
@@ -64,6 +65,36 @@ class Customers extends Component
      * ```
      */
     public const EVENT_UPDATE_PRIMARY_PAYMENT_SOURCE = 'updatePrimaryPaymentSource';
+
+    /**
+     * Returns whether the current request is acting as the given customer.
+     *
+     * Console requests always are. Web requests are when the logged-in user is the customer, or when a store
+     * manager makes a control panel request, such as editing an order. A guest can make any user an order’s
+     * customer by entering their email address, so prices and promotions reserved for a customer should only
+     * apply when this returns `true`.
+     *
+     * @internal
+     */
+    public function isCurrentRequestForCustomer(int $customerId): bool
+    {
+        $request = Craft::$app->getRequest();
+        if (!$request instanceof WebRequest) {
+            return true;
+        }
+
+        $currentUser = Craft::$app->getUser()->getIdentity();
+        if (!$currentUser) {
+            return false;
+        }
+
+        if ($currentUser->id === $customerId) {
+            return true;
+        }
+
+        // Anonymous actions, such as cart updates, can also be sent to control panel URLs, so check the user’s permissions too
+        return $request->getIsCpRequest() && $currentUser->can('accessCp') && $currentUser->can('commerce-manageOrders');
+    }
 
     /**
      * @param User $user

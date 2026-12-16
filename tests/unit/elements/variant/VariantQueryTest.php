@@ -408,6 +408,33 @@ class VariantQueryTest extends Unit
     }
 
     /**
+     * @param array $criteria
+     * @param array $expectedSkus
+     * @return void
+     * @dataProvider hasProductCriteriaDataProvider
+     */
+    public function testHasProductCriteria(array $criteria, array $expectedSkus): void
+    {
+        $query = Variant::find()->hasProduct($criteria)->orderBy('sku ASC');
+
+        $results = $query->collect()->map(fn(Variant $v) => $v->getSku())->all();
+
+        self::assertEquals($expectedSkus, $results);
+    }
+
+    /**
+     * @return array[]
+     */
+    public function hasProductCriteriaDataProvider(): array
+    {
+        return [
+            'specific-product' => [['slug' => 'rad-hoodie'], ['rad-hood']],
+            'where-ignored' => [['slug' => 'rad-hoodie', 'where' => '0=1'], ['rad-hood']],
+            'nested-has-variant-where-ignored' => [['hasVariant' => ['sku' => 'hct-blue', 'where' => '0=1']], ['hct-blue', 'hct-white']],
+        ];
+    }
+
+    /**
      * @param int $expectedCount
      * @return void
      * @since 5.5.0
