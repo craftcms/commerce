@@ -617,16 +617,17 @@ class Discounts extends Component
 
             // @TODO Rename Discount::$allCategories to $allEntries in Commerce 6.0 to reflect the entryfication (categoryIds may now reference entry IDs)
             if (!$discount->allCategories) {
-                $key = 'relationshipType:' . $discount->categoryRelationshipType . ':purchasableId:' . $purchasable->getId() . ':categoryIds:' . implode('|', $discount->getCategoryIds());
+                $categoryIds = $discount->getCategoryIds();
+                $key = 'relationshipType:' . $discount->categoryRelationshipType . ':purchasableId:' . $purchasable->getId() . ':categoryIds:' . implode('|', $categoryIds);
 
                 if (!isset($this->_matchingLineItemCategoryCondition[$key])) {
                     $relatedTo = [$discount->categoryRelationshipType => $purchasable->getPromotionRelationSource()];
 
-                    $relatedEntries = Entry::find()->id($discount->getCategoryIds())->siteId($siteId)->relatedTo($relatedTo)->ids();
-                    $relatedCategories = Category::find()->id($discount->getCategoryIds())->siteId($siteId)->relatedTo($relatedTo)->ids();
+                    $relatedEntries = Entry::find()->id($categoryIds)->siteId($siteId)->relatedTo($relatedTo)->ids();
+                    $relatedCategories = Category::find()->id($categoryIds)->siteId($siteId)->relatedTo($relatedTo)->ids();
 
                     $relatedCategoriesOrEntries = array_merge($relatedEntries, $relatedCategories);
-                    $purchasableIsRelateToOneOrMoreCategories = (bool)array_intersect($relatedCategoriesOrEntries, $discount->getCategoryIds());
+                    $purchasableIsRelateToOneOrMoreCategories = (bool)array_intersect($relatedCategoriesOrEntries, $categoryIds);
                     if (!$purchasableIsRelateToOneOrMoreCategories) {
                         return $this->_matchingLineItemCategoryCondition[$key] = false;
                     }
