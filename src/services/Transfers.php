@@ -107,6 +107,30 @@ class Transfers extends Component
     }
 
     /**
+     * Loads the details for the given transfers with one query.
+     *
+     * @param Transfer[] $transfers
+     * @return Transfer[]
+     * @since 5.8.0
+     */
+    public function eagerLoadDetailsForTransfers(array $transfers): array
+    {
+        $transferIds = array_filter(ArrayHelper::getColumn($transfers, 'id'));
+        $details = [];
+        if ($transferIds) {
+            foreach ($this->_createTransferDetailsQuery()->where(['transferId' => $transferIds])->all() as $result) {
+                $details[$result['transferId']][] = new TransferDetail($result);
+            }
+        }
+
+        foreach ($transfers as $transfer) {
+            $transfer->setDetails($details[$transfer->id] ?? []);
+        }
+
+        return $transfers;
+    }
+
+    /**
      * @return Query
      */
     private function _createTransferDetailsQuery(): Query
