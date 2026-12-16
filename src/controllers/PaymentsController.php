@@ -566,7 +566,7 @@ class PaymentsController extends BaseFrontEndController
 
         $hash = $this->request->getParam('commerceTransactionHash');
 
-        $transaction = $plugin->getTransactions()->getTransactionByHash($hash);
+        $transaction = is_string($hash) ? $plugin->getTransactions()->getTransactionByHash($hash) : null;
 
         if (!$transaction) {
             throw new HttpException(400, Craft::t('commerce', 'Can not complete payment for missing transaction.'));

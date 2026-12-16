@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Improved the performance of migrations when upgrading to Commerce 5 with a large number of orders.
+- Improved the performance of discount category condition matching on sites with many entries. ([#4524](https://github.com/craftcms/commerce/issues/4524))
+- Fixed a bug where the payment modal used the wrong store’s payment currencies. ([#4516](https://github.com/craftcms/commerce/pull/4516))
+- Fixed a PHP error that occurred when the “Complete payment” action was requested without a transaction hash. ([#4521](https://github.com/craftcms/commerce/pull/4521))
 - Fixed a bug where eager-loaded variants weren’t linked to their product, causing extra queries. ([#4518](https://github.com/craftcms/commerce/pull/4518))
 
 ## 5.7.10 - 2026-12-10
