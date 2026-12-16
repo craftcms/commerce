@@ -12,6 +12,7 @@
 - Fixed a PHP error that occurred when the “Complete payment” action was requested without a transaction hash. ([#4521](https://github.com/craftcms/commerce/pull/4521))
 - Fixed a bug where concurrent product saves and catalog pricing jobs could be slow or fail due to locking. ([#4003](https://github.com/craftcms/commerce/issues/4003), [#4141](https://github.com/craftcms/commerce/issues/4141), [#4389](https://github.com/craftcms/commerce/issues/4389))
 - Fixed a bug where saving a new product queued catalog pricing regeneration for its variants twice. ([#4389](https://github.com/craftcms/commerce/issues/4389))
+- Fixed a bug where eager-loaded variants weren’t linked to their product, causing extra queries. ([#4518](https://github.com/craftcms/commerce/pull/4518))
 - Fixed a bug where some catalog prices could stop updating after a queue job failed. ([#4505](https://github.com/craftcms/commerce/issues/4505))
 
 ## 5.7.10 - 2026-12-10
