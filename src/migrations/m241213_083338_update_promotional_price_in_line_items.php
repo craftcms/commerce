@@ -22,17 +22,12 @@ class m241213_083338_update_promotional_price_in_line_items extends Migration
             ->from(Table::ORDERS)
             ->where(['isCompleted' => true]);
 
-        $lineItemsQuery = (new Query())
-            ->select('id')
-            ->from(Table::LINEITEMS)
-            ->where(['orderId' => $ordersQuery])
-            ->andWhere(['promotionalPrice' => null])
-            ->andWhere(new Expression('[[salePrice]] < [[price]]'))
-            ->column();
-
-        foreach (array_chunk($lineItemsQuery, 1000) as $chunk) {
-            $this->update(Table::LINEITEMS, ['promotionalPrice' => new Expression('[[salePrice]]')], ['id' => $chunk]);
-        }
+        $this->update(Table::LINEITEMS, ['promotionalPrice' => new Expression('[[salePrice]]')], [
+            'and',
+            ['orderId' => $ordersQuery],
+            ['promotionalPrice' => null],
+            new Expression('[[salePrice]] < [[price]]'),
+        ]);
 
         return true;
     }
