@@ -94,6 +94,7 @@ class Commerce6Ready extends Utility
         return [
             self::phpCheck(),
             self::categoriesCheck(),
+            self::salesCheck(),
             self::subscriptionsCheck(),
             self::gatewaysCheck(),
         ];
@@ -187,6 +188,27 @@ class Commerce6Ready extends Utility
             'label' => Craft::t('commerce', 'Convert categories to entries'),
             'ready' => empty($items),
             'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support categories. Convert each category group to a section with the `entrify/categories` command. Discounts, sales, and catalog pricing rules keep their selections, because categories keep their IDs when they’re converted to entries. Conditions that relate to categories should be updated to relate to the converted entries.'),
+            'items' => $items,
+        ];
+    }
+
+    private static function salesCheck(): array
+    {
+        $items = [];
+        foreach (Plugin::getInstance()->getSales()->getAllSales() as $sale) {
+            $items[] = [
+                'label' => Craft::t('commerce', 'Sale “{name}”', ['name' => $sale->name]),
+                'url' => $sale->getCpEditUrl(),
+            ];
+        }
+
+        return [
+            'label' => Craft::t('commerce', 'Convert sales to catalog pricing rules'),
+            'ready' => empty($items),
+            'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support sales. Run `{dryRunCommand}` to see which prices would change, then `{command}` to replace the sales with catalog pricing rules. Prices change where more than one sale applies to a purchasable, as rules don’t combine.', [
+                'dryRunCommand' => 'php craft commerce/sales/convert-to-catalog-pricing-rules --dry-run',
+                'command' => 'php craft commerce/sales/convert-to-catalog-pricing-rules',
+            ]),
             'items' => $items,
         ];
     }
