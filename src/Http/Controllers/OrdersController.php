@@ -86,10 +86,12 @@ use CraftCms\Commerce\Support\Expressions\Substr;
 use CraftCms\Commerce\Tax\TaxCategories;
 use DateTime;
 use DateTimeZone;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -177,6 +179,25 @@ class OrdersController
         $fulfillments = $request->input('fulfillment');
         abort_unless(is_array($fulfillments), 400, 'Invalid fulfillment.');
 
+        // Serialize fulfillments, so concurrent requests can't each pass the line item limits below before either
+        // writes. The fulfillment levels are read while holding the lock, after the other request's ledger writes.
+        $lock = Cache::lock('commerceOrderFulfillment', 60);
+
+        try {
+            $lock->block(15);
+        } catch (LockTimeoutException) {
+            return $this->asFailure(t('Invalid inventory movements.', category: 'commerce'));
+        }
+
+        try {
+            return $this->fulfillWithLock($fulfillments);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function fulfillWithLock(array $fulfillments): Response
+    {
         $movements = [];
         $fulfillmentLevelsByOrderId = [];
         $seenLevelKeys = [];
