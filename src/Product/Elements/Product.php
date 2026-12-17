@@ -1254,6 +1254,21 @@ class Product extends Element implements HasStoreInterface
     {
         if ($handle == 'variants') {
             /** @var Variant[] $elements */
+            foreach ($elements as $variant) {
+                // Setting the owner changes the variant’s site, so leave variants loaded in another site alone
+                if ($variant->siteId !== $this->siteId) {
+                    continue;
+                }
+
+                if ($variant->primaryOwnerId === $this->id) {
+                    $variant->setPrimaryOwner($this);
+                }
+
+                if ($variant->ownerId === $this->id) {
+                    $variant->setOwner($this);
+                }
+            }
+
             $this->setVariants($elements);
         } else {
             parent::setEagerLoadedElements($handle, $elements, $plan);
