@@ -194,7 +194,7 @@ class Payments
 
             // Validate the amount as refund() will round it
             if ($amount !== null) {
-                $amount = Currency::round($amount, $transaction->currency);
+                $amount = Currency::round($amount, $transaction->paymentCurrency);
             }
 
             // Check the remaining amount now that we hold the lock
@@ -414,7 +414,8 @@ class Payments
             $child = app(Transactions::class)->createTransaction(null, $parent, TransactionRecord::TYPE_REFUND);
 
             // If amount is not supplied refund the full amount
-            $child->paymentAmount = Currency::round($amount, $child->currency) ?: $parent->getRefundableAmount();
+            // The refundable amount is in the payment currency
+            $child->paymentAmount = Currency::round($amount, $child->paymentCurrency) ?: $parent->getRefundableAmount();
 
             // Calculate amount in the primary currency
             $child->amount = Currency::round($child->paymentAmount / $parent->paymentRate, $child->currency);

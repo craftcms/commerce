@@ -11,7 +11,7 @@ use CraftCms\Commerce\Payment\Transactions;
 use CraftCms\Commerce\Tests\Support\OrdersFixture;
 use Illuminate\Support\Facades\Cache;
 
-function refundTestPurchase(float $amount): Transaction
+function refundTestPurchase(float $amount, ?Closure $configure = null): Transaction
 {
     $order = OrdersFixture::seed()->orders['completed-new'];
     // Installing Commerce creates a Dummy gateway, which supports partial refunds.
@@ -23,6 +23,9 @@ function refundTestPurchase(float $amount): Transaction
     $transaction->amount = $amount;
     $transaction->paymentAmount = $amount;
     $transaction->paymentRate = 1;
+    if ($configure) {
+        $configure($transaction);
+    }
     expect($transactions->saveTransaction($transaction))->toBeTrue();
 
     return $transaction;
@@ -65,4 +68,20 @@ test('refunding a transaction releases its lock', function() {
     $lock = Cache::lock('commerceRefundTransaction:' . $transaction->id, 10);
     expect($lock->get())->toBeTrue();
     $lock->release();
+});
+
+test('refund amounts round in the payment currency, not the order currency', function() {
+    // A yen order paid in dollars
+    $transaction = refundTestPurchase(1050, function(Transaction $transaction) {
+        $transaction->currency = 'JPY';
+        $transaction->paymentCurrency = 'USD';
+        $transaction->paymentAmount = 10.5;
+        $transaction->paymentRate = 0.01;
+    });
+
+    $refund = app(Payments::class)->refundTransaction($transaction, 10.5);
+
+    expect($refund->status)->toBe(TransactionRecord::STATUS_SUCCESS)
+        ->and($refund->paymentAmount)->toEqual(10.5)
+        ->and($transaction->getRefundableAmount())->toEqual(0);
 });
