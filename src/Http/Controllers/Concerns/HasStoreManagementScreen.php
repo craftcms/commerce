@@ -7,6 +7,7 @@ namespace CraftCms\Commerce\Http\Controllers\Concerns;
 use CraftCms\Commerce\Store\Data\Store;
 use CraftCms\Commerce\Store\Stores;
 use CraftCms\Commerce\Support\ObjectState;
+use Illuminate\Support\Facades\DB;
 
 use function CraftCms\Cms\currentUser;
 use function CraftCms\Cms\t;
@@ -38,5 +39,36 @@ trait HasStoreManagementScreen
         $allowableStoreIds = ObjectState::get($this, 'allowableStoreIds');
 
         abort_unless($storeId !== null && in_array($storeId, $allowableStoreIds, true), 403, t('You are not permitted to perform this action for this store.', category: 'commerce'));
+    }
+
+    /**
+     * Returns a 404 unless an existing record belongs to the posted store, so a save can't edit or move another store's record.
+     */
+    protected function requireRecordInStore(string $table, ?int $id, ?int $storeId): void
+    {
+        if ($id === null) {
+            return;
+        }
+
+        $storedStoreId = DB::table($table)->where('id', $id)->value('storeId');
+        abort_unless($storedStoreId !== null && (int)$storedStoreId === $storeId, 404);
+    }
+
+    /**
+     * Requires access to the store a record belongs to, looking it up in every store rather than just the current one.
+     *
+     * @return bool Whether the record exists.
+     */
+    protected function requireStoreAccessForRecord(string $table, int $id): bool
+    {
+        $storeId = DB::table($table)->where('id', $id)->value('storeId');
+
+        if ($storeId === null) {
+            return false;
+        }
+
+        $this->requireStoreAccess((int)$storeId);
+
+        return true;
     }
 }

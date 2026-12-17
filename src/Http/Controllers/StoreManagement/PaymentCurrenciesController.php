@@ -18,6 +18,7 @@ use CraftCms\Cms\Ui\Nodes\HiddenField;
 use CraftCms\Cms\Ui\Nodes\Table;
 use CraftCms\Cms\Ui\Ui;
 use CraftCms\Cms\Ui\UiContext;
+use CraftCms\Commerce\Database\Table as DbTable;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Payment\Currencies;
 use CraftCms\Commerce\Payment\Data\PaymentCurrency;
@@ -185,6 +186,7 @@ readonly class PaymentCurrenciesController extends BaseStoreManagementController
         $currency->id = $request->input('currencyId') ? (int)$request->input('currencyId') : null;
         $currency->storeId = (int)$request->input('storeId');
         $this->requireStoreAccess($currency->storeId);
+        $this->requireRecordInStore(DbTable::PAYMENTCURRENCIES, $currency->id, $currency->storeId);
         $currency->iso = $request->input('iso');
         $currency->rate = (float)$request->input('rate', 1);
 
@@ -202,10 +204,8 @@ readonly class PaymentCurrenciesController extends BaseStoreManagementController
         $id = $request->input('id');
         abort_if(!$id, 400, 'Missing currency id');
 
-        $currency = app(PaymentCurrencies::class)->getPaymentCurrencyById((int)$id);
-        if ($currency) {
-            $this->requireStoreAccess($currency->storeId);
-        }
+        // Look it up in every store, not just the current one, so another store's currency can't skip the store check
+        $this->requireStoreAccessForRecord(DbTable::PAYMENTCURRENCIES, (int)$id);
 
         if (!app(PaymentCurrencies::class)->deletePaymentCurrencyById((int)$id)) {
             return $this->asFailure();

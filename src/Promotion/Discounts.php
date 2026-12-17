@@ -720,7 +720,14 @@ class Discounts
      */
     public function moveDiscountToPosition(int $id, int $toPosition): bool
     {
-        $ids = DB::table(Table::DISCOUNTS)->orderBy('sortOrder')->pluck('id')->all();
+        // Only reorder the discount's own store, so other stores' discounts keep their places
+        $storeId = DB::table(Table::DISCOUNTS)->where('id', $id)->value('storeId');
+
+        if ($storeId === null) {
+            return false;
+        }
+
+        $ids = DB::table(Table::DISCOUNTS)->where('storeId', $storeId)->orderBy('sortOrder')->pluck('id')->all();
         $currentIndex = array_search($id, $ids); // loose: ids may come back as strings
 
         if ($currentIndex === false) {

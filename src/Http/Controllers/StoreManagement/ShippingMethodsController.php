@@ -21,6 +21,7 @@ use CraftCms\Cms\Ui\Nodes\Table;
 use CraftCms\Cms\Ui\Ui;
 use CraftCms\Cms\Ui\UiContext;
 use CraftCms\Commerce\Customer\Conditions\ShippingMethodCustomerCondition;
+use CraftCms\Commerce\Database\Table as DbTable;
 use CraftCms\Commerce\Helpers\Currency;
 use CraftCms\Commerce\Order\Conditions\ShippingMethodOrderCondition;
 use CraftCms\Commerce\Shipping\Data\ShippingMethod;
@@ -279,6 +280,7 @@ readonly class ShippingMethodsController extends BaseStoreManagementController
         $storeId = $request->input('storeId');
         $shippingMethod->storeId = $storeId ? (int)$storeId : null;
         $this->requireStoreAccess($shippingMethod->storeId);
+        $this->requireRecordInStore(DbTable::SHIPPINGMETHODS, $shippingMethod->id, $shippingMethod->storeId);
         $shippingMethod->setOrderCondition($request->input('orderCondition'));
         $shippingMethod->setCustomerCondition($request->input('customerCondition'));
         $shippingMethod->enabled = (bool)$request->input('enabled');

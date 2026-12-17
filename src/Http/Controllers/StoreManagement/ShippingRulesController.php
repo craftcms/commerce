@@ -390,6 +390,15 @@ readonly class ShippingRulesController extends BaseStoreManagementController
         $shippingRule->storeId = $request->input('storeId') ? (int)$request->input('storeId') : null;
         $this->requireStoreAccess($shippingRule->storeId);
 
+        // An existing rule, and the shipping method, have to belong to the posted store
+        if ($shippingRule->id) {
+            $existingRule = app(ShippingRules::class)->getShippingRuleById($shippingRule->id);
+            abort_unless($existingRule && $existingRule->storeId === $shippingRule->storeId, 404, 'Shipping rule not found');
+        }
+
+        $methodId = $request->input('methodId') ? (int)$request->input('methodId') : null;
+        abort_unless($methodId && app(ShippingMethods::class)->getShippingMethodById($methodId, $shippingRule->storeId), 404, 'Shipping method not found');
+
         $moneyInputs = [
             'baseRate',
             'maxRate',
@@ -414,7 +423,7 @@ readonly class ShippingRulesController extends BaseStoreManagementController
 
         $shippingRule->name = $request->input('name');
         $shippingRule->description = $request->input('description');
-        $shippingRule->methodId = $request->input('methodId') ? (int)$request->input('methodId') : null;
+        $shippingRule->methodId = $methodId;
         $shippingRule->enabled = (bool)$request->input('enabled');
         $shippingRule->orderConditionFormula = trim((string)$request->input('orderConditionFormula', ''));
 
@@ -481,7 +490,19 @@ readonly class ShippingRulesController extends BaseStoreManagementController
         abort_unless($request->input('ids'), 400, 'Missing ids');
 
         $ids = Json::decode($request->input('ids'));
-        app(ShippingRules::class)->reorderShippingRules($ids);
+        abort_unless(is_array($ids), 400, 'Invalid shipping rule IDs');
+
+        $ruleIds = [];
+        foreach ($ids as $id) {
+            // Only accept integer IDs of rules in stores the user can manage
+            abort_unless(is_int($id) || (is_string($id) && ctype_digit($id)), 400, 'Invalid shipping rule IDs');
+            $rule = app(ShippingRules::class)->getShippingRuleById((int)$id);
+            abort_if($rule === null, 404);
+            $this->requireStoreAccess($rule->storeId);
+            $ruleIds[] = (int)$id;
+        }
+
+        app(ShippingRules::class)->reorderShippingRules($ruleIds);
 
         return $this->asSuccess();
     }

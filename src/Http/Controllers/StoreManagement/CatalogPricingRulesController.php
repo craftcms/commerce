@@ -34,6 +34,7 @@ use CraftCms\Commerce\CatalogPricing\Conditions\CatalogPricingRuleVariantConditi
 use CraftCms\Commerce\CatalogPricing\Data\CatalogPricingRule;
 use CraftCms\Commerce\CatalogPricing\Models\CatalogPricingRule as CatalogPricingRuleRecord;
 use CraftCms\Commerce\Customer\Conditions\CatalogPricingRuleCustomerCondition;
+use CraftCms\Commerce\Database\Table as DbTable;
 use CraftCms\Commerce\Helpers\Currency;
 use CraftCms\Commerce\Helpers\Localization;
 use CraftCms\Commerce\Payment\PaymentCurrencies;
@@ -535,10 +536,8 @@ readonly class CatalogPricingRulesController extends BaseStoreManagementControll
         }
 
         foreach ($ids as $deleteId) {
-            $catalogPricingRule = app(CatalogPricingRules::class)->getCatalogPricingRuleById((int)$deleteId);
-            if ($catalogPricingRule) {
-                $this->requireStoreAccess($catalogPricingRule->storeId);
-            }
+            // Look it up in every store, not just the current one, so another store's rule can't skip the store check
+            $this->requireStoreAccessForRecord(DbTable::CATALOG_PRICING_RULES, (int)$deleteId);
 
             app(CatalogPricingRules::class)->deleteCatalogPricingRuleById((int)$deleteId);
         }

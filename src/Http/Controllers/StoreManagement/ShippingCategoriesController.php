@@ -22,6 +22,7 @@ use CraftCms\Cms\Ui\Nodes\HiddenField;
 use CraftCms\Cms\Ui\Nodes\Table;
 use CraftCms\Cms\Ui\Ui;
 use CraftCms\Cms\Ui\UiContext;
+use CraftCms\Commerce\Database\Table as DbTable;
 use CraftCms\Commerce\Product\ProductType\ProductTypes;
 use CraftCms\Commerce\Shipping\Data\ShippingCategory;
 use CraftCms\Commerce\Shipping\ShippingCategories;
@@ -323,6 +324,7 @@ readonly class ShippingCategoriesController extends BaseStoreManagementControlle
         $storeId = $request->input('storeId');
         $shippingCategory->storeId = $storeId ? (int)$storeId : null;
         $this->requireStoreAccess($shippingCategory->storeId);
+        $this->requireRecordInStore(DbTable::SHIPPINGCATEGORIES, $shippingCategory->id, $shippingCategory->storeId);
         $shippingCategory->name = $request->input('name');
         $shippingCategory->handle = $request->input('handle');
         $shippingCategory->icon = $request->input('icon');
