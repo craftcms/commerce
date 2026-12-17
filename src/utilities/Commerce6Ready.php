@@ -16,6 +16,7 @@ use craft\commerce\gateways\Dummy;
 use craft\commerce\gateways\Manual;
 use craft\commerce\gateways\MissingGateway;
 use craft\commerce\Plugin;
+use craft\commerce\records\TaxRate as TaxRateRecord;
 use craft\db\Query;
 use craft\db\Table as CraftTable;
 use craft\elements\Category;
@@ -95,6 +96,7 @@ class Commerce6Ready extends Utility
             self::phpCheck(),
             self::categoriesCheck(),
             self::subscriptionsCheck(),
+            self::orderTaxRatesCheck(),
             self::gatewaysCheck(),
         ];
     }
@@ -204,6 +206,34 @@ class Commerce6Ready extends Utility
                 'subscriptions' => $subscriptionCount,
             ]),
             'items' => [],
+        ];
+    }
+
+    private static function orderTaxRatesCheck(): array
+    {
+        $groups = [
+            TaxRateRecord::TAXABLE_ORDER_TOTAL_PRICE => Craft::t('commerce', 'Order total taxable price (Line item subtotal + Total discounts + Total shipping)'),
+            TaxRateRecord::TAXABLE_ORDER_TOTAL_SHIPPING => Craft::t('commerce', 'Order total shipping cost'),
+        ];
+        $items = [];
+
+        foreach (Plugin::getInstance()->getStores()->getAllStores() as $store) {
+            foreach (Plugin::getInstance()->getTaxRates()->getAllTaxRates($store->id) as $taxRate) {
+                if (isset($groups[$taxRate->taxable])) {
+                    $items[] = [
+                        'label' => Craft::t('commerce', 'Tax rate “{name}”', ['name' => $taxRate->name]),
+                        'url' => $taxRate->getCpEditUrl(),
+                        'group' => $groups[$taxRate->taxable],
+                    ];
+                }
+            }
+        }
+
+        return [
+            'label' => Craft::t('commerce', 'Stop using order-level tax rates'),
+            'ready' => empty($items),
+            'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support tax rates that tax the order’s total price or total shipping cost. Update your tax setup before upgrading: change each of these rates to a line item taxable, and give it a tax category.'),
+            'items' => $items,
         ];
     }
 
