@@ -2036,11 +2036,10 @@ class Product extends Element implements HasStoreInterface
         $this->getVariantManager()->maintainNestedElements($this, $isNew);
         parent::afterPropagate($isNew);
 
-        // @TODO Collate purchasable IDs updated across the request and queue a single catalog pricing job, rather than one per product propagate
         if (!$this->getIsDraft()) {
             app(CatalogPricing::class)->createCatalogPricingJob([
                 'purchasableIds' => $this->getVariants()->pluck('id')->all(),
-                'storeId' => $this->storeId,
+                'storeId' => $this->getStore()->id,
             ]);
         }
 

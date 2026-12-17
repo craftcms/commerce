@@ -272,7 +272,10 @@ class CatalogPricingRules
         return (bool) $record->delete();
     }
 
-    private function clearCaches(): void
+    /**
+     * Clears the memoized catalog pricing rules.
+     */
+    public function clearCaches(): void
     {
         $this->allCatalogPricingRules = null;
         $this->hasCatalogPricingRulesCache = null;
