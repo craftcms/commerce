@@ -231,3 +231,26 @@ test('the cart cookie name is unique to the app name and the current store', fun
     expect(app(Carts::class)->cartCookie['name'])
         ->toBe(md5(sprintf('Craft.%s.%s.%s', Carts::class, 'Cart Cookie Test', $storeHandle)) . '_commerce_cart');
 });
+
+test('restoring a previous cart at login gives it a new number', function() {
+    $fixture = CartsFixture::seed();
+    $carts = app(Carts::class);
+
+    // A cart someone else may know the number of, such as a guest who used this customer's email address
+    $previousCart = new Order();
+    $previousCart->number = $oldNumber = $carts->generateCartNumber();
+    $previousCart->storeId = app(Stores::class)->getCurrentStore()->id;
+    $previousCart->setCustomer($fixture->credentialedUser);
+    Elements::saveElement($previousCart, false);
+
+    $this->actingAs($fixture->credentialedUser, 'craft');
+    primeCartSession($carts, $carts->generateCartNumber());
+
+    $carts->restorePreviousCartForCurrentUser();
+
+    $restored = Order::find()->id($previousCart->id)->isCompleted(false)->one();
+
+    expect($restored->number)->not->toBe($oldNumber)
+        ->and(Order::find()->number($oldNumber)->exists())->toBeFalse()
+        ->and($carts->getCart()->id)->toBe($previousCart->id);
+});
