@@ -18,14 +18,17 @@ use CraftCms\Commerce\Transfer\Data\TransferDetail;
 use CraftCms\Commerce\Transfer\Elements\Transfer;
 use CraftCms\Commerce\Transfer\Transfers;
 use CraftCms\Commerce\Ui\Controls\TransferReceive;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
+use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
 use function CraftCms\Cms\currentUserElement;
 use function CraftCms\Cms\t;
@@ -130,15 +133,38 @@ readonly class TransfersController
 
     public function receive(Request $request): Response
     {
-        $transfer = $this->resolveReceivableTransfer($request);
+        $details = $request->input('details') ?? [];
+        abort_unless(is_array($details), 400, 'Invalid transfer details.');
 
-        // TODO: Look into validating received quantities (e.g. no negatives, accepted + rejected not exceeding
-        // what's still to be received). Legacy receiving never validated them.
+        $transferId = $request->integer('transferId');
+        abort_if(!$transferId, 400, 'Missing transferId');
+
+        // Receive one transfer at a time, so concurrent requests can't each receive the same remaining quantity
+        $lock = Cache::lock("commerceTransferReceive:$transferId", 30);
+
         try {
-            app(Transfers::class)->receive($transfer, $request->input('details') ?? []);
-        } catch (\Throwable $e) {
-            Log::error('Failed to save transfer details: ' . $e->getMessage(), ['exception' => $e]);
-            return $this->asFailure(t('Failed to receive transfer: {error}', ['error' => $e->getMessage()], category: 'commerce'));
+            $lock->block(15);
+        } catch (LockTimeoutException) {
+            return $this->asFailure(t('Another request is already receiving this transfer.', category: 'commerce'));
+        }
+
+        try {
+            // Load the transfer while holding the lock, so it reflects any receipt that just finished
+            $transfer = $this->resolveReceivableTransfer($request);
+
+            // Surplus goes straight to available stock, so accepting it needs the stock levels permission
+            $allowSurplus = (bool)currentUserElement()?->can('commerce-manageInventoryStockLevels');
+
+            try {
+                app(Transfers::class)->receive($transfer, $details, $allowSurplus);
+            } catch (InvalidArgumentException $e) {
+                return $this->asFailure($e->getMessage());
+            } catch (\Throwable $e) {
+                Log::error('Failed to save transfer details: ' . $e->getMessage(), ['exception' => $e]);
+                return $this->asFailure(t('Failed to receive transfer: {error}', ['error' => $e->getMessage()], category: 'commerce'));
+            }
+        } finally {
+            $lock->release();
         }
 
         return $this->asSuccess(t('Updated', category: 'commerce'));
