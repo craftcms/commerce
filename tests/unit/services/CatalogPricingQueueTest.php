@@ -825,17 +825,69 @@ class CatalogPricingQueueTest extends Unit
 
         $first = $catalogPricing->reserveCatalogPricingQueueRow();
         self::assertSame($newRowId, $first?->id, 'Unreserved rows should be reserved before stale rows');
-        self::assertSame($jobCount + 1, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'A job should be queued for the stale rows');
+        self::assertTrue($catalogPricing->hasPendingCatalogPricingQueueRows());
 
         $second = $catalogPricing->reserveCatalogPricingQueueRow();
         self::assertSame($rows[0]->id, $second?->id);
-        self::assertSame($jobCount + 2, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'A job should be queued for the other stale row');
 
         $third = $catalogPricing->reserveCatalogPricingQueueRow();
         self::assertSame($rows[1]->id, $third?->id, 'A reclaimed row should not be stale anymore');
-        self::assertSame($jobCount + 2, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'No stale rows are left to queue a job for');
+        self::assertFalse($catalogPricing->hasPendingCatalogPricingQueueRows(), 'Rows with live reservations should not count as pending');
 
         self::assertNull($catalogPricing->reserveCatalogPricingQueueRow(), 'Rows with live reservations should stay reserved');
+        self::assertSame($jobCount, (int)(new Query())->from(CraftTable::QUEUE)->count(), 'Reserving rows should not queue jobs');
+    }
+
+    /**
+     * Test that a stale row that keeps failing doesn't queue new jobs, and that the chain through stale rows
+     * continues at the job’s priority once a row succeeds.
+     *
+     * @see https://github.com/craftcms/commerce/issues/4505
+     */
+    public function testFailingStaleRowDoesNotQueueNewJobs(): void
+    {
+        $catalogPricing = Plugin::getInstance()->getCatalogPricing();
+        $rows = [];
+        foreach ([1, 2] as $purchasableId) {
+            $this->_createJob(['purchasableIds' => [$purchasableId], 'storeId' => $this->_storeId]);
+            $rows[] = $catalogPricing->reserveCatalogPricingQueueRow();
+        }
+        foreach ($rows as $row) {
+            $this->_setReservation($row->id, -60, 60);
+        }
+        $lastJobId = $this->_lastQueueJobId();
+
+        // Fails as soon as it starts generating prices
+        $failingQueue = new class() extends Queue {
+            public function setProgress(int $progress, ?string $label = null): void
+            {
+                throw new \RuntimeException('Generation failed.');
+            }
+        };
+
+        for ($i = 0; $i < 3; $i++) {
+            try {
+                (new CatalogPricingJob(['priority' => 50]))->execute($failingQueue);
+                self::fail('The job should have failed.');
+            } catch (\RuntimeException $e) {
+                self::assertSame('Generation failed.', $e->getMessage());
+            }
+
+            self::assertFalse((bool)CatalogPricingQueueRecord::findOne($rows[0]->id)->reserved, 'The failed row should be released');
+            self::assertCount(0, $this->_queueJobsSince($lastJobId), 'A failed row should not queue a new job');
+        }
+
+        $queue = new class() extends Queue {
+            public function setProgress(int $progress, ?string $label = null): void
+            {
+            }
+        };
+        (new CatalogPricingJob(['priority' => 50]))->execute($queue);
+
+        self::assertNull(CatalogPricingQueueRecord::findOne($rows[0]->id));
+        $followUps = $this->_queueJobsSince($lastJobId);
+        self::assertCount(1, $followUps, 'A job should be queued for the other stale row');
+        self::assertSame(50, (int)$followUps[0]['priority']);
     }
 
     /**

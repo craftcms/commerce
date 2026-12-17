@@ -86,7 +86,9 @@ class CatalogPricing extends BaseJob implements RetryableJobInterface
             $this->_process($queue, $reservedRecord->storeId, $purchasableIds, $catalogPricingRuleIds, $reservedRecord->id);
         }
 
-        if ($catalogPricingService->hasUnreservedCatalogPricingQueueRows()) {
+        // Rows whose job died have no job of their own, so this chain picks them up too. It only continues after a
+        // row succeeds, so a row that keeps failing stops at the retry limit rather than queuing new jobs forever.
+        if ($catalogPricingService->hasPendingCatalogPricingQueueRows()) {
             try {
                 QueueHelper::push(Craft::createObject(self::class, [['priority' => $this->priority]]), $this->priority);
             } catch (\Throwable $e) {

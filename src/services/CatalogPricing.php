@@ -789,6 +789,20 @@ class CatalogPricing extends Component
     }
 
     /**
+     * Returns whether any queue rows are waiting to be reserved, including rows whose job died without releasing them.
+     *
+     * @return bool
+     * @internal
+     */
+    public function hasPendingCatalogPricingQueueRows(): bool
+    {
+        return (new Query())
+            ->from(Table::CATALOG_PRICING_QUEUE)
+            ->where(['or', ['reserved' => false], $this->_staleCatalogPricingQueueRowCondition()])
+            ->exists();
+    }
+
+    /**
      * Reserves one pending queue row for processing.
      *
      * A row whose job died without releasing it counts as pending once its reservation expires.
@@ -809,7 +823,6 @@ class CatalogPricing extends Component
         }
 
         $record = null;
-        $hasStaleRows = false;
 
         try {
             $pendingCondition = ['or', ['reserved' => false], $this->_staleCatalogPricingQueueRowCondition()];
@@ -842,27 +855,9 @@ class CatalogPricing extends Component
 
             if ($record) {
                 $this->_reservation = ['id' => $record->id, 'ttr' => $ttr];
-
-                $hasStaleRows = (new Query())
-                    ->from(Table::CATALOG_PRICING_QUEUE)
-                    ->where($this->_staleCatalogPricingQueueRowCondition())
-                    ->exists();
             }
         } finally {
             $mutex->release('catalogpricingqueue');
-        }
-
-        // Stale rows have no job of their own, so chain one job at a time through them. Push after releasing
-        // the mutex, so the new job can't start and give up while this one still holds it. If the push fails,
-        // the rows stay stale and the next catalog pricing job picks up the chain.
-        if ($hasStaleRows) {
-            try {
-                QueueHelper::push(Craft::createObject(CatalogPricingJob::class));
-            } catch (\Throwable $e) {
-                // The caller never gets the row, so release it here rather than leave it reserved until it goes stale
-                $this->releaseCatalogPricingQueueRowById($record->id);
-                throw $e;
-            }
         }
 
         return $record;
