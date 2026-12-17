@@ -177,18 +177,48 @@ class Payments
      */
     public function refundTransaction(Transaction $transaction, ?float $amount = null, string $note = ''): Transaction
     {
-        // Raise 'beforeRefundTransaction' event
-        $beforeEvent = new TransactionRefunding(transaction: $transaction, amount: $amount);
-        event($beforeEvent);
+        // Serialize refunds of the same parent transaction, so concurrent requests can't each refund the same remaining amount
+        $lock = Cache::lock('commerceRefundTransaction:' . $transaction->id, 60);
 
-        $refundTransaction = $this->refund($transaction, $amount, $note);
+        try {
+            $lock->block(15);
+        } catch (LockTimeoutException) {
+            throw new RefundException(t('Couldn’t refund transaction.', category: 'commerce'));
+        }
 
-        // Raise 'afterRefundTransaction' event
-        $afterEvent = new TransactionRefunded(transaction: $transaction, amount: $amount);
-        $afterEvent->refundTransaction = $refundTransaction;
-        event($afterEvent);
+        try {
+            // A negative refund would increase the remaining amount
+            if ($amount !== null && $amount < 0) {
+                throw new RefundException(t('Couldn’t refund transaction.', category: 'commerce'));
+            }
 
-        return $refundTransaction;
+            // Validate the amount as refund() will round it
+            if ($amount !== null) {
+                $amount = Currency::round($amount, $transaction->currency);
+            }
+
+            // Check the remaining amount now that we hold the lock
+            $refundableAmount = $transaction->getRefundableAmount();
+
+            if ($refundableAmount <= 0 || ($amount !== null && $amount > $refundableAmount)) {
+                throw new RefundException(t('Can not refund amount greater than the remaining amount', category: 'commerce'));
+            }
+
+            // Raise 'beforeRefundTransaction' event
+            $beforeEvent = new TransactionRefunding(transaction: $transaction, amount: $amount);
+            event($beforeEvent);
+
+            $refundTransaction = $this->refund($transaction, $amount, $note);
+
+            // Raise 'afterRefundTransaction' event
+            $afterEvent = new TransactionRefunded(transaction: $transaction, amount: $amount);
+            $afterEvent->refundTransaction = $refundTransaction;
+            event($afterEvent);
+
+            return $refundTransaction;
+        } finally {
+            $lock->release();
+        }
     }
 
     /**
