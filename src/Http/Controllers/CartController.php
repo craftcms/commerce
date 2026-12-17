@@ -752,7 +752,7 @@ class CartController
         // Estimated Shipping Address
         if ($estimatedShippingAddress) {
             if ($this->cart->estimatedShippingAddressId) {
-                if ($address = Address::findOne($this->cart->estimatedShippingAddressId)) {
+                if ($address = $this->cart->getEstimatedShippingAddress()) {
                     $address->setAttributes($estimatedShippingAddress);
                     $estimatedShippingAddress = $address;
                 }
@@ -764,7 +764,7 @@ class CartController
         // Estimated Billing Address
         if ($estimatedBillingAddress) {
             if ($this->cart->estimatedBillingAddressId) {
-                if ($address = Address::findOne($this->cart->estimatedBillingAddressId)) {
+                if ($address = $this->cart->getEstimatedBillingAddress()) {
                     $address->setAttributes($estimatedBillingAddress);
                     $estimatedBillingAddress = $address;
                 }

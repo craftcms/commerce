@@ -5,12 +5,10 @@ declare(strict_types=1);
 namespace CraftCms\Commerce\Order\Conditions;
 
 use CraftCms\Cms\Condition\BaseElementSelectConditionRule;
-use CraftCms\Cms\Element\Conditions\Contracts\ElementConditionInterface;
 use CraftCms\Cms\Element\Conditions\Contracts\ElementConditionRuleInterface;
 use CraftCms\Cms\Element\Conditions\Contracts\ElementQueryConditionRuleInterface;
 use CraftCms\Cms\Element\Contracts\ElementInterface;
 use CraftCms\Cms\Element\Queries\Contracts\ElementQueryInterface;
-use CraftCms\Cms\Support\Facades\Conditions;
 use CraftCms\Cms\Ui\Contracts\Node;
 use CraftCms\Cms\Ui\Controls\Choice;
 use CraftCms\Cms\Ui\Controls\ElementSelect;
@@ -120,15 +118,6 @@ class ContainsPurchasablesConditionRule extends BaseElementSelectConditionRule i
                 ->reactive()),
             ...parent::inputNodes(),
         ];
-    }
-
-    #[Override]
-    protected function selectionCondition(): ?ElementConditionInterface
-    {
-        /** @var OrderCondition $condition */
-        $condition = Conditions::createCondition(['class' => OrderCondition::class]);
-
-        return $condition;
     }
 
     /** @return list<array{value: class-string<ElementInterface>, label: string}> */
