@@ -1025,7 +1025,13 @@ JS, []);
         $paymentAmount = Money::toMoney(['value' => $paymentAmount, 'currency' => $baseCurrency, 'locale' => $locale]);
         $paymentAmount = Money::toDecimal($paymentAmount);
 
-        $baseCurrencyPaymentAmount = $paymentCurrencies->convertCurrency((float)$paymentAmount, $paymentCurrency, $baseCurrency);
+        $baseCurrencyPaymentAmount = (float)$paymentAmount;
+
+        // Only convert if we have differing currencies
+        if ($paymentCurrency !== $baseCurrency) {
+            $baseCurrencyMoney = $paymentCurrencies->convertAmount(app(Currencies::class)->getTeller($paymentCurrency)->convertToMoney($paymentAmount), $baseCurrency, $order->getStore()->id);
+            $baseCurrencyPaymentAmount = (float)$order->getTeller()->convertToString($baseCurrencyMoney);
+        }
         $baseCurrencyPaymentAmountAsCurrency = t('Pay {amount} of {currency} on the order.', ['amount' => Currency::formatAsCurrency($baseCurrencyPaymentAmount, $baseCurrency), 'currency' => $baseCurrency], category: 'commerce');
 
         $outstandingBalance = $order->outstandingBalance;
@@ -1546,7 +1552,7 @@ JS, []);
             $order->shippingMethodName = $orderRequestData['order']['shippingMethodName'];
         } else {
             // Fallback to attempting to retrieve the shipping method
-            $shippingMethod = app(ShippingMethods::class)->getShippingMethodByHandle($order->shippingMethodHandle);
+            $shippingMethod = app(ShippingMethods::class)->getShippingMethodByHandle($order->shippingMethodHandle, $order->storeId);
             if ($shippingMethod) {
                 $order->shippingMethodName = $shippingMethod->name ?? null;
             }

@@ -1558,7 +1558,7 @@ class Order extends Element implements HasStoreInterface
 
         // Get all regular methods and add them to the list, for use only when the order is complete.
         if ($this->isCompleted) {
-            $allShippingMethods = app(ShippingMethods::class)->getAllShippingMethods()
+            $allShippingMethods = app(ShippingMethods::class)->getAllShippingMethods($this->storeId)
                 ->keyBy(fn(ShippingMethodInterface $sm) => $sm->getHandle())
                 ->filter(fn(ShippingMethodInterface $sm) => $sm->getIsEnabled())
                 ->all();
@@ -2080,7 +2080,7 @@ class Order extends Element implements HasStoreInterface
      */
     public function setPaymentAmount(float $amount): void
     {
-        $paymentCurrency = app(PaymentCurrencies::class)->getPaymentCurrencyByIso($this->getPaymentCurrency());
+        $paymentCurrency = app(PaymentCurrencies::class)->getPaymentCurrencyByIso($this->getPaymentCurrency(), $this->getStore()->id);
         $amount = Currency::round($amount, $paymentCurrency);
 
         if ($amount > 0) {
@@ -2093,7 +2093,15 @@ class Order extends Element implements HasStoreInterface
      */
     public function isPaymentAmountPartial(): bool
     {
-        $paymentAmountInPrimaryCurrency = app(PaymentCurrencies::class)->convertCurrency($this->getPaymentAmount(), $this->getPaymentCurrency(), $this->currency, true);
+        $paymentAmountInPrimaryCurrency = $this->getPaymentAmount();
+
+        // Only convert if we have differing currencies
+        if ($this->currency !== $this->getPaymentCurrency()) {
+            $paymentAmount = app(Currencies::class)->getTeller($this->getPaymentCurrency())->convertToMoney($paymentAmountInPrimaryCurrency);
+            $paymentAmountInOrderCurrency = app(PaymentCurrencies::class)->convertAmount($paymentAmount, $this->currency, $this->getStore()->id);
+
+            $paymentAmountInPrimaryCurrency = (float)$this->getTeller()->convertToString($paymentAmountInOrderCurrency);
+        }
 
         return $paymentAmountInPrimaryCurrency < $this->getOutstandingBalance();
     }
@@ -2825,7 +2833,7 @@ class Order extends Element implements HasStoreInterface
     #[\Deprecated(message: 'in 3.4.18. Use `$shippingMethodHandle` or `$shippingMethodName` instead.')]
     public function getShippingMethod(): ?ShippingMethod
     {
-        return app(ShippingMethods::class)->getShippingMethodByHandle((string)$this->shippingMethodHandle);
+        return app(ShippingMethods::class)->getShippingMethodByHandle((string)$this->shippingMethodHandle, $this->storeId);
     }
 
     public function getGateway(): ?GatewayInterface
