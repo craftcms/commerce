@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Commerce no longer requires `iio/libmergepdf`, and uses `setasign/fpdf` instead.
+- Commerce no longer requires `iio/libmergepdf`, and uses `setasign/fpdf` instead. ([#4527](https://github.com/craftcms/commerce/pull/4527))
 
 ## 4.12.5 - 2026-12-10
 
