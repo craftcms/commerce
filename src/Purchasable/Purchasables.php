@@ -8,6 +8,7 @@ use CraftCms\Cms\Support\Facades\ElementCaches;
 use CraftCms\Cms\Support\Facades\Elements;
 use CraftCms\Cms\Support\Facades\Sites;
 use CraftCms\Cms\User\Elements\User;
+use CraftCms\Commerce\Customer\Customers;
 use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Inventory\Inventory;
 use CraftCms\Commerce\Order\Elements\Order;
@@ -148,7 +149,12 @@ class Purchasables
         $siteId ??= Sites::getCurrentSite()->id;
         // `null` means the current user, who can change during a request, so resolve it before keying the cache
         $forCustomer ??= currentUserElement()->id ?? false;
-        $cacheKey = sprintf('%d-%d-%s', $purchasableId, $siteId, $forCustomer === false ? 'false' : (string)$forCustomer);
+        // Prices for a customer also depend on whether the request is for them, which can change when they log in
+        $cacheKey = sprintf('%d-%d-%s', $purchasableId, $siteId, match (true) {
+            $forCustomer === false => 'false',
+            app(Customers::class)->isCurrentRequestForCustomer($forCustomer) => $forCustomer . '-own',
+            default => (string)$forCustomer,
+        });
 
         if ($this->purchasableById !== null && $this->purchasableById->has($cacheKey)) {
             return $this->purchasableById->get($cacheKey);
