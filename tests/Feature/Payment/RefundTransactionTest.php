@@ -41,6 +41,8 @@ test('refunding a transaction rejects negative amounts and amounts over what rem
     'more than the payment' => [10.01],
     // Rounded for the gateway, this is 10.01
     'more than the payment once rounded' => [10.006],
+    // refund() would treat this as a full refund once rounded to zero
+    'less than a cent' => [0.004],
 ]);
 
 test('a transaction can’t be refunded again once nothing is left', function() {

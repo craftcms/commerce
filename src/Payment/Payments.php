@@ -194,7 +194,14 @@ class Payments
 
             // Validate the amount as refund() will round it
             if ($amount !== null) {
-                $amount = Currency::round($amount, $transaction->paymentCurrency);
+                $roundedAmount = Currency::round($amount, $transaction->paymentCurrency);
+
+                // refund() treats zero as the full amount, so an amount that rounds to zero would refund everything
+                if ($amount > 0 && $roundedAmount == 0) {
+                    throw new RefundException(t('Couldn’t refund transaction.', category: 'commerce'));
+                }
+
+                $amount = $roundedAmount;
             }
 
             // Check the remaining amount now that we hold the lock
