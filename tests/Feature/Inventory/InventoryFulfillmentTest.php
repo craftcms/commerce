@@ -507,6 +507,7 @@ test('fulfilling an order only accepts the order\'s own line items, inventory it
         'another inventory item' => [[...$row, 'inventoryItemId' => $this->itemId + 1000]],
         'repeated row' => [[...$row, 'quantity' => 1], [...$row, 'quantity' => 1]],
         'unfulfilling more than fulfilled' => [[...$row, 'quantity' => -1]],
+        'fulfilling more than committed' => [[...$row, 'quantity' => 4]],
     };
 
     $response = fulfillmentTestPost($rows);
@@ -523,7 +524,7 @@ test('fulfilling an order only accepts the order\'s own line items, inventory it
         $response->assertBadRequest();
         expect($fulfilled)->toBe(0);
     }
-})->with(['valid', 'unknown line item', 'another location', 'another inventory item', 'repeated row', 'unfulfilling more than fulfilled']);
+})->with(['valid', 'unknown line item', 'another location', 'another inventory item', 'repeated row', 'unfulfilling more than fulfilled', 'fulfilling more than committed']);
 
 test('fulfilling an order requires permission to edit it', function() {
     $location = fulfillmentTestLocation('fulfillC');

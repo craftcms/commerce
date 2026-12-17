@@ -191,7 +191,7 @@ class OrdersController
 
                 $this->enforceEditOrderPermissions($order);
 
-                // Only allow the order's own fulfillment levels, and don't unfulfill more than has been fulfilled
+                // Only allow the order's own fulfillment levels, don't fulfill more than is committed, and don't unfulfill more than has been fulfilled
                 $fulfillmentLevelsByOrderId[$order->id] ??= app(Inventory::class)->getInventoryFulfillmentLevels($order);
                 $fulfillmentLevel = $fulfillmentLevelsByOrderId[$order->id]->first(fn(InventoryFulfillmentLevel $level) =>
                     $level->lineItemId === $lineItem->id &&
@@ -201,7 +201,7 @@ class OrdersController
 
                 // Each fulfillment level may only appear once, so the limit above can't be applied twice
                 $levelKey = $fulfillmentLevel ? "$fulfillmentLevel->lineItemId-$fulfillmentLevel->inventoryItemId-$fulfillmentLevel->inventoryLocationId" : null;
-                abort_if(!$fulfillmentLevel || $qty < -$fulfillmentLevel->fulfilledQuantity || isset($seenLevelKeys[$levelKey]), 400, 'Invalid fulfillment.');
+                abort_if(!$fulfillmentLevel || $qty < -$fulfillmentLevel->fulfilledQuantity || $qty > $fulfillmentLevel->getMaxFulfillQuantity() || isset($seenLevelKeys[$levelKey]), 400, 'Invalid fulfillment.');
                 $seenLevelKeys[$levelKey] = true;
 
                 $inventoryLocation = app(InventoryLocations::class)->getInventoryLocationById($fulfillmentLevel->inventoryLocationId);
