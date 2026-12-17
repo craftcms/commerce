@@ -1047,6 +1047,7 @@ class Install extends Migration
         Schema::createIndex(Table::GATEWAYS, ['isArchived']);
         Schema::createIndex(Table::INVENTORYITEMS, ['purchasableId'], unique: true);
         Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['inventoryItemId']);
+        Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['inventoryItemId', 'inventoryLocationId']);
         Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['lineItemId']);
         Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['transferId']);
         Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['userId']);
