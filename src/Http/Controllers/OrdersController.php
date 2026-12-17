@@ -179,20 +179,31 @@ class OrdersController
         $fulfillments = $request->input('fulfillment');
         abort_unless(is_array($fulfillments), 400, 'Invalid fulfillment.');
 
-        // Serialize fulfillments, so concurrent requests can't each pass the line item limits below before either
-        // writes. The fulfillment levels are read while holding the lock, after the other request's ledger writes.
-        $lock = Cache::lock('commerceOrderFulfillment', 60);
+        // Serialize fulfillments of the same order, so concurrent requests can't each pass the line item limits below
+        // before either writes. The fulfillment levels are read while holding the locks, after the other request's
+        // ledger writes. Locks are taken in order ID order, so two requests can't each wait on the other's.
+        $lineItemIds = collect($fulfillments)
+            ->filter(fn($fulfillment) => is_array($fulfillment) && (int)($fulfillment['quantity'] ?? 0) !== 0)
+            ->map(fn(array $fulfillment) => (int)($fulfillment['lineItemId'] ?? 0))
+            ->all();
+        $orderIds = DB::table(Table::LINEITEMS)->whereIn('id', $lineItemIds)->distinct()->orderBy('orderId')->pluck('orderId');
+
+        $locks = [];
 
         try {
-            $lock->block(15);
+            foreach ($orderIds as $orderId) {
+                $lock = Cache::lock("commerceOrderFulfillment:$orderId", 60);
+                $lock->block(15);
+                $locks[] = $lock;
+            }
+
+            return $this->fulfillWithLock($fulfillments);
         } catch (LockTimeoutException) {
             return $this->asFailure(t('Invalid inventory movements.', category: 'commerce'));
-        }
-
-        try {
-            return $this->fulfillWithLock($fulfillments);
         } finally {
-            $lock->release();
+            foreach ($locks as $lock) {
+                $lock->release();
+            }
         }
     }
 
