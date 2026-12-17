@@ -294,10 +294,10 @@ class CartController
         // Submit payment source on cart
         if (($paymentSourceId = $request->input('paymentSourceId')) !== null) {
             if ($paymentSourceId && $paymentSource = app(PaymentSources::class)->getPaymentSourceById((int)$paymentSourceId)) {
-                // The payment source can only be used by the same user as the cart's user.
+                // The payment source can only be used by its owner, on their own cart.
                 $cartCustomerId = $this->cart->getCustomer()?->id;
                 $paymentSourceCustomerId = $paymentSource->getCustomer()?->id;
-                $allowedToUsePaymentSource = ($cartCustomerId && $paymentSourceCustomerId && $currentUser && !$request->isCpRequest() && ($paymentSourceCustomerId == $cartCustomerId));
+                $allowedToUsePaymentSource = ($cartCustomerId && $paymentSourceCustomerId && $currentUser && !$request->isCpRequest() && ($paymentSourceCustomerId == $cartCustomerId) && ($currentUser->id == $paymentSourceCustomerId));
                 if ($allowedToUsePaymentSource) {
                     $this->cart->setPaymentSource($paymentSource);
                 }
