@@ -8,12 +8,12 @@ use CraftCms\Cms\Condition\BaseCondition;
 use CraftCms\Cms\Condition\Contracts\ConditionGroupInterface;
 use CraftCms\Cms\Condition\Contracts\ConditionRuleInterface;
 use CraftCms\Cms\Support\Arr;
-use CraftCms\Commerce\CatalogPricing\CatalogPricingRules;
+use CraftCms\Cms\Support\Json;
 use CraftCms\Commerce\CatalogPricing\Contracts\CatalogPricingConditionRuleInterface;
 use CraftCms\Commerce\Customer\Customers;
 use CraftCms\Commerce\Database\Table;
-use CraftCms\Commerce\Store\Stores;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
 use Override;
 
 class CatalogPricingCondition extends BaseCondition
@@ -141,13 +141,20 @@ class CatalogPricingCondition extends BaseCondition
     /**
      * Returns the IDs of catalog pricing rules in every store that have customer conditions.
      *
+     * This reads the stored conditions directly, as creating every rule model on each price query is slow.
+     *
      * @return int[]
      */
     private function customerConditionRuleIds(): array
     {
         $ids = [];
-        foreach (app(Stores::class)->getAllStores() as $store) {
-            array_push($ids, ...app(CatalogPricingRules::class)->getAllCatalogPricingRulesWithUserConditions($store->id)->pluck('id')->all());
+        foreach (DB::table(Table::CATALOG_PRICING_RULES)->pluck('customerCondition', 'id') as $id => $customerCondition) {
+            $config = $customerCondition ? Json::decodeIfJson($customerCondition) : null;
+            // 6.x stores the rules in a group, and Commerce 5 stored them as a list
+            $conditionRules = $config['conditionRules'] ?? [];
+            if (is_array($conditionRules) && !empty($conditionRules['rules'] ?? (isset($conditionRules['operator']) ? [] : $conditionRules))) {
+                $ids[] = (int)$id;
+            }
         }
 
         return $ids;
