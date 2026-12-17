@@ -73,3 +73,11 @@ test('orderBy sorts products', function(array $orderBy, array $expectedTitles) {
     'default price ascending' => [['defaultPrice' => SORT_ASC], ['Plain T-Shirt', 'Rad Hoodie']],
     'default price descending' => [['defaultPrice' => SORT_DESC], ['Rad Hoodie', 'Plain T-Shirt']],
 ]);
+
+test('hasVariant and hasProduct ignore query builder params in criteria arrays', function() {
+    $allProducts = Product::find()->count();
+    $allVariants = Variant::find()->count();
+
+    expect(Product::find()->hasVariant(['where' => '1=0'])->count())->toBe($allProducts)
+        ->and(Variant::find()->hasProduct(['where' => '1=0'])->count())->toBe($allVariants);
+});
