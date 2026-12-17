@@ -13,6 +13,7 @@ use CraftCms\Commerce\CatalogPricing\Data\CatalogPricing as CatalogPricingModel;
 use CraftCms\Commerce\CatalogPricing\Data\CatalogPricingRule as CatalogPricingRuleData;
 use CraftCms\Commerce\CatalogPricing\Jobs\CatalogPricingJob;
 use CraftCms\Commerce\CatalogPricing\Models\CatalogPricingQueue as CatalogPricingQueueRecord;
+use CraftCms\Commerce\Customer\Customers;
 use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Store\Stores;
 use CraftCms\Commerce\Support\Expressions\Uuid;
@@ -20,6 +21,7 @@ use DateTime;
 use Illuminate\Container\Attributes\Scoped;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Database\Query\Expression;
+use Illuminate\Database\DatabaseTransactionRecord;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +36,7 @@ use Tpetry\QueryExpressions\Language\CaseRule;
 use Tpetry\QueryExpressions\Operator\Comparison\Equal;
 use Tpetry\QueryExpressions\Operator\Comparison\NotIsNull;
 use Tpetry\QueryExpressions\Value\Value;
+use WeakMap;
 
 #[Scoped]
 class CatalogPricing
@@ -48,6 +51,13 @@ class CatalogPricing
     private array $bufferedQueueIds = [];
 
     private bool $flushScheduled = false;
+
+    /**
+     * Transactions and savepoints that already restore the buffer if they roll back.
+     *
+     * @var WeakMap<DatabaseTransactionRecord, true>
+     */
+    private WeakMap $transactionsWithRollbackSnapshot;
 
     public function generateCatalogPrices(?array $purchasableIds = null, ?array $catalogPricingRules = null, ?OutputInterface $output = null, mixed $queue = null): void
     {
@@ -296,7 +306,8 @@ class CatalogPricing
     {
         $storeId ??= app(Stores::class)->getCurrentStore()->id;
 
-        $userKey = $userId ?? 'all';
+        // Rules that require login only apply when the request is for that customer
+        $userKey = $userId === null ? 'all' : $userId . (app(Customers::class)->isCurrentRequestForCustomer($userId) ? '-own' : '');
         $promoKey = $isPromotionalPrice ? 'promo' : 'standard';
         $key = 'catalog-price-' . implode('-', [$storeId, $userKey, $promoKey]);
 
@@ -398,6 +409,20 @@ class CatalogPricing
         $storeId = $config['storeId'] ?? null;
         $this->markPricesAsUpdatePending($catalogPricingRuleIds, $purchasableIds, $storeId);
 
+        // If the current transaction or savepoint rolls back, restore the buffer to what it held before it,
+        // so only that transaction's IDs are discarded. Laravel runs these callbacks when a savepoint rolls back too.
+        $transaction = app('db.transactions')->callbackApplicableTransactions()->last();
+        $this->transactionsWithRollbackSnapshot ??= new WeakMap();
+        if ($transaction && !isset($this->transactionsWithRollbackSnapshot[$transaction])) {
+            $this->transactionsWithRollbackSnapshot[$transaction] = true;
+            $bufferedQueueIds = $this->bufferedQueueIds;
+            $flushScheduled = $this->flushScheduled;
+            DB::afterRollBack(function() use ($bufferedQueueIds, $flushScheduled) {
+                $this->bufferedQueueIds = $bufferedQueueIds;
+                $this->flushScheduled = $flushScheduled;
+            });
+        }
+
         // Queue purchasable-based and rule-based work into separate rows so they are never cross-contaminated.
         // Catalog pricing rules determine which purchasables are relevant, so the two must be processed independently.
 
@@ -416,12 +441,8 @@ class CatalogPricing
 
         // Write the IDs once the outermost transaction commits, so an element save, such as a product saving
         // its variants, queues one job, and the queue lock is never held for the length of the save.
-        // Both callbacks are registered on the current transaction, and afterCommit() runs right away without one.
+        // afterCommit() runs right away outside a transaction.
         $this->flushScheduled = true;
-        DB::afterRollBack(function() {
-            $this->bufferedQueueIds = [];
-            $this->flushScheduled = false;
-        });
         DB::afterCommit(fn() => $this->flushBufferedCatalogPricingIds());
     }
 

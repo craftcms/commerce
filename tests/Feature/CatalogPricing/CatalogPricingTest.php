@@ -554,6 +554,22 @@ test('getPurchasableById doesn’t reuse guest prices once the customer logs in'
     expect($purchasables->getPurchasableById($fixture->radHood->id, $siteId, $member->id)->getPrice())->toBe(round($fixture->radHood->basePrice * 0.6, 2));
 });
 
+test('getCatalogPrice doesn’t reuse guest prices once the customer logs in', function() {
+    $fixture = CatalogPricingFixture::seed();
+    $member = createPricingTestUser('pricingMember');
+    createCustomerPricingRule($fixture, $member->id);
+    $catalogPricing = app(CatalogPricing::class);
+    $catalogPricing->generateCatalogPrices();
+    $storeId = $fixture->radHood->getStore()->id;
+
+    // A guest who entered the member’s email address
+    simulateWebRequest();
+    expect($catalogPricing->getCatalogPrice($fixture->radHood->id, $storeId, $member->id))->toEqual($fixture->radHood->basePrice);
+
+    actingAs($member, 'craft');
+    expect($catalogPricing->getCatalogPrice($fixture->radHood->id, $storeId, $member->id))->toEqual(round($fixture->radHood->basePrice * 0.6, 2));
+});
+
 test('the requireCustomerLogin migration can run again', function() {
     Schema::table(Table::CATALOG_PRICING_RULES, fn(Blueprint $table) => $table->dropColumn('requireCustomerLogin'));
     $migration = require dirname(__DIR__, 3) . '/database/migrations/2026_12_03_000000_add_require_customer_login_to_catalog_pricing_rules.php';

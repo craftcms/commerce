@@ -354,6 +354,49 @@ test('queue calls inside a transaction that rolls back are discarded', function(
     Queue::assertPushedTimes(CatalogPricingJob::class, 1);
 });
 
+test('queue calls inside a savepoint that rolls back are discarded, and the rest are kept', function() {
+    $storeId = $this->fixture->primaryStore->id;
+
+    DB::transaction(function() use ($storeId) {
+        app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $storeId]);
+
+        try {
+            DB::transaction(function() use ($storeId) {
+                // Null would expand the queued row to every purchasable
+                app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => null, 'storeId' => $storeId]);
+
+                throw new RuntimeException('Save failed');
+            });
+        } catch (RuntimeException) {
+        }
+
+        app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [3], 'storeId' => $storeId]);
+    });
+
+    expect(CatalogPricingQueueRecord::pluck('ids')->all())->toBe([[1, 3]]);
+    Queue::assertPushedTimes(CatalogPricingJob::class, 1);
+});
+
+test('queue calls after a savepoint that queued first and rolled back are still written', function() {
+    $storeId = $this->fixture->primaryStore->id;
+
+    DB::transaction(function() use ($storeId) {
+        try {
+            DB::transaction(function() use ($storeId) {
+                app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $storeId]);
+
+                throw new RuntimeException('Save failed');
+            });
+        } catch (RuntimeException) {
+        }
+
+        app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [2], 'storeId' => $storeId]);
+    });
+
+    expect(CatalogPricingQueueRecord::pluck('ids')->all())->toBe([[2]]);
+    Queue::assertPushedTimes(CatalogPricingJob::class, 1);
+});
+
 test('the job processes one row and re-queues itself while unreserved rows remain', function() {
     app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [999998], 'storeId' => $this->fixture->primaryStore->id]);
     app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [999999], 'storeId' => $this->fixture->ukStore->id]);
