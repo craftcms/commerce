@@ -1634,8 +1634,7 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
-     * Whether this instance is an incomplete copy of an order that is completed in the database, or that another
-     * request gave a new number, such as when a customer logging in restores the cart.
+     * Whether this instance is an incomplete copy of an order that is completed in the database.
      *
      * When called inside the save transaction this must be a locking read: a plain read would use the transaction's
      * snapshot, which can predate the commit of the request that completed the order.
@@ -1652,10 +1651,30 @@ class Order extends Element implements HasStoreInterface
             $query->lockForUpdate();
         }
 
-        $row = $query->first(['isCompleted', 'number']);
+        return (bool) $query->value('isCompleted');
+    }
 
-        // Saving a copy that still has the old number would put it back, and with it the access of whoever knew it
-        return $row && ($row->isCompleted || ($this->number === $this->_savedNumber && $row->number !== $this->number));
+    /**
+     * Returns the order's number in the database if another request has changed it since this instance was loaded,
+     * such as when a customer logging in restores the cart.
+     *
+     * Like `_isStaleIncompleteCopy()`, this must be a locking read inside the save transaction.
+     */
+    private function _numberChangedByAnotherRequest(): ?string
+    {
+        if (!$this->id || $this->number !== $this->_savedNumber) {
+            return null;
+        }
+
+        $query = DB::table(Table::ORDERS)->where('id', $this->id);
+
+        if (DB::transactionLevel() > 0) {
+            $query->lockForUpdate();
+        }
+
+        $number = $query->value('number');
+
+        return $number !== null && $number !== $this->number ? $number : null;
     }
 
     /**
@@ -1688,9 +1707,21 @@ class Order extends Element implements HasStoreInterface
             // `beforeSave()` runs before the save transaction and without a lock, so the order may have been completed
             // by another request since it was checked. Recheck using a row lock held until the transaction commits.
             if (!$isNew && $this->_isStaleIncompleteCopy()) {
-                Log::warning("Refusing to save a stale, incomplete copy of order $this->number that was completed or renumbered during the save.");
+                Log::warning("Refusing to save a stale, incomplete copy of order $this->number that was completed during the save.");
 
-                throw new OrderCompletedException("Order $this->number was completed or renumbered by another request.");
+                throw new OrderCompletedException("Order $this->number was completed by another request.");
+            }
+
+            // Saving a copy that still has the old number would put it back, and with it the access of whoever knew it
+            if (!$isNew && ($currentNumber = $this->_numberChangedByAnotherRequest()) !== null) {
+                if (!$this->isCompleted) {
+                    Log::warning("Refusing to save a stale copy of order $this->number that was renumbered during the save.");
+
+                    throw new OrderCompletedException("Order $this->number was renumbered by another request.");
+                }
+
+                // The order is being completed, and its payment may already have been taken, so complete it with the new number
+                $this->number = $currentNumber;
             }
 
             // Another request may have saved a new order with this number while this one waited for the lock.

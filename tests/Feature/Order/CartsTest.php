@@ -256,7 +256,7 @@ test('restoring a previous cart at login gives it a new number', function() {
         ->and($carts->getCart()->id)->toBe($previousCart->id);
 });
 
-test('a copy of a restored cart loaded before login can’t put its old number back', function() {
+test('a copy of a restored cart loaded before login can’t put its old number back', function(bool $complete) {
     $fixture = CartsFixture::seed();
     $carts = app(Carts::class);
 
@@ -274,7 +274,14 @@ test('a copy of a restored cart loaded before login can’t put its old number b
     $carts->restorePreviousCartForCurrentUser();
     $newNumber = $carts->getCart()->number;
 
-    expect(fn() => Elements::saveElement($guestCopy, false))->toThrow(OrderCompletedException::class)
-        ->and(Order::find()->number($oldNumber)->exists())->toBeFalse()
-        ->and(Order::find()->id($previousCart->id)->isCompleted(false)->one()->number)->toBe($newNumber);
-});
+    if ($complete) {
+        // A checkout that may already have taken payment completes with the new number
+        expect($guestCopy->markAsComplete())->toBeTrue()
+            ->and($guestCopy->number)->toBe($newNumber);
+    } else {
+        expect(fn() => Elements::saveElement($guestCopy, false))->toThrow(OrderCompletedException::class);
+    }
+
+    expect(Order::find()->number($oldNumber)->status(null)->exists())->toBeFalse()
+        ->and(Order::find()->id($previousCart->id)->status(null)->one()->number)->toBe($newNumber);
+})->with(['saving' => [false], 'completing' => [true]]);
