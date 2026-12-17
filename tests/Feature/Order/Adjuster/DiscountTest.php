@@ -104,3 +104,18 @@ test('a base order-level discount larger than one promotable line item spreads t
     expect($order->getTotalPrice())->toEqual(100.0);
     expect($order->getTotalDiscount())->toEqual(-100.0);
 });
+
+test('a per-item discount rounds in the order’s currency, not the current store’s', function() {
+    // The current store uses USD
+    $discount = orderLevelDiscount(0);
+    $discount->perItemDiscount = -1.234;
+    mockActiveDiscount($discount);
+    app(Discounts::class)->shouldReceive('matchLineItem')->andReturn(true);
+
+    $order = new Order(['currency' => 'KWD']);
+    $order->setLineItems([discountLineItem(price: 10, qty: 2, isPromotable: true)]);
+
+    $adjustments = app(Discount::class)->adjust($order);
+
+    expect(collect($adjustments)->sum('amount'))->toEqualWithDelta(-2.468, 0.0001);
+});

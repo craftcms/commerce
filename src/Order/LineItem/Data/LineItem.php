@@ -247,7 +247,7 @@ class LineItem extends Component implements HasStoreInterface
 
     public function getPrice(): float
     {
-        return Currency::round($this->_price);
+        return $this->roundAmount($this->_price);
     }
 
     public function setPrice(float|int $price): void
@@ -263,7 +263,7 @@ class LineItem extends Component implements HasStoreInterface
             return null;
         }
 
-        return Currency::round($this->_promotionalPrice);
+        return $this->roundAmount($this->_promotionalPrice);
     }
 
     public function setPromotionalPrice(float|int|null $price): void
@@ -288,7 +288,7 @@ class LineItem extends Component implements HasStoreInterface
             return 0;
         }
 
-        return Currency::round($this->getPrice() - $this->getPromotionalPrice());
+        return $this->roundAmount($this->getPrice() - $this->getPromotionalPrice());
     }
 
     #[\Override]
@@ -429,7 +429,16 @@ class LineItem extends Component implements HasStoreInterface
 
     public function getSubtotal(): float
     {
-        return Currency::round($this->qty * $this->getSalePrice());
+        return $this->roundAmount($this->qty * $this->getSalePrice());
+    }
+
+    /**
+     * Rounds in the order's currency. A line item with no order, or an order
+     * with no currency yet, uses the current store's currency.
+     */
+    private function roundAmount(float $amount): float
+    {
+        return Currency::round($amount, $this->getOrder()?->currency);
     }
 
     /**
@@ -550,7 +559,8 @@ class LineItem extends Component implements HasStoreInterface
         $this->taxCategoryId = $purchasable->getTaxCategory()->id;
         $this->shippingCategoryId = $purchasable->getShippingCategory()->id;
         $this->setSku($purchasable->getSku());
-        $this->setDescription($purchasable->getDescription());
+        $description = $purchasable->getDescription();
+        $this->setDescription($description);
 
         // Check to see if there is a discount applied that ignores promotions for this line item
         $ignorePromotions = false;
@@ -578,7 +588,7 @@ class LineItem extends Component implements HasStoreInterface
             // @TODO Move these common snapshot fields (price, sku, description, purchasableId, cpEditUrl, options) into the base purchasable's getSnapshot() in Commerce 6.0
             'price' => $purchasable->getPrice(),
             'sku' => $purchasable->getSku(),
-            'description' => $purchasable->getDescription(),
+            'description' => $description,
             'purchasableId' => $purchasable->getId(),
             'cpEditUrl' => '#',
             'options' => $this->getOptions(),
