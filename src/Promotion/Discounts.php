@@ -385,13 +385,14 @@ class Discounts
             }
 
             if (!$discount->allEntries) {
-                $key = 'relationshipType:' . $discount->entryRelationshipType . ':purchasableId:' . $purchasable->getId() . ':entryIds:' . implode('|', $discount->getEntryIds());
+                $entryIds = $discount->getEntryIds();
+                $key = 'relationshipType:' . $discount->entryRelationshipType . ':purchasableId:' . $purchasable->getId() . ':entryIds:' . implode('|', $entryIds);
 
                 if (!isset($this->matchingLineItemEntryCondition[$key])) {
                     $relatedTo = [$discount->entryRelationshipType => $purchasable->getPromotionRelationSource()];
 
-                    $relatedEntries = Entry::find()->siteId($siteId)->relatedTo($relatedTo)->ids();
-                    $purchasableIsRelated = (bool) array_intersect($relatedEntries, $discount->getEntryIds());
+                    $relatedEntries = Entry::find()->id($entryIds)->siteId($siteId)->relatedTo($relatedTo)->ids();
+                    $purchasableIsRelated = (bool) array_intersect($relatedEntries, $entryIds);
 
                     $this->matchingLineItemEntryCondition[$key] = $purchasableIsRelated;
                     if (!$purchasableIsRelated) {
