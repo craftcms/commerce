@@ -25,9 +25,10 @@
     "craftcms/cms-assets": "6.x-dev",
     "dompdf/dompdf": "^3.1.6",
     "ibericode/vat": "^2.0",
-    "iio/libmergepdf": "^4.0",
     "moneyphp/money": "^4.2.0",
     "php": "^8.5",
+    "setasign/fpdf": "^1.8",
+    "setasign/fpdi": "^2.6.7",
     "tpetry/laravel-query-expressions": "^1.5"
   },
   "require-dev": {
