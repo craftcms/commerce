@@ -397,6 +397,26 @@ test('queue calls after a savepoint that queued first and rolled back are still 
     Queue::assertPushedTimes(CatalogPricingJob::class, 1);
 });
 
+test('queue calls from a committed savepoint are discarded when the outer transaction rolls back', function() {
+    $storeId = $this->fixture->primaryStore->id;
+
+    try {
+        DB::transaction(function() use ($storeId) {
+            DB::transaction(fn() => app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $storeId]));
+            app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [2], 'storeId' => $storeId]);
+
+            throw new RuntimeException('Save failed');
+        });
+    } catch (RuntimeException) {
+    }
+
+    // A later call must still schedule its own flush
+    app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [3], 'storeId' => $storeId]);
+
+    expect(CatalogPricingQueueRecord::pluck('ids')->all())->toBe([[3]]);
+    Queue::assertPushedTimes(CatalogPricingJob::class, 1);
+});
+
 test('the job processes one row and re-queues itself while unreserved rows remain', function() {
     app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [999998], 'storeId' => $this->fixture->primaryStore->id]);
     app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [999999], 'storeId' => $this->fixture->ukStore->id]);

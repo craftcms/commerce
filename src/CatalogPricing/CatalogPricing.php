@@ -409,15 +409,19 @@ class CatalogPricing
         $storeId = $config['storeId'] ?? null;
         $this->markPricesAsUpdatePending($catalogPricingRuleIds, $purchasableIds, $storeId);
 
-        // If the current transaction or savepoint rolls back, restore the buffer to what it held before it,
-        // so only that transaction's IDs are discarded. Laravel runs these callbacks when a savepoint rolls back too.
-        $transaction = app('db.transactions')->callbackApplicableTransactions()->last();
+        // If a transaction or savepoint rolls back, restore the buffer to what it held before it began queueing, so
+        // only its IDs are discarded. Ancestors get their snapshot now too, before this one's IDs are buffered, so a
+        // child that commits can't leave its IDs, or a flush whose callback is gone, in a parent that rolls back.
         $this->transactionsWithRollbackSnapshot ??= new WeakMap();
-        if ($transaction && !isset($this->transactionsWithRollbackSnapshot[$transaction])) {
+        $bufferedQueueIds = $this->bufferedQueueIds;
+        $flushScheduled = $this->flushScheduled;
+        for (
+            $transaction = app('db.transactions')->callbackApplicableTransactions()->last();
+            $transaction && !isset($this->transactionsWithRollbackSnapshot[$transaction]);
+            $transaction = $transaction->parent
+        ) {
             $this->transactionsWithRollbackSnapshot[$transaction] = true;
-            $bufferedQueueIds = $this->bufferedQueueIds;
-            $flushScheduled = $this->flushScheduled;
-            DB::afterRollBack(function() use ($bufferedQueueIds, $flushScheduled) {
+            $transaction->addCallbackForRollback(function() use ($bufferedQueueIds, $flushScheduled) {
                 $this->bufferedQueueIds = $bufferedQueueIds;
                 $this->flushScheduled = $flushScheduled;
             });
