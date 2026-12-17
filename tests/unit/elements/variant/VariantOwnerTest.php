@@ -165,4 +165,48 @@ class VariantOwnerTest extends Unit
         self::assertEquals($product->id, $owner->id);
         self::assertEquals($product->siteId, $owner->siteId);
     }
+
+    /**
+     * Test eager-loaded variants are owned by the product they were loaded for
+     */
+    public function testEagerLoadedVariantsAreOwnedByProduct(): void
+    {
+        /** @var ProductFixture $productFixture */
+        $productFixture = $this->tester->grabFixture('products');
+        $product = Product::find()
+            ->id($productFixture->getElement('rad-hoodie')->id)
+            ->with(['variants'])
+            ->one();
+
+        $variants = $product->getVariants();
+        self::assertFalse($variants->isEmpty());
+
+        foreach ($variants as $variant) {
+            self::assertSame($product, $variant->getOwner());
+            self::assertSame($product, $variant->getPrimaryOwner());
+        }
+    }
+
+    /**
+     * Test variants eager-loaded from another site keep their site
+     */
+    public function testVariantsEagerLoadedFromAnotherSiteKeepTheirSite(): void
+    {
+        /** @var ProductFixture $productFixture */
+        $productFixture = $this->tester->grabFixture('products');
+        $product = Product::find()
+            ->id($productFixture->getElement('rad-hoodie')->id)
+            ->siteId(1)
+            ->with([['variants', ['siteId' => 1000]]])
+            ->one();
+
+        $variants = $product->getVariants();
+        self::assertFalse($variants->isEmpty());
+
+        foreach ($variants as $variant) {
+            self::assertSame(1000, $variant->siteId);
+            self::assertNotSame($product, $variant->getOwner());
+            self::assertSame(1000, $variant->getOwner()->siteId);
+        }
+    }
 }
