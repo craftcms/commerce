@@ -10,6 +10,7 @@ use CraftCms\Cms\Support\Query;
 use CraftCms\Commerce\CatalogPricing\Conditions\CatalogPricingCondition;
 use CraftCms\Commerce\CatalogPricing\Conditions\CatalogPricingCustomerConditionRule;
 use CraftCms\Commerce\CatalogPricing\Data\CatalogPricing as CatalogPricingModel;
+use CraftCms\Commerce\CatalogPricing\Data\CatalogPricingRule as CatalogPricingRuleData;
 use CraftCms\Commerce\CatalogPricing\Jobs\CatalogPricingJob;
 use CraftCms\Commerce\CatalogPricing\Models\CatalogPricingQueue as CatalogPricingQueueRecord;
 use CraftCms\Commerce\Database\Table;
@@ -75,11 +76,6 @@ class CatalogPricing
             return;
         }
 
-        $cprWithUserIds = DB::table(Table::CATALOG_PRICING_RULES_USERS)
-            ->groupBy('catalogPricingRuleId')
-            ->pluck('catalogPricingRuleId')
-            ->all();
-
         $cprStartTime = microtime(true);
         $output?->write(PHP_EOL . 'Generating price data from catalog pricing rules... ');
 
@@ -94,14 +90,13 @@ class CatalogPricing
                 ->keyBy('purchasableId')
                 ->all();
 
-            $runCatalogPricingRules = $catalogPricingRules ?? app(CatalogPricingRules::class)->getAllActiveCatalogPricingRules($store->id)->all();
+            // Include rules that haven't started yet, as their prices only apply between the rule's dates
+            $runCatalogPricingRules = $catalogPricingRules ?? app(CatalogPricingRules::class)->getAllEnabledCatalogPricingRules($store->id)
+                ->filter(fn(CatalogPricingRuleData $rule) => $rule->dateTo === null || $rule->dateTo->getTimestamp() >= time())
+                ->all();
 
             foreach ($runCatalogPricingRules as $catalogPricingRule) {
                 if ($catalogPricingRule->storeId !== $store->id || !$catalogPricingRule->enabled) {
-                    continue;
-                }
-
-                if (!empty($catalogPricingRule->getCustomerCondition()->getConditionRules()->getRules()) && !in_array($catalogPricingRule->id, $cprWithUserIds, true)) {
                     continue;
                 }
 

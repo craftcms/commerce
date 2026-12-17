@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use CraftCms\Cms\User\Elements\User;
 use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Order\Adjuster\Discount as DiscountAdjuster;
 use CraftCms\Commerce\Order\Data\OrderAdjustment;
@@ -146,6 +147,34 @@ test('orderCouponAvailable is false once the signed-in customer has used their p
     $usage->save();
 
     discountsTestOrderCouponAvailable(['couponCode' => 'discount_1', 'customerId' => $fixture->customer->id], false, 'This coupon is for registered users and limited to 1 uses.');
+});
+
+test('orderCouponAvailable only allows a per-user-limited coupon when the request is for the order’s customer', function() {
+    $fixture = DiscountsFixture::seed();
+    // The fixture discount's perUserLimit is already 1.
+    $orderConfig = ['couponCode' => 'discount_1', 'customerId' => $fixture->customer->id];
+    $admin = User::find()->admin(true)->one();
+
+    // Console requests, such as queue jobs
+    discountsTestOrderCouponAvailable($orderConfig, true);
+
+    // A guest who entered the customer’s email address, on a site URL and on a control panel URL
+    (new ReflectionProperty(app(), 'isRunningInConsole'))->setValue(app(), false);
+    discountsTestOrderCouponAvailable($orderConfig, false, 'This coupon is for registered users and limited to 1 uses.');
+    request()->attributes->set('isCpRequest', true);
+    discountsTestOrderCouponAvailable($orderConfig, false, 'This coupon is for registered users and limited to 1 uses.');
+
+    // A store manager editing the order in the control panel
+    $this->actingAs($admin, 'craft');
+    discountsTestOrderCouponAvailable($orderConfig, true);
+
+    // The same store manager on a site URL
+    request()->attributes->set('isCpRequest', false);
+    discountsTestOrderCouponAvailable($orderConfig, false, 'This coupon is for registered users and limited to 1 uses.');
+
+    // The customer themselves
+    $this->actingAs($fixture->customer, 'craft');
+    discountsTestOrderCouponAvailable($orderConfig, true);
 });
 
 test('orderCouponAvailable is false once the customer email has used its per-email limit', function() {

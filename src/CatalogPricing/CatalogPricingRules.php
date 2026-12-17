@@ -212,6 +212,7 @@ class CatalogPricingRules
         $record->description = $catalogPricingRule->description;
         $record->enabled = $catalogPricingRule->enabled;
         $record->isPromotionalPrice = $catalogPricingRule->isPromotionalPrice;
+        $record->requireCustomerLogin = $catalogPricingRule->requireCustomerLogin;
         $record->name = $catalogPricingRule->name;
         $record->storeId = $catalogPricingRule->storeId;
         $record->metadata = $catalogPricingRule->getMetadata();
@@ -230,10 +231,13 @@ class CatalogPricingRules
                 ->where('catalogPricingRuleId', $catalogPricingRule->id)
                 ->delete();
 
+            $now = now()->toDateTimeString();
             foreach (array_chunk($catalogPricingRule->getUserIds() ?? [], 1000) as $chunk) {
                 $rows = array_map(fn($userId) => [
                     'catalogPricingRuleId' => $catalogPricingRule->id,
                     'userId' => $userId,
+                    'dateCreated' => $now,
+                    'dateUpdated' => $now,
                 ], $chunk);
 
                 DB::table(Table::CATALOG_PRICING_RULES_USERS)->insert($rows);
@@ -294,6 +298,7 @@ class CatalogPricingRules
                 'name',
                 'productCondition',
                 'purchasableCondition',
+                'requireCustomerLogin',
                 'storeId',
                 'variantCondition',
             ]);

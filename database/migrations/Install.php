@@ -91,6 +91,7 @@ class Install extends Migration
             $table->text('customerCondition')->nullable();
             $table->boolean('enabled')->default(true);
             $table->boolean('isPromotionalPrice')->default(false);
+            $table->boolean('requireCustomerLogin')->default(false);
             $table->text('metadata')->nullable();
             $table->dateTime('dateCreated');
             $table->dateTime('dateUpdated');

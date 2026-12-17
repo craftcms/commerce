@@ -146,11 +146,9 @@ class Purchasables
     public function getPurchasableById(int $purchasableId, ?int $siteId = null, int|false|null $forCustomer = null): ?PurchasableInterface
     {
         $siteId ??= Sites::getCurrentSite()->id;
-        $cacheKey = sprintf('%d-%d-%s', $purchasableId, $siteId, match (true) {
-            $forCustomer === false => 'false',
-            $forCustomer === null => 'null',
-            default => (string)$forCustomer,
-        });
+        // `null` means the current user, who can change during a request, so resolve it before keying the cache
+        $forCustomer ??= currentUserElement()->id ?? false;
+        $cacheKey = sprintf('%d-%d-%s', $purchasableId, $siteId, $forCustomer === false ? 'false' : (string)$forCustomer);
 
         if ($this->purchasableById !== null && $this->purchasableById->has($cacheKey)) {
             return $this->purchasableById->get($cacheKey);

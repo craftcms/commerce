@@ -169,3 +169,22 @@ test('deleteSaleById removes the sale and clears memoized lookups', function() {
     expect($sales->getSaleById($id))->toBeNull();
     expect(array_key_exists($id, $sales->getAllSales()))->toBeFalse();
 });
+
+test('matchPurchasableAndSale only uses an order customer’s groups when the request is for that customer', function() {
+    $fixture = SalesFixture::seed();
+    $sales = app(Sales::class);
+    $sale = $sales->getSaleById($fixture->allRelationshipsSale->id);
+    $order = new Order();
+    $order->setCustomerId($fixture->customer->id);
+
+    // Console requests, such as queue jobs
+    expect($sales->matchPurchasableAndSale($fixture->hctWhite, $sale, $order))->toBeTrue();
+
+    // A guest who entered the group member’s email address
+    (new ReflectionProperty(app(), 'isRunningInConsole'))->setValue(app(), false);
+    expect($sales->matchPurchasableAndSale($fixture->hctWhite, $sale, $order))->toBeFalse();
+
+    // The member themselves
+    $this->actingAs($fixture->customer, 'craft');
+    expect($sales->matchPurchasableAndSale($fixture->hctWhite, $sale, $order))->toBeTrue();
+});

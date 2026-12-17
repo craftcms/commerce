@@ -8,8 +8,11 @@ use CraftCms\Cms\Condition\BaseCondition;
 use CraftCms\Cms\Condition\Contracts\ConditionGroupInterface;
 use CraftCms\Cms\Condition\Contracts\ConditionRuleInterface;
 use CraftCms\Cms\Support\Arr;
+use CraftCms\Commerce\CatalogPricing\CatalogPricingRules;
 use CraftCms\Commerce\CatalogPricing\Contracts\CatalogPricingConditionRuleInterface;
+use CraftCms\Commerce\Customer\Customers;
 use CraftCms\Commerce\Database\Table;
+use CraftCms\Commerce\Store\Stores;
 use Illuminate\Database\Query\Builder;
 use Override;
 
@@ -106,13 +109,8 @@ class CatalogPricingCondition extends BaseCondition
                 // If we are looking for all prices, we don't need to worry about the user's table
                 if (!$this->allPrices) {
                     $q->orWhereNull('catalogPricingRuleId');
-                    $q->orWhereIn('catalogPricingRuleId', function(Builder $sub) {
-                        $sub->select('cpr.id')
-                            ->from(Table::CATALOG_PRICING_RULES . ' as cpr')
-                            ->leftJoin(Table::CATALOG_PRICING_RULES_USERS . ' as cpru', 'cpr.id', '=', 'cpru.catalogPricingRuleId')
-                            ->whereNull('cpru.id')
-                            ->groupBy('cpr.id');
-                    });
+                    // Rules with customer conditions only apply to the users that match them, even when nobody does
+                    $q->orWhereNotIn('catalogPricingRuleId', $this->customerConditionRuleIds());
                 }
 
                 if ($customerRule) {
@@ -124,6 +122,10 @@ class CatalogPricingCondition extends BaseCondition
                             ->where('cpru.userId', $customerRule->customerId)
                             ->whereNotNull('cpru.id')
                             ->groupBy('cpr.id');
+
+                        if (!app(Customers::class)->isCurrentRequestForCustomer((int)$customerRule->customerId)) {
+                            $sub->where('cpr.requireCustomerLogin', false);
+                        }
                     });
                 }
             });
@@ -134,5 +136,20 @@ class CatalogPricingCondition extends BaseCondition
             /** @var CatalogPricingConditionRuleInterface $rule */
             $rule->modifyQuery($query);
         }
+    }
+
+    /**
+     * Returns the IDs of catalog pricing rules in every store that have customer conditions.
+     *
+     * @return int[]
+     */
+    private function customerConditionRuleIds(): array
+    {
+        $ids = [];
+        foreach (app(Stores::class)->getAllStores() as $store) {
+            array_push($ids, ...app(CatalogPricingRules::class)->getAllCatalogPricingRulesWithUserConditions($store->id)->pluck('id')->all());
+        }
+
+        return $ids;
     }
 }

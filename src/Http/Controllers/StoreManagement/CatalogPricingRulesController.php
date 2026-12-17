@@ -355,6 +355,7 @@ readonly class CatalogPricingRulesController extends BaseStoreManagementControll
             'applyPriceType' => $catalogPricingRule->applyPriceType,
             'applyAmount' => $applyAmount,
             'isPromotionalPrice' => $catalogPricingRule->isPromotionalPrice,
+            'requireCustomerLogin' => $catalogPricingRule->requireCustomerLogin,
         ];
     }
 
@@ -430,6 +431,8 @@ readonly class CatalogPricingRulesController extends BaseStoreManagementControll
                     ->expanded($hasPurchasableRules),
                 Field::make(t('Match Customer', category: 'commerce'), ConditionBuilder::make('customerCondition')
                     ->conditionClass(CatalogPricingRuleCustomerCondition::class)),
+                Field::make(t('Require customer to be logged in', category: 'commerce'), Lightswitch::make('requireCustomerLogin'))
+                    ->instructions(t('Customer conditions only match when the customer is logged in. Turn this off to also match guests who enter a matching customer’s email address.', category: 'commerce')),
             ])
             ->addTab(t('Actions', category: 'commerce'), $actionsFields);
     }
@@ -469,6 +472,9 @@ readonly class CatalogPricingRulesController extends BaseStoreManagementControll
         $catalogPricingRule->apply = (string) $request->input('apply');
         $catalogPricingRule->enabled = (bool) $request->input('enabled');
         $catalogPricingRule->isPromotionalPrice = (bool) $request->input('isPromotionalPrice');
+        if ($request->has('requireCustomerLogin')) {
+            $catalogPricingRule->requireCustomerLogin = $request->boolean('requireCustomerLogin');
+        }
         $catalogPricingRule->applyPriceType = $request->input('applyPriceType') ?: CatalogPricingRuleRecord::APPLY_PRICE_TYPE_PRICE;
         $catalogPricingRule->dateFrom = $this->dateTimeInput($request->input('dateFrom'));
         $catalogPricingRule->dateTo = $this->dateTimeInput($request->input('dateTo'));

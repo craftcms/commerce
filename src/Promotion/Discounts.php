@@ -10,6 +10,7 @@ use CraftCms\Cms\Support\Facades\Elements;
 use CraftCms\Cms\Support\Facades\Sites;
 use CraftCms\Cms\Support\Query;
 use CraftCms\Cms\User\Elements\User;
+use CraftCms\Commerce\Customer\Customers;
 use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Formula\Formulas;
 use CraftCms\Commerce\Order\Adjuster\Discount as DiscountAdjuster;
@@ -42,7 +43,6 @@ use Tpetry\QueryExpressions\Function\Conditional\Coalesce;
 use Tpetry\QueryExpressions\Function\String\Lower;
 use Tpetry\QueryExpressions\Language\Alias;
 use Tpetry\QueryExpressions\Value\Number;
-use function CraftCms\Cms\currentUserElement;
 use function CraftCms\Cms\t;
 
 #[Scoped]
@@ -969,13 +969,8 @@ class Discounts
                 return false;
             }
 
-            if (request()->isSiteRequest()) {
-                $currentUser = currentUserElement();
-                $isCustomerCurrentUser = ($currentUser && $currentUser->id == $user->id);
-
-                if (!$isCustomerCurrentUser) {
-                    return false;
-                }
+            if (!app(Customers::class)->isCurrentRequestForCustomer($user->id)) {
+                return false;
             }
 
             $usage = DB::table(Table::CUSTOMER_DISCOUNTUSES)

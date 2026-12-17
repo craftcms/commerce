@@ -9,6 +9,7 @@ use CraftCms\Cms\Entry\Elements\Entry;
 use CraftCms\Cms\Support\DateTimeHelper;
 use CraftCms\Cms\Support\Facades\ElementCaches;
 use CraftCms\Cms\Support\Facades\Elements;
+use CraftCms\Commerce\Customer\Customers;
 use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Helpers\Currency;
 use CraftCms\Commerce\Order\Elements\Order;
@@ -279,6 +280,11 @@ class Sales
 
         if ($order) {
             $user = $order->getCustomer();
+
+            // Guests can set any user as the order’s customer, so only use their groups when they’re logged in
+            if ($user && !app(Customers::class)->isCurrentRequestForCustomer($user->id)) {
+                $user = null;
+            }
 
             if (!$sale->allGroups) {
                 if (null === $user) {
