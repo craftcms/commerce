@@ -96,7 +96,7 @@ class Commerce6Ready extends Utility
             self::phpCheck(),
             self::categoriesCheck(),
             self::subscriptionsCheck(),
-            self::orderTaxRatesCheck(),
+            self::taxRatesCheck(),
             self::gatewaysCheck(),
         ];
     }
@@ -209,11 +209,13 @@ class Commerce6Ready extends Utility
         ];
     }
 
-    private static function orderTaxRatesCheck(): array
+    private static function taxRatesCheck(): array
     {
         $groups = [
             TaxRateRecord::TAXABLE_ORDER_TOTAL_PRICE => Craft::t('commerce', 'Order total taxable price (Line item subtotal + Total discounts + Total shipping)'),
             TaxRateRecord::TAXABLE_ORDER_TOTAL_SHIPPING => Craft::t('commerce', 'Order total shipping cost'),
+            TaxRateRecord::TAXABLE_SHIPPING => Craft::t('commerce', 'Line item shipping cost'),
+            TaxRateRecord::TAXABLE_PRICE_SHIPPING => Craft::t('commerce', 'Both (Line item price + Line item shipping costs)'),
         ];
         $items = [];
 
@@ -230,9 +232,9 @@ class Commerce6Ready extends Utility
         }
 
         return [
-            'label' => Craft::t('commerce', 'Stop using order-level tax rates'),
+            'label' => Craft::t('commerce', 'Stop using order-level and shipping tax rates'),
             'ready' => empty($items),
-            'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support tax rates that tax the order’s total price or total shipping cost. Update your tax setup before upgrading: change each of these rates to a line item taxable, and give it a tax category.'),
+            'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support tax rates that tax the order’s total price or any shipping cost. Update your tax setup before upgrading: change each of these rates to tax the unit price or line item price, and give it a tax category.'),
             'items' => $items,
         ];
     }
