@@ -175,19 +175,44 @@ class OrdersController
     public function fulfill(Request $request): Response
     {
         $fulfillments = $request->input('fulfillment');
+        abort_unless(is_array($fulfillments), 400, 'Invalid fulfillment.');
+
         $movements = [];
+        $fulfillmentLevelsByOrderId = [];
+        $seenLevelKeys = [];
         foreach ($fulfillments as $fulfillment) {
-            $qty = (int)$fulfillment['quantity'];
+            abort_unless(is_array($fulfillment), 400, 'Invalid fulfillment.');
+
+            $qty = (int)($fulfillment['quantity'] ?? 0);
             if ($qty != 0) {
-                $inventoryLocation = app(InventoryLocations::class)->getInventoryLocationById((int)$fulfillment['inventoryLocationId']);
+                $lineItem = app(LineItems::class)->getLineItemById((int)($fulfillment['lineItemId'] ?? 0));
+                $order = $lineItem?->getOrder();
+                abort_if($order === null, 400, 'Invalid line item ID.');
+
+                $this->enforceEditOrderPermissions($order);
+
+                // Only allow the order's own fulfillment levels, and don't unfulfill more than has been fulfilled
+                $fulfillmentLevelsByOrderId[$order->id] ??= app(Inventory::class)->getInventoryFulfillmentLevels($order);
+                $fulfillmentLevel = $fulfillmentLevelsByOrderId[$order->id]->first(fn(InventoryFulfillmentLevel $level) =>
+                    $level->lineItemId === $lineItem->id &&
+                    $level->inventoryItemId === (int)($fulfillment['inventoryItemId'] ?? 0) &&
+                    $level->inventoryLocationId === (int)($fulfillment['inventoryLocationId'] ?? 0)
+                );
+
+                // Each fulfillment level may only appear once, so the limit above can't be applied twice
+                $levelKey = $fulfillmentLevel ? "$fulfillmentLevel->lineItemId-$fulfillmentLevel->inventoryItemId-$fulfillmentLevel->inventoryLocationId" : null;
+                abort_if(!$fulfillmentLevel || $qty < -$fulfillmentLevel->fulfilledQuantity || isset($seenLevelKeys[$levelKey]), 400, 'Invalid fulfillment.');
+                $seenLevelKeys[$levelKey] = true;
+
+                $inventoryLocation = app(InventoryLocations::class)->getInventoryLocationById($fulfillmentLevel->inventoryLocationId);
 
                 $movement = new InventoryFulfillMovement();
                 $movement->fromInventoryLocation = $inventoryLocation;
-                $movement->inventoryItemId = (int)$fulfillment['inventoryItemId'];
+                $movement->inventoryItemId = $fulfillmentLevel->inventoryItemId;
                 $movement->toInventoryLocation = $inventoryLocation;
                 $movement->fromInventoryTransactionType = InventoryTransactionType::COMMITTED;
                 $movement->toInventoryTransactionType = InventoryTransactionType::FULFILLED;
-                $movement->lineItemId = (int)$fulfillment['lineItemId'];
+                $movement->lineItemId = $lineItem->id;
                 $movement->quantity = $qty;
                 $movement->userId = currentUser()?->getCraftUserId();
                 $movements[] = $movement;

@@ -58,3 +58,11 @@ function prioritizeCommerceRoutes(): void
 
     $router->setRoutes($reordered);
 }
+
+/**
+ * Returns a control panel action URL, for actions that require a control panel request.
+ */
+function cpActionUrl(string $path, array|string|null $params = null): string
+{
+    return \CraftCms\Cms\Support\Url::cpUrl(\CraftCms\Cms\Cms::config()->actionTrigger . '/' . trim($path, '/'), $params);
+}

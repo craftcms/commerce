@@ -19,6 +19,7 @@ use function Pest\Laravel\get;
 use function Pest\Laravel\postJson;
 
 beforeEach(function() {
+    $this->withoutVite();
     actingAs(User::find()->admin(true)->one());
     prioritizeCommerceRoutes();
 });
@@ -50,7 +51,7 @@ function ordersControllerPayload(Order $order, array $overrides = []): array
 it('lists purchasables for the order edit purchasable table', function() {
     OrdersFixture::seed();
 
-    $response = get(Url::actionUrl('commerce/orders/purchasables-table', [
+    $response = get(cpActionUrl('commerce/orders/purchasables-table', [
         'siteId' => Sites::getPrimarySite()->id,
     ]), ['Accept' => 'application/json'])->assertOk();
 
@@ -69,7 +70,7 @@ it('lists purchasables for the order edit purchasable table', function() {
 it('sorts the purchasable table by the requested column', function() {
     OrdersFixture::seed();
 
-    $response = get(Url::actionUrl('commerce/orders/purchasables-table', [
+    $response = get(cpActionUrl('commerce/orders/purchasables-table', [
         'siteId' => Sites::getPrimarySite()->id,
         'sort' => 'sku|desc',
     ]), ['Accept' => 'application/json'])->assertOk();
@@ -82,7 +83,7 @@ it('sorts the purchasable table by the requested column', function() {
 it('searches the purchasable table and hides temporary SKUs', function() {
     $fixture = OrdersFixture::seed();
 
-    $skus = fn(string $search) => collect(get(Url::actionUrl('commerce/orders/purchasables-table', [
+    $skus = fn(string $search) => collect(get(cpActionUrl('commerce/orders/purchasables-table', [
         'siteId' => Sites::getPrimarySite()->id,
         'search' => $search,
     ]), ['Accept' => 'application/json'])->assertOk()->json('data'))->pluck('sku')->all();
@@ -99,7 +100,7 @@ it('searches the purchasable table and hides temporary SKUs', function() {
 it('searches for customers by email', function() {
     OrdersFixture::seed();
 
-    $response = get(Url::actionUrl('commerce/orders/customer-search', [
+    $response = get(cpActionUrl('commerce/orders/customer-search', [
         'query' => 'customer1',
     ]), ['Accept' => 'application/json'])->assertOk();
 
@@ -116,7 +117,7 @@ it('searches for customers by email', function() {
 it('returns order counts per status for the index source badges', function() {
     $fixture = OrdersFixture::seed();
 
-    $response = get(Url::actionUrl('commerce/orders/get-index-sources-badge-counts'), ['Accept' => 'application/json'])
+    $response = get(cpActionUrl('commerce/orders/get-index-sources-badge-counts'), ['Accept' => 'application/json'])
         ->assertOk();
 
     $counts = $response->json('counts');
@@ -138,7 +139,7 @@ it('returns matching shipping method options for an order', function() {
     $order = $fixture->orders['completed-new'];
 
     $response = postJson(
-        Url::actionUrl('commerce/orders/get-shipping-method-options'),
+        cpActionUrl('commerce/orders/get-shipping-method-options'),
         ordersControllerPayload($order)
     )->assertOk();
 
@@ -152,7 +153,7 @@ it('returns matching shipping method options for an order', function() {
 });
 
 it('fails with a bad request when given an invalid order id', function() {
-    postJson(Url::actionUrl('commerce/orders/get-shipping-method-options'), [
+    postJson(cpActionUrl('commerce/orders/get-shipping-method-options'), [
         'order' => ['id' => 999999],
     ])->assertStatus(400);
 });
@@ -174,7 +175,7 @@ it('includes a custom runtime shipping method registered via the shipping method
     });
 
     $response = postJson(
-        Url::actionUrl('commerce/orders/get-shipping-method-options'),
+        cpActionUrl('commerce/orders/get-shipping-method-options'),
         ordersControllerPayload($order)
     )->assertOk();
 
@@ -188,7 +189,7 @@ it('includes a custom runtime shipping method registered via the shipping method
 it('rejects an invalid address type when updating an order address', function() {
     $order = OrdersFixture::seed()->orders['completed-new'];
 
-    get(Url::actionUrl('commerce/orders/update-order-address', [
+    get(cpActionUrl('commerce/orders/update-order-address', [
         'orderId' => $order->id,
         'addressId' => 1,
         'addressType' => 'id',
@@ -198,11 +199,18 @@ it('rejects an invalid address type when updating an order address', function() 
 });
 
 it('rejects an unknown order when updating an order address', function() {
-    get(Url::actionUrl('commerce/orders/update-order-address', [
+    get(cpActionUrl('commerce/orders/update-order-address', [
         'orderId' => 999999,
         'addressId' => 1,
         'addressType' => 'shippingAddress',
     ]), ['Accept' => 'application/json'])
         ->assertStatus(400)
         ->assertJsonPath('message', 'Bad order ID.');
+});
+
+it('requires a control panel request for order actions', function() {
+    OrdersFixture::seed();
+
+    get(Url::actionUrl('commerce/orders/customer-search', ['query' => 'test']), ['Accept' => 'application/json'])->assertUnauthorized();
+    get(cpActionUrl('commerce/orders/customer-search', ['query' => 'test']), ['Accept' => 'application/json'])->assertOk();
 });
