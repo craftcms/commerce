@@ -2,17 +2,17 @@
 
 ## Unreleased
 
+- Commerce no longer requires `iio/libmergepdf`, and uses `setasign/fpdf` instead. ([#4519](https://github.com/craftcms/commerce/pull/4519))
+- Improved the performance of migrations when upgrading to Commerce 5 with a large number of orders. ([#4523](https://github.com/craftcms/commerce/pull/4523))
+- Improved the performance of discount category condition matching on sites with many entries. ([#4524](https://github.com/craftcms/commerce/issues/4524), [#4525](https://github.com/craftcms/commerce/pull/4525))
 - Added `craft\commerce\queue\jobs\CatalogPricing::$priority`.
 - Added `craft\commerce\services\CatalogPricing::flushBufferedCatalogPricingIds()`.
 - Added `craft\commerce\services\CatalogPricing::hasUnreservedCatalogPricingQueueRows()`.
 - Added `craft\commerce\services\CatalogPricingRules::clearCaches()`.
-- Commerce no longer requires `iio/libmergepdf`, and uses `setasign/fpdf` instead.
-- Improved the performance of migrations when upgrading to Commerce 5 with a large number of orders.
-- Improved the performance of discount category condition matching on sites with many entries. ([#4524](https://github.com/craftcms/commerce/issues/4524))
+- Fixed a bug where concurrent product saves and catalog pricing jobs could be slow or fail due to locking. ([#4003](https://github.com/craftcms/commerce/issues/4003), [#4141](https://github.com/craftcms/commerce/issues/4141), [#4389](https://github.com/craftcms/commerce/issues/4389), [#4418](https://github.com/craftcms/commerce/pull/4418))
+- Fixed a bug where saving a new product queued catalog pricing regeneration for its variants twice. ([#4389](https://github.com/craftcms/commerce/issues/4389), [#4418](https://github.com/craftcms/commerce/pull/4418))
 - Fixed a bug where the payment modal used the wrong store’s payment currencies. ([#4516](https://github.com/craftcms/commerce/pull/4516))
 - Fixed a PHP error that occurred when the “Complete payment” action was requested without a transaction hash. ([#4521](https://github.com/craftcms/commerce/pull/4521))
-- Fixed a bug where concurrent product saves and catalog pricing jobs could be slow or fail due to locking. ([#4003](https://github.com/craftcms/commerce/issues/4003), [#4141](https://github.com/craftcms/commerce/issues/4141), [#4389](https://github.com/craftcms/commerce/issues/4389))
-- Fixed a bug where saving a new product queued catalog pricing regeneration for its variants twice. ([#4389](https://github.com/craftcms/commerce/issues/4389))
 - Fixed a bug where eager-loaded variants weren’t linked to their product, causing extra queries. ([#4518](https://github.com/craftcms/commerce/pull/4518))
 
 ## 5.7.10 - 2026-12-10
