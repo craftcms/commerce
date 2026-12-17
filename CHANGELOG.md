@@ -6,6 +6,7 @@
 - Added `craft\commerce\services\CatalogPricing::flushBufferedCatalogPricingIds()`.
 - Added `craft\commerce\services\CatalogPricing::hasUnreservedCatalogPricingQueueRows()`.
 - Added `craft\commerce\services\CatalogPricingRules::clearCaches()`.
+- Commerce no longer requires `iio/libmergepdf`, and uses `setasign/fpdf` instead.
 - Improved the performance of migrations when upgrading to Commerce 5 with a large number of orders.
 - Improved the performance of discount category condition matching on sites with many entries. ([#4524](https://github.com/craftcms/commerce/issues/4524))
 - Fixed a bug where the payment modal used the wrong store’s payment currencies. ([#4516](https://github.com/craftcms/commerce/pull/4516))
