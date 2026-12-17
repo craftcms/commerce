@@ -16,7 +16,8 @@ use craft\elements\db\ElementQueryInterface;
 use craft\helpers\FileHelper;
 use craft\helpers\Json;
 use craft\helpers\StringHelper;
-use iio\libmergepdf\Merger;
+use setasign\Fpdi\Fpdi;
+use setasign\Fpdi\PdfParser\StreamReader;
 use Throwable;
 use yii\base\Exception;
 use yii\base\InvalidConfigException;
@@ -136,14 +137,19 @@ JS;
         }
 
         // Download collated in single PDF file
-        $merger = new Merger();
         if ($this->downloadType == self::TYPE_PDF_COLLATED) {
+            $merger = new Fpdi();
             foreach ($orders as $order) {
                 $renderedPdf = $pdfsService->renderPdfForOrder($order, '', null, [], $pdf);
-                $merger->addRaw($renderedPdf);
+                $pageCount = $merger->setSourceFile(StreamReader::createByString($renderedPdf));
+                for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
+                    $template = $merger->importPage($pageNo);
+                    $size = $merger->getTemplateSize($template);
+                    $merger->AddPage($size['orientation'], [$size['width'], $size['height']]);
+                    $merger->useTemplate($template);
+                }
             }
-            $mergedPdf = $merger->merge();
-            $response->sendContentAsFile($mergedPdf, 'Orders.pdf');
+            $response->sendContentAsFile($merger->Output('S'), 'Orders.pdf');
             return true;
         }
 
