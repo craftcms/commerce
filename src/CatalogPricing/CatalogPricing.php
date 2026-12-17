@@ -323,7 +323,10 @@ class CatalogPricing
             )->all();
         }
 
-        return $this->allCatalogPrices[$key][$purchasableId] ?? null;
+        $price = $this->allCatalogPrices[$key][$purchasableId] ?? null;
+
+        // MySQL and Postgres return decimals as strings
+        return $price !== null ? (float)$price : null;
     }
 
     /**
