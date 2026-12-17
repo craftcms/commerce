@@ -1,5 +1,9 @@
 # Release Notes for Craft Commerce
 
+## Unreleased
+
+- Fixed a bug where some catalog prices could stop updating after a queue job failed. ([#4505](https://github.com/craftcms/commerce/issues/4505))
+
 ## 5.7.11 - 2026-12-16
 
 - Commerce no longer requires `iio/libmergepdf`, and uses `setasign/fpdf` instead. ([#4519](https://github.com/craftcms/commerce/pull/4519))

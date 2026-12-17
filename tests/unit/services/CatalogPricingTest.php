@@ -23,8 +23,11 @@ use craft\commerce\records\CatalogPricingRule as CatalogPricingRuleRecord;
 use craft\db\Query;
 use craft\elements\conditions\users\FirstNameConditionRule;
 use craft\elements\User;
+use craft\i18n\Formatter;
+use craft\queue\Queue;
 use craftcommercetests\fixtures\ProductFixture;
 use DateTime;
+use RuntimeException;
 use UnitTester;
 
 /**
@@ -349,6 +352,64 @@ class CatalogPricingTest extends Unit
         self::assertSame($untouchedRulePriceCount, $this->_countRulePrices($untouchedRule->id));
         self::assertSame(0, $this->_countRulePrices($deletedRule->id));
         self::assertSame(0, (int)CatalogPricingQueueRecord::find()->count());
+    }
+
+    /**
+     * @see https://github.com/craftcms/commerce/issues/4505
+     */
+    public function testFailedJobRollsBackAndReleasesQueueRow(): void
+    {
+        // Pass IDs so prices are deleted rather than truncated: MySQL commits the test's transaction on truncate
+        $purchasableIds = (new Query())->select(['purchasableId'])->distinct()->from(Table::PURCHASABLES_STORES)->column();
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices($purchasableIds);
+        CatalogPricingQueueRecord::deleteAll();
+        $catalogPriceCount = $this->_countCatalogPrices();
+
+        $purchasableId = (int)$purchasableIds[0];
+        Plugin::getInstance()->getCatalogPricing()->createCatalogPricingJob(['purchasableIds' => [$purchasableId]]);
+        Plugin::getInstance()->getCatalogPricing()->flushBufferedCatalogPricingIds();
+
+        // Record the transaction level whenever the job reports progress
+        $queue = new class() extends Queue {
+            public array $transactionLevels = [];
+
+            public function setProgress(int $progress, ?string $label = null): void
+            {
+                $this->transactionLevels[] = Craft::$app->getDb()->getTransaction()?->level ?? 0;
+            }
+        };
+
+        $db = Craft::$app->getDb();
+        $transactionLevel = $db->getTransaction()?->level ?? 0;
+
+        // Fail after the job has deleted the purchasable's prices
+        $formatter = Craft::$app->getFormatter();
+        Craft::$app->set('formatter', new class() extends Formatter {
+            public function asDecimal($value, $decimals = null, $options = [], $textOptions = []): string
+            {
+                throw new RuntimeException('Formatting failed.');
+            }
+        });
+
+        try {
+            (new CatalogPricingJob())->execute($queue);
+            self::fail('The job should have failed.');
+        } catch (RuntimeException) {
+        } finally {
+            Craft::$app->set('formatter', $formatter);
+        }
+
+        // Roll back a leaked transaction before asserting, so a regression fails instead of hanging on its locks
+        $leakedLevel = $db->getTransaction()?->level ?? 0;
+        while (($db->getTransaction()?->level ?? 0) > $transactionLevel) {
+            $db->getTransaction()->rollBack();
+        }
+
+        self::assertNotEmpty($queue->transactionLevels);
+        self::assertSame([$transactionLevel], array_values(array_unique($queue->transactionLevels)), 'The job reported progress inside its transaction.');
+        self::assertSame($transactionLevel, $leakedLevel, 'The job left a transaction open.');
+        self::assertSame($catalogPriceCount, $this->_countCatalogPrices());
+        self::assertSame(0, (int)CatalogPricingQueueRecord::find()->where(['reserved' => true])->count());
     }
 
     public function testCustomerRulePriceAppliesToUsersWhoMatchLater(): void

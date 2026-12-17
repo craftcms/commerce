@@ -20,6 +20,7 @@ use yii\db\ActiveQueryInterface;
  * @property string $type
  * @property array|null $ids
  * @property bool $reserved
+ * @property \DateTime|null $reservedUntil
  * @property \DateTime $dateCreated
  * @property \DateTime $dateUpdated
  * @property string $uid
