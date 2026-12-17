@@ -1,5 +1,52 @@
 # Release Notes for Craft Commerce
 
+## 5.7.11 - 2026-12-16
+
+- Commerce no longer requires `iio/libmergepdf`, and uses `setasign/fpdf` instead. ([#4519](https://github.com/craftcms/commerce/pull/4519))
+- Improved the performance of migrations when upgrading to Commerce 5 with a large number of orders. ([#4523](https://github.com/craftcms/commerce/pull/4523))
+- Improved the performance of discount category condition matching on sites with many entries. ([#4524](https://github.com/craftcms/commerce/issues/4524), [#4525](https://github.com/craftcms/commerce/pull/4525))
+- Added `craft\commerce\queue\jobs\CatalogPricing::$priority`.
+- Added `craft\commerce\services\CatalogPricing::flushBufferedCatalogPricingIds()`.
+- Added `craft\commerce\services\CatalogPricing::hasUnreservedCatalogPricingQueueRows()`.
+- Added `craft\commerce\services\CatalogPricingRules::clearCaches()`.
+- Fixed a bug where concurrent product saves and catalog pricing jobs could be slow or fail due to locking. ([#4003](https://github.com/craftcms/commerce/issues/4003), [#4141](https://github.com/craftcms/commerce/issues/4141), [#4389](https://github.com/craftcms/commerce/issues/4389), [#4418](https://github.com/craftcms/commerce/pull/4418))
+- Fixed a bug where saving a new product queued catalog pricing regeneration for its variants twice. ([#4389](https://github.com/craftcms/commerce/issues/4389), [#4418](https://github.com/craftcms/commerce/pull/4418))
+- Fixed a bug where the payment modal used the wrong store’s payment currencies. ([#4516](https://github.com/craftcms/commerce/pull/4516))
+- Fixed a PHP error that occurred when the “Complete payment” action was requested without a transaction hash. ([#4521](https://github.com/craftcms/commerce/pull/4521))
+- Fixed a bug where eager-loaded variants weren’t linked to their product, causing extra queries. ([#4518](https://github.com/craftcms/commerce/pull/4518))
+
+## 5.7.10 - 2026-12-10
+
+- Added the “Require customer to be logged in” setting to catalog pricing rules.
+- Added the “Must be signed in” setting to the “Customer” rule in gateway conditions.
+- Shipping method and shipping rule customer conditions now offer the “Signed In” rule.
+- Sales limited to user groups now only apply to logged-in customers.
+- Catalog pricing rules with customer conditions no longer apply to everyone when they stop matching any customers.
+- When a customer logs in and a previous cart is restored for them, the cart now gets a new cart number.
+- Improved the performance of inventory level queries on MySQL. ([#4494](https://github.com/craftcms/commerce/issues/4494))
+- Per-user discount limits now only apply to logged-in customers on control panel requests, unless the current user has the “Access the control panel” and “Manage orders” permissions.
+- Updating an order’s fulfillment now requires permission to edit the order, and only accepts the order’s own line items, inventory items, and locations.
+- The “Set default variant” element action is now only available to users who can view and save the variant’s product.
+- Reordering sales and adding purchasables to a sale now require the “Edit sales” permission.
+- Reordering discounts now requires the “Edit discounts” permission.
+- Shipping rules can now only be saved, reordered, or deleted by users who can manage the store they belong to, and a shipping rule’s shipping method must belong to the submitted store.
+- Store management save actions now return a 404 when an existing record’s ID doesn’t belong to the posted store, rather than moving it to that store.
+- `commerce/orders/*` actions now require a control panel request. (GHSA-98x9-65ph-m8gq)
+- `craft\commerce\services\Payments::refundTransaction()` now throws a `RefundException` if the amount is negative, exceeds the transaction’s remaining refundable amount, or if nothing is left to refund. (GHSA-rh22-67xh-j2qh)
+- Fixed bugs where catalog pricing rules with customer conditions could apply to the wrong customers, and rules that hadn’t started yet could lose their prices. ([#4515](https://github.com/craftcms/commerce/pull/4515))
+- Fixed a bug where line item prices, promotional amounts, and subtotals were rounded using the current store’s currency instead of the order’s currency. ([#4498](https://github.com/craftcms/commerce/pull/4498))
+- Fixed a bug where per-item discounts were rounded using the current store’s currency instead of the order’s currency.
+- Fixed a bug where shipping methods from an order’s store could be missing when working with the order from another store’s site, such as when editing a completed order in the control panel. ([#4512](https://github.com/craftcms/commerce/pull/4512))
+- Fixed a bug where partial payment amounts on orders from other stores used the current store’s payment currencies. ([#4504](https://github.com/craftcms/commerce/pull/4504))
+- Fixed a [critical-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) SQL injection vulnerability. ([GHSA-fq7x-r2p3-q6vp](https://github.com/craftcms/commerce/security/advisories/GHSA-fq7x-r2p3-q6vp))
+- Fixed a [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) RCE vulnerability. (GHSA-8xqr-4pr2-cwwr)
+- Fixed [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerabilities. (GHSA-q5wh-7mv6-mr39, GHSA-5rm2-3vrr-mqcp, GHSA-hhxx-m8gw-q8w4, GHSA-rfrf-g467-qm82, GHSA-j949-mc34-pp8h, GHSA-264r-5gjh-r683)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) CSRF vulnerability. (GHSA-j4cf-j9q4-q925)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) information disclosure vulnerability. (GHSA-98x9-65ph-m8gq)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) TOCTOU race condition vulnerability. (GHSA-rh22-67xh-j2qh)
+- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-4xpm-mwhj-hrj8)
+- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) session fixation vulnerability. (GHSA-573h-88w5-5pm4)
+
 ## 5.7.9 - 2026-11-18
 
 - Fixed a bug where coupon uses weren’t counted on PostgreSQL if the coupon code’s casing didn’t match. ([#4464](https://github.com/craftcms/commerce/pull/4464))
@@ -12,6 +59,7 @@
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-98wq-3mvx-6jvv)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-grgh-r768-2cxf)
 - Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-ch56-6g32-55wc)
+- Fixed a [moderate-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-f2w2-mq53-5v2w)
 
 ## 5.7.8 - 2026-11-04
 
@@ -51,8 +99,8 @@
 - Fixed a bug where all catalog pricing rules’ prices could be removed if a rule was deleted while its catalog pricing job was running. ([#4374](https://github.com/craftcms/commerce/issues/4374))
 - Fixed a bug where non-admin users couldn’t create inventory locations. ([#4376](https://github.com/craftcms/commerce/issues/4376))
 - Fixed a bug where changing a product’s default variant within a provisional draft wasn’t sticking when the draft was applied. ([#4361](https://github.com/craftcms/commerce/issues/4361))
-- Fixed [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) RCE vulnerabilities. (GHSA-2m9x-wwwf-f798, GHSA-4rf5-rp2q-cwvw)
-- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. (GHSA-xh76-fg84-9j86)
+- Fixed [high-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) RCE vulnerabilities. ([GHSA-2m9x-wwwf-f798](https://github.com/craftcms/commerce/security/advisories/GHSA-2m9x-wwwf-f798), [GHSA-4rf5-rp2q-cwvw](https://github.com/craftcms/commerce/security/advisories/GHSA-4rf5-rp2q-cwvw))
+- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) authorization bypass vulnerability. ([GHSA-xh76-fg84-9j86](https://github.com/craftcms/commerce/security/advisories/GHSA-xh76-fg84-9j86))
 
 ## 5.7.5 - 2026-09-23
 
@@ -84,7 +132,7 @@
 - Fixed a bug where saving the transfer field layout would override the order field layout. ([#4345](https://github.com/craftcms/commerce/issues/4345))
 - Fixed a bug where generating a PDF or cart-load URL from a console request returned a blank URL. ([#4343](https://github.com/craftcms/commerce/pull/4343))
 - Fixed a bug where completed orders could unintentionally have their recalculation mode set to “all”. ([#4342](https://github.com/craftcms/commerce/issues/4342))
-- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) business logic vulnerability. (GHSA-gcqr-xrx9-grcf)
+- Fixed a [low-severity](https://github.com/craftcms/cms/security/policy#severity--remediation) business logic vulnerability. ([GHSA-gcqr-xrx9-grcf](https://github.com/craftcms/commerce/security/advisories/GHSA-gcqr-xrx9-grcf))
 
 ## 5.7.1 - 2026-07-22
 
