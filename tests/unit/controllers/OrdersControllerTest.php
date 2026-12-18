@@ -452,6 +452,32 @@ class OrdersControllerTest extends Unit
         $this->_runFulfill(-3);
     }
 
+    public function testFulfillRejectsFulfillingMoreThanCommitted(): void
+    {
+        // 5 committed and 10 in stock, so only the line item's limit rejects this
+        $this->_mockInventory(fulfilledQuantity: 0, expectExecute: false);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->_runFulfill(6);
+    }
+
+    public function testFulfillWaitsForTheOrderLock(): void
+    {
+        $this->_mockInventory(fulfilledQuantity: 0, expectExecute: false);
+        $this->_setOperator(['accessCp', 'commerce-manageOrders', 'commerce-editOrders']);
+        $lockName = 'commerceOrderFulfillment:' . $this->_fulfillmentLevelIds()['orderId'];
+        $mutex = Craft::$app->getMutex();
+        self::assertTrue($mutex->acquire($lockName));
+
+        try {
+            $response = $this->_runFulfill(1);
+        } finally {
+            $mutex->release($lockName);
+        }
+
+        self::assertNotSame(200, $response->statusCode);
+    }
+
     public function testFulfillRejectsRepeatedFulfillmentLevel(): void
     {
         $this->_mockInventory(fulfilledQuantity: 2, expectExecute: false);
