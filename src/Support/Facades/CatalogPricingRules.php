@@ -20,6 +20,7 @@ use Override;
  * @method static void afterSaveUserHandler(\CraftCms\Cms\Element\Events\ElementSaved|\CraftCms\Cms\User\Events\UserAssignedToGroups $event)
  * @method static bool saveCatalogPricingRule(\CraftCms\Commerce\CatalogPricing\Data\CatalogPricingRule $catalogPricingRule, bool $runValidation = true)
  * @method static bool deleteCatalogPricingRuleById(int $id)
+ * @method static void clearCaches()
  *
  * @see \CraftCms\Commerce\CatalogPricing\CatalogPricingRules
  */

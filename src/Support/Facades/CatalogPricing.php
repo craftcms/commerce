@@ -15,6 +15,8 @@ use Override;
  * @method static array getCatalogPricesPageInfo(int $storeId, \CraftCms\Commerce\CatalogPricing\Conditions\CatalogPricingCondition|null $conditionBuilder = null, bool $includeBasePrices = true, string|null $searchText = null, int $limit = 100, int $offset = 0)
  * @method static void markPricesAsUpdatePending(array|int|null $catalogPricingRuleId = null, array|int|null $purchasableId = null, array|int|null $storeId = null)
  * @method static void createCatalogPricingJob(array $config = [], int $priority = 100)
+ * @method static void flushBufferedCatalogPricingIds()
+ * @method static bool hasUnreservedCatalogPricingQueueRows()
  * @method static bool areCatalogPricingJobsRunning()
  * @method static \CraftCms\Commerce\CatalogPricing\Models\CatalogPricingQueue|null reserveCatalogPricingQueueRow()
  * @method static void releaseCatalogPricingQueueRowById(int $id)

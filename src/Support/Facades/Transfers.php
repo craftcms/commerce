@@ -13,7 +13,7 @@ use Override;
  * @method static \CraftCms\Cms\FieldLayout\FieldLayout getFieldLayout()
  * @method static \CraftCms\Commerce\Transfer\Data\TransferDetail[] getTransferDetailsByTransferId(int $transferId)
  * @method static bool markAsPending(\CraftCms\Commerce\Transfer\Elements\Transfer $transfer)
- * @method static void receive(\CraftCms\Commerce\Transfer\Elements\Transfer $transfer, array $quantities)
+ * @method static void receive(\CraftCms\Commerce\Transfer\Elements\Transfer $transfer, array $quantities, bool $allowSurplus = false)
  *
  * @see \CraftCms\Commerce\Transfer\Transfers
  */
