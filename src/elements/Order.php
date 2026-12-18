@@ -1139,6 +1139,11 @@ class Order extends Element implements HasStoreInterface
     private ?string $_recalculationMode = null;
 
     /**
+     * @var string|null The order number as it was last loaded or saved, to tell when another request has since changed it.
+     */
+    private ?string $_savedNumber = null;
+
+    /**
      * @var AddressElement|null
      * @see Order::setShippingAddress() To set the current shipping address
      * @see Order::getShippingAddress() To get the current shipping address
@@ -1290,6 +1295,10 @@ class Order extends Element implements HasStoreInterface
      */
     public function init(): void
     {
+        if ($this->id) {
+            $this->_savedNumber = $this->number;
+        }
+
         if ($this->orderLanguage === null) {
             $this->orderLanguage = Craft::$app->language;
         }
@@ -2316,6 +2325,28 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
+     * Returns the order’s number in the database if another request has changed it since this instance was loaded,
+     * such as when a customer logging in restores the cart.
+     *
+     * Like `_isStaleIncompleteCopy()`, this must be a locking read inside the save transaction.
+     */
+    private function _numberChangedByAnotherRequest(): ?string
+    {
+        if (!$this->id || $this->number !== $this->_savedNumber) {
+            return null;
+        }
+
+        $db = Craft::$app->getDb();
+        $sql = $db->getQueryBuilder()->build(
+            (new Query())->select(['number'])->from([Table::ORDERS])->where(['id' => $this->id]),
+        );
+        $forUpdate = $db->getTransaction() !== null ? ' FOR UPDATE' : '';
+        $number = $db->createCommand($sql[0] . $forUpdate, $sql[1])->queryScalar();
+
+        return is_string($number) && $number !== $this->number ? $number : null;
+    }
+
+    /**
      * Whether a different order already has this order’s number.
      *
      * Must be a locking read when called inside the save transaction: a plain read would use the transaction’s snapshot,
@@ -2350,6 +2381,17 @@ class Order extends Element implements HasStoreInterface
             if (!$isNew && $this->_isStaleIncompleteCopy()) {
                 Craft::warning("Refusing to save a stale, incomplete copy of order $this->number that was completed during the save.", __METHOD__);
                 throw new OrderCompletedException("Order $this->number was completed by another request.");
+            }
+
+            // Saving a copy that still has the old number would put it back, and with it the access of whoever knew it
+            if (!$isNew && ($currentNumber = $this->_numberChangedByAnotherRequest()) !== null) {
+                if (!$this->isCompleted) {
+                    Craft::warning("Refusing to save a stale copy of order $this->number that was renumbered during the save.", __METHOD__);
+                    throw new OrderCompletedException("Order $this->number was renumbered by another request.");
+                }
+
+                // The order is being completed, and its payment may already have been taken, so complete it with the new number
+                $this->number = $currentNumber;
             }
 
             // Another request may have saved a new order with this number while this one waited for the lock.
@@ -2521,6 +2563,7 @@ class Order extends Element implements HasStoreInterface
             $this->_saveLineItems();
             $this->_saveNotices();
             $this->_deleteOrphanedOrderAddresses();
+            $this->_savedNumber = $this->number;
         } catch (Exception $exception) {
             $mutex->release($lockKey);
             throw $exception;

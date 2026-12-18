@@ -10,6 +10,7 @@ namespace craftcommercetests\unit\services;
 use Codeception\Test\Unit;
 use Craft;
 use craft\commerce\elements\Order;
+use craft\commerce\errors\OrderCompletedException;
 use craft\commerce\Plugin;
 use craft\commerce\services\Carts;
 use craft\commerce\services\Stores;
@@ -395,6 +396,66 @@ class CartsTest extends Unit
                 Craft::$app->getElements()->deleteElement($guestCart, true);
             }
         }
+    }
+
+    /**
+     * A copy of the cart that another request loaded before the customer logged in must not put the old number back.
+     * Completing that copy, whose payment may already have been taken, keeps the new number.
+     *
+     * @dataProvider staleCopyOfRestoredCartDataProvider
+     */
+    public function testStaleCopyOfRestoredCartKeepsTheNewNumber(bool $complete): void
+    {
+        $carts = Plugin::getInstance()->getCarts();
+        $oldNumber = $carts->generateCartNumber();
+        $sessionNumber = $carts->generateCartNumber();
+        Plugin::getInstance()->set('carts', $this->make(Carts::class, [
+            'getSessionCartNumber' => fn() => $sessionNumber,
+        ]));
+
+        $credUser = $this->tester->grabFixture('customer')->getElement('credentialed-user');
+        $originalIdentity = Craft::$app->getUser()->getIdentity();
+
+        $order = new Order();
+        $order->number = $oldNumber;
+        $order->setCustomer($credUser);
+        Craft::$app->getElements()->saveElement($order, false);
+
+        // The guest's request loaded the cart before the customer logged in, and saves after
+        $guestCopy = Order::find()->id($order->id)->status(null)->one();
+
+        try {
+            Craft::$app->getUser()->setIdentity($credUser);
+            Craft::$app->getUser()->getIdentity()->password = $credUser->password;
+            Plugin::getInstance()->getCarts()->restorePreviousCartForCurrentUser();
+            $newNumber = Plugin::getInstance()->getCarts()->getCart()->number;
+            self::assertNotEquals($oldNumber, $newNumber);
+
+            if ($complete) {
+                self::assertTrue($guestCopy->markAsComplete());
+                self::assertSame($newNumber, $guestCopy->number);
+            } else {
+                try {
+                    Craft::$app->getElements()->saveElement($guestCopy, false);
+                    self::fail('Expected an OrderCompletedException.');
+                } catch (OrderCompletedException) {
+                }
+            }
+
+            self::assertFalse(Order::find()->number($oldNumber)->status(null)->trashed(null)->exists());
+            self::assertSame($newNumber, Order::find()->id($order->id)->status(null)->one()->number);
+        } finally {
+            Craft::$app->getUser()->setIdentity($originalIdentity);
+            Craft::$app->getElements()->deleteElement($order, true);
+        }
+    }
+
+    public function staleCopyOfRestoredCartDataProvider(): array
+    {
+        return [
+            'saving' => [false],
+            'completing' => [true],
+        ];
     }
 
     public function testPeekCartDoesNotStartCartSession(): void
