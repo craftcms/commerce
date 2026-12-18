@@ -665,3 +665,34 @@ test('suppliers with open purchase orders are found in one query', function() {
     expect(app(Suppliers::class)->getSupplierIdsWithOpenPurchaseOrders())->toBe([$this->supplier->id])
         ->not->toContain($other->id);
 });
+
+test('receiving with a copy loaded before another receipt can’t receive the same units twice', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 4],
+    ]);
+    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+
+    $first = reloadPurchaseOrder($purchaseOrder);
+    $second = reloadPurchaseOrder($purchaseOrder);
+    $uid = $first->getDetails()[0]->uid;
+    $second->getDetails();
+
+    app(PurchaseOrders::class)->receive($first, [$uid => ['accept' => 4]]);
+
+    expect(fn() => app(PurchaseOrders::class)->receive($second, [$uid => ['accept' => 4]]))->toThrow(InvalidArgumentException::class);
+
+    expect(purchaseOrderStock($this->hoodieVariant, $this->warehouse, 'available'))->toBe(2 + 4)
+        ->and(reloadPurchaseOrder($purchaseOrder)->getDetails()[0]->quantityAccepted)->toBe(4);
+});
+
+test('ordering with a copy loaded before the order was sent does nothing', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 4],
+    ]);
+    $stale = reloadPurchaseOrder($purchaseOrder);
+
+    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+
+    expect(app(PurchaseOrders::class)->markAsOrdered($stale))->toBeFalse()
+        ->and(purchaseOrderStock($this->hoodieVariant, $this->warehouse, 'incoming'))->toBe(4);
+});

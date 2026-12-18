@@ -20,7 +20,6 @@ use CraftCms\Commerce\Inventory\Data\UpdateInventoryLevelInTransfer;
 use CraftCms\Commerce\Inventory\Enums\InventoryTransactionType;
 use CraftCms\Commerce\Inventory\Enums\InventoryUpdateQuantityType;
 use CraftCms\Commerce\Inventory\Inventory;
-use CraftCms\Commerce\Inventory\InventoryLocations;
 use CraftCms\Commerce\PurchaseOrder\Data\PurchaseOrderDetail;
 use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use CraftCms\Commerce\PurchaseOrder\Enums\PurchaseOrderStatusType;
@@ -120,16 +119,21 @@ class PurchaseOrders
      */
     public function markAsOrdered(PurchaseOrder $purchaseOrder): bool
     {
-        if (!$purchaseOrder->isDraft()) {
-            return false;
-        }
+        return DB::transaction(function() use ($purchaseOrder): bool {
+            // The stored status decides, so a copy loaded before another request ordered it can't order it again
+            $stored = $this->lockStoredPurchaseOrder($purchaseOrder);
 
+            if (!$purchaseOrder->isDraft() || ($stored !== null && $stored->purchaseOrderStatus !== PurchaseOrderStatusType::DRAFT->value)) {
+                return false;
+            }
+
+            return $this->markLockedAsOrdered($purchaseOrder);
+        });
+    }
+
+    private function markLockedAsOrdered(PurchaseOrder $purchaseOrder): bool
+    {
         // Checked here rather than in validation, which runs once the status is already ordered
-        if ($purchaseOrder->destinationLocationId && app(InventoryLocations::class)->getInventoryLocationById($purchaseOrder->destinationLocationId) === null) {
-            $purchaseOrder->errors()->add('destinationLocationId', t('The destination has been deactivated.', category: 'commerce'));
-            return false;
-        }
-
         foreach ($purchaseOrder->getDetails() as $detail) {
             if ($detail->inventoryItemId === null) {
                 $purchaseOrder->errors()->add('details', t('“{name}” has been deleted.', ['name' => $detail->inventoryItemDescription], category: 'commerce'));
@@ -150,6 +154,16 @@ class PurchaseOrders
 
             if ($supplier !== null && $supplier->dateDeleted !== null) {
                 $purchaseOrder->errors()->add('supplierId', t('The supplier has been deleted.', category: 'commerce'));
+                return false;
+            }
+
+            // Lock the destination's row, as deactivating it does, so it can't be deactivated while incoming stock is added
+            $destination = $purchaseOrder->destinationLocationId
+                ? DB::table(Table::INVENTORYLOCATIONS)->where('id', $purchaseOrder->destinationLocationId)->lockForUpdate()->first()
+                : null;
+
+            if ($destination !== null && $destination->dateDeleted !== null) {
+                $purchaseOrder->errors()->add('destinationLocationId', t('The destination has been deactivated.', category: 'commerce'));
                 return false;
             }
 
@@ -204,6 +218,17 @@ class PurchaseOrders
      * @throws InvalidArgumentException if a quantity is invalid. Nothing is changed.
      */
     public function receive(PurchaseOrder $purchaseOrder, array $quantities, bool $allowSurplus = false): void
+    {
+        DB::transaction(function() use ($purchaseOrder, $quantities, $allowSurplus): void {
+            // Work from the stored order, so a copy loaded before another receipt can't receive the same units again
+            $this->receiveLocked($this->lockAndReload($purchaseOrder), $quantities, $allowSurplus);
+        });
+    }
+
+    /**
+     * @param array<string, array{accept?: int|string|null, reject?: int|string|null}> $quantities
+     */
+    private function receiveLocked(PurchaseOrder $purchaseOrder, array $quantities, bool $allowSurplus): void
     {
         if (!$purchaseOrder->canBeReceived()) {
             throw new InvalidArgumentException(t('Only ordered or partially received purchase orders can be received.', category: 'commerce'));
@@ -302,6 +327,11 @@ class PurchaseOrders
      */
     public function close(PurchaseOrder $purchaseOrder): bool
     {
+        return DB::transaction(fn(): bool => $this->closeLocked($this->lockAndReload($purchaseOrder)));
+    }
+
+    private function closeLocked(PurchaseOrder $purchaseOrder): bool
+    {
         if (!$purchaseOrder->canBeClosed()) {
             return false;
         }
@@ -358,6 +388,30 @@ class PurchaseOrders
         $quantity = filter_var($quantity, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
 
         return $quantity === false ? null : $quantity;
+    }
+
+    /**
+     * Locks the purchase order's stored row until the transaction ends.
+     */
+    private function lockStoredPurchaseOrder(PurchaseOrder $purchaseOrder): ?object
+    {
+        if (!$purchaseOrder->id) {
+            return null;
+        }
+
+        return DB::table(Table::PURCHASEORDERS)->where('id', $purchaseOrder->getCanonicalId())->lockForUpdate()->first();
+    }
+
+    /**
+     * Locks the purchase order's stored row and loads it again, with its lines, as it is now.
+     */
+    private function lockAndReload(PurchaseOrder $purchaseOrder): PurchaseOrder
+    {
+        if ($this->lockStoredPurchaseOrder($purchaseOrder) === null) {
+            return $purchaseOrder;
+        }
+
+        return PurchaseOrder::find()->id($purchaseOrder->getCanonicalId())->status(null)->one() ?? $purchaseOrder;
     }
 
     private function saveWorkflowChange(PurchaseOrder $purchaseOrder, bool $runValidation): bool
