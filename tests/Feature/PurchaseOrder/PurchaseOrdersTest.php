@@ -595,3 +595,23 @@ test('the expected delivery date keeps its day whatever time zone it’s saved a
     expect($saved->expectedDeliveryDate?->format('Y-m-d'))->toBe('2027-01-15')
         ->and(strip_tags($saved->getAttributeHtml('expectedDeliveryDate')))->toContain('15');
 });
+
+test('receiving with a copy loaded before a delivery edit keeps the edit', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 4],
+    ]);
+    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+
+    $stale = reloadPurchaseOrder($purchaseOrder);
+    $edited = reloadPurchaseOrder($purchaseOrder);
+    $edited->trackingNumber = '1Z999';
+    Elements::saveElement($edited);
+
+    app(PurchaseOrders::class)->receive($stale, [$stale->getDetails()[0]->uid => ['accept' => 1]]);
+
+    $saved = reloadPurchaseOrder($purchaseOrder);
+
+    expect($saved->trackingNumber)->toBe('1Z999')
+        ->and($saved->getPurchaseOrderStatus())->toBe(PurchaseOrderStatusType::PARTIAL)
+        ->and($saved->getDetails()[0]->quantityAccepted)->toBe(1);
+});

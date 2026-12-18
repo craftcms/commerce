@@ -106,9 +106,9 @@ class PurchaseOrder extends Element
     public ?DateTimeInterface $dateCompleted = null;
 
     /**
-     * Set by {@see PurchaseOrders} while it saves a workflow change, which may write the status, dates and receipt
-     * counters of a purchase order that has been ordered. Other saves of an ordered purchase order only write its
-     * delivery details, so a save that started before a receipt can't restore what the receipt replaced.
+     * Set by {@see PurchaseOrders} while it saves a workflow change. Once a purchase order has been ordered, a workflow
+     * change only writes its status, dates and receipt counters, and any other save only writes its delivery details,
+     * so neither can restore what the other changed.
      *
      * @internal
      */
@@ -712,8 +712,20 @@ class PurchaseOrder extends Element
             DB::transaction(function(): void {
                 $record = PurchaseOrderRecord::lockForUpdate()->find($this->getCanonicalId()) ?? new PurchaseOrderRecord();
 
-                // Decided from the stored status, which a workflow change may have moved on since this copy was loaded
-                if ($record->exists && !$this->savingWorkflowChange && $record->purchaseOrderStatus !== PurchaseOrderStatusType::DRAFT->value) {
+                // Once ordered, a save only writes its own side: a workflow change (receiving or closing) writes the status
+                // and receipt counters, and any other save writes the delivery details. This is decided from the stored
+                // status, so neither can restore what the other changed after this copy was loaded.
+                if ($record->exists && $record->purchaseOrderStatus !== PurchaseOrderStatusType::DRAFT->value) {
+                    if ($this->savingWorkflowChange) {
+                        $record->purchaseOrderStatus = $this->purchaseOrderStatus->value;
+                        $record->dateOrdered = Query::prepareDateForDb($this->dateOrdered);
+                        $record->dateCompleted = Query::prepareDateForDb($this->dateCompleted);
+                        $record->save();
+                        $this->saveDetails();
+
+                        return;
+                    }
+
                     $record->expectedDeliveryDate = Query::prepareDateForDb($this->expectedDeliveryDate);
                     $record->shippingCarrier = $this->shippingCarrier ?: null;
                     $record->trackingNumber = $this->trackingNumber ?: null;
