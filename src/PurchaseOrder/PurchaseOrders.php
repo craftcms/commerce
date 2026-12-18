@@ -123,6 +123,19 @@ class PurchaseOrders
             return false;
         }
 
+        // Checked here rather than in validation, which runs once the status is already ordered
+        if ($purchaseOrder->getSupplier()?->dateDeleted !== null) {
+            $purchaseOrder->errors()->add('supplierId', t('The supplier has been deleted.', category: 'commerce'));
+            return false;
+        }
+
+        foreach ($purchaseOrder->getDetails() as $detail) {
+            if ($detail->inventoryItemId === null) {
+                $purchaseOrder->errors()->add('details', t('“{name}” has been deleted.', ['name' => $detail->inventoryItemDescription], category: 'commerce'));
+                return false;
+            }
+        }
+
         $purchaseOrder->setPurchaseOrderStatus(PurchaseOrderStatusType::ORDERED);
         $purchaseOrder->dateOrdered = now();
         // The editor shows the supplier's terms when none were entered, so the order is sent with them
@@ -132,7 +145,7 @@ class PurchaseOrders
             // Validate as a complete order whatever scenario the element was last saved in, so a blank draft can't be sent
             $saved = $purchaseOrder->ruleset->withScenario(
                 PurchaseOrderRules::SCENARIO_LIVE,
-                fn(): bool => Elements::saveElement($purchaseOrder),
+                fn(): bool => $this->saveWorkflowChange($purchaseOrder, true),
             );
 
             if (!$saved) {
@@ -266,7 +279,7 @@ class PurchaseOrders
 
             app(Inventory::class)->executeUpdateInventoryLevels($updates);
 
-            if (!Elements::saveElement($purchaseOrder, false)) {
+            if (!$this->saveWorkflowChange($purchaseOrder, false)) {
                 throw new RuntimeException('The purchase order could not be saved.');
             }
         });
@@ -297,7 +310,7 @@ class PurchaseOrders
         DB::transaction(function() use ($purchaseOrder, $updates): void {
             app(Inventory::class)->executeUpdateInventoryLevels($updates);
 
-            if (!Elements::saveElement($purchaseOrder, false)) {
+            if (!$this->saveWorkflowChange($purchaseOrder, false)) {
                 throw new RuntimeException('The purchase order could not be saved.');
             }
         });
@@ -334,5 +347,16 @@ class PurchaseOrders
         $quantity = filter_var($quantity, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
 
         return $quantity === false ? null : $quantity;
+    }
+
+    private function saveWorkflowChange(PurchaseOrder $purchaseOrder, bool $runValidation): bool
+    {
+        $purchaseOrder->savingWorkflowChange = true;
+
+        try {
+            return Elements::saveElement($purchaseOrder, $runValidation);
+        } finally {
+            $purchaseOrder->savingWorkflowChange = false;
+        }
     }
 }

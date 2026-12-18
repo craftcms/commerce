@@ -510,3 +510,65 @@ test('lines added in the editor are resolved from their variant', function() {
         [$this->tShirtVariant->inventoryItemId, 6],
     ]);
 });
+
+test('a save that started before a receipt can’t restore what the receipt replaced', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 4],
+    ]);
+    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+
+    $stale = reloadPurchaseOrder($purchaseOrder);
+    $stale->getDetails();
+    app(PurchaseOrders::class)->receive(reloadPurchaseOrder($purchaseOrder), [$stale->getDetails()[0]->uid => ['accept' => 4]]);
+
+    $stale->trackingNumber = '1Z999';
+    Elements::saveElement($stale);
+
+    $saved = reloadPurchaseOrder($purchaseOrder);
+
+    expect($saved->getPurchaseOrderStatus())->toBe(PurchaseOrderStatusType::RECEIVED)
+        ->and($saved->getDetails()[0]->quantityAccepted)->toBe(4)
+        ->and($saved->trackingNumber)->toBe('1Z999');
+});
+
+test('an ordered purchase order with several deleted items can still be saved', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 2],
+        ['variant' => $this->tShirtVariant, 'quantity' => 3],
+    ]);
+    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+    DB::table(Table::PURCHASEORDERDETAILS)->where('purchaseOrderId', $purchaseOrder->id)->update(['inventoryItemId' => null]);
+
+    $saved = reloadPurchaseOrder($purchaseOrder);
+    $saved->trackingNumber = '1Z999';
+
+    expect(Elements::saveElement($saved))->toBeTrue();
+});
+
+test('a draft can’t be ordered once its supplier or one of its items is deleted', function(string $deleted) {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 2],
+    ]);
+
+    if ($deleted === 'supplier') {
+        app(Suppliers::class)->deleteSupplierById($this->supplier->id);
+    } else {
+        DB::table(Table::PURCHASEORDERDETAILS)->where('purchaseOrderId', $purchaseOrder->id)->update(['inventoryItemId' => null]);
+    }
+
+    $draft = reloadPurchaseOrder($purchaseOrder);
+
+    expect(app(PurchaseOrders::class)->markAsOrdered($draft))->toBeFalse()
+        ->and(reloadPurchaseOrder($purchaseOrder)->getPurchaseOrderStatus())->toBe(PurchaseOrderStatusType::DRAFT)
+        ->and(DB::table(Table::INVENTORYTRANSACTIONS)->where('purchaseOrderId', $purchaseOrder->id)->count())->toBe(0);
+})->with(['supplier', 'item']);
+
+test('the currency must be a supported currency code', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 1],
+    ]);
+    $purchaseOrder->currency = '123';
+
+    expect(Elements::saveElement($purchaseOrder))->toBeFalse()
+        ->and($purchaseOrder->errors()->has('currency'))->toBeTrue();
+});

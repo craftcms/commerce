@@ -1281,6 +1281,7 @@ return [
     'The destination doesn’t exist.' => 'The destination doesn’t exist.',
     'The PDF to attach to this email.' => 'The PDF to attach to this email.',
     'The supplier doesn’t exist.' => 'The supplier doesn’t exist.',
+    'The supplier has been deleted.' => 'The supplier has been deleted.',
     'The URL to the page for updating billing details for a subscription, as well as handling 3DS authentication.' => 'The URL to the page for updating billing details for a subscription, as well as handling 3DS authentication.',
     'The URL/URI to use for this target.' => 'The URL/URI to use for this target.',
     'The address provided is outside the store’s market.' => 'The address provided is outside the store’s market.',
@@ -1598,5 +1599,6 @@ return [
     '{uses} uses across {users} users' => '{uses} uses across {users} users',
     '“{description}” is currently out of stock.' => '“{description}” is currently out of stock.',
     '“{key}” has invalid JSON' => '“{key}” has invalid JSON',
+    '“{name}” has been deleted.' => '“{name}” has been deleted.',
     '“{value}” is a reserved word.' => '“{value}” is a reserved word.',
 ];

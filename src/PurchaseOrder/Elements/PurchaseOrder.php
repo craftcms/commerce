@@ -102,6 +102,15 @@ class PurchaseOrder extends Element
 
     public ?DateTimeInterface $dateCompleted = null;
 
+    /**
+     * Set by {@see PurchaseOrders} while it saves a workflow change, which may write the status, dates and receipt
+     * counters of a purchase order that has been ordered. Other saves of an ordered purchase order only write its
+     * delivery details, so a save that started before a receipt can't restore what the receipt replaced.
+     *
+     * @internal
+     */
+    public bool $savingWorkflowChange = false;
+
     /** @var PurchaseOrderDetail[]|null */
     private ?array $_details = null;
 
@@ -464,7 +473,8 @@ class PurchaseOrder extends Element
             $this->errors()->add('details', t('Purchase order must have at least one item.', category: 'commerce'));
         }
 
-        $inventoryItemIds = array_map(fn(PurchaseOrderDetail $detail) => $detail->inventoryItemId, $this->getDetails());
+        // Lines whose inventory item was deleted keep a null ID, and several of them aren't duplicates
+        $inventoryItemIds = array_filter(array_map(fn(PurchaseOrderDetail $detail) => $detail->inventoryItemId, $this->getDetails()));
         if (count($inventoryItemIds) !== count(array_unique($inventoryItemIds))) {
             $this->errors()->add('details', t('Each inventory item can only be listed once.', category: 'commerce'));
         }
@@ -689,7 +699,18 @@ class PurchaseOrder extends Element
     {
         if (!$this->propagating) {
             DB::transaction(function(): void {
-                $record = PurchaseOrderRecord::find($this->getCanonicalId()) ?? new PurchaseOrderRecord();
+                $record = PurchaseOrderRecord::lockForUpdate()->find($this->getCanonicalId()) ?? new PurchaseOrderRecord();
+
+                // Decided from the stored status, which a workflow change may have moved on since this copy was loaded
+                if ($record->exists && !$this->savingWorkflowChange && $record->purchaseOrderStatus !== PurchaseOrderStatusType::DRAFT->value) {
+                    $record->expectedDeliveryDate = Query::prepareDateForDb($this->expectedDeliveryDate);
+                    $record->shippingCarrier = $this->shippingCarrier ?: null;
+                    $record->trackingNumber = $this->trackingNumber ?: null;
+                    $record->supplierNote = $this->supplierNote ?: null;
+                    $record->save();
+
+                    return;
+                }
 
                 $record->id = $this->id;
                 $record->reference = $this->reference ?: null;

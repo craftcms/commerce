@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CraftCms\Commerce\PurchaseOrder\Validation;
 
 use CraftCms\Cms\Element\Validation\ElementRules;
+use CraftCms\Commerce\Payment\Currencies;
 use Illuminate\Validation\Rule;
 
 /**
@@ -22,7 +23,10 @@ class PurchaseOrderRules extends ElementRules
 
         $rules['supplierId'] = Rule::when($this->inScenarios(self::SCENARIO_DEFAULT, self::SCENARIO_LIVE), ['required', 'integer']);
         $rules['destinationLocationId'] = Rule::when($this->inScenarios(self::SCENARIO_DEFAULT, self::SCENARIO_LIVE), ['required', 'integer']);
-        $rules['currency'] = Rule::when($this->inScenarios(self::SCENARIO_DEFAULT, self::SCENARIO_LIVE), ['required', 'string', 'size:3']);
+        $rules['currency'] = Rule::when($this->inScenarios(self::SCENARIO_DEFAULT, self::SCENARIO_LIVE), [
+            'required',
+            Rule::in(array_column(app(Currencies::class)->getAllCurrenciesList(), 'value')),
+        ]);
         $rules['reference'] = ['nullable', 'string', 'max:255'];
         $rules['paymentTerms'] = ['nullable', 'string', 'max:255'];
         $rules['shippingCarrier'] = ['nullable', 'string', 'max:255'];

@@ -43,6 +43,9 @@ class PurchaseOrderDetail extends Component
 
     private ?PurchaseOrder $_purchaseOrder = null;
 
+    /** @var array{int, ?InventoryItem}|null The inventory item loaded for {@see $inventoryItemId} */
+    private ?array $_inventoryItem = null;
+
     public function getReceived(): int
     {
         return $this->quantityAccepted + $this->quantityRejected;
@@ -67,7 +70,11 @@ class PurchaseOrderDetail extends Component
             return null;
         }
 
-        return app(Inventory::class)->getInventoryItemById($this->inventoryItemId);
+        if ($this->_inventoryItem === null || $this->_inventoryItem[0] !== $this->inventoryItemId) {
+            $this->_inventoryItem = [$this->inventoryItemId, app(Inventory::class)->getInventoryItemById($this->inventoryItemId)];
+        }
+
+        return $this->_inventoryItem[1];
     }
 
     public function getPurchaseOrder(): ?PurchaseOrder
