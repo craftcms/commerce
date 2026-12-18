@@ -450,38 +450,94 @@ class Inventory extends Component
             return true;
         }
 
-        $transaction = Craft::$app->getDb()->beginTransaction();
+        $lockKeys = $updateInventoryLevels
+            ->map(fn(UpdateInventoryLevel $level) => $this->_ledgerLockKey($level->inventoryLocationId, $level->inventoryItemId))
+            ->all();
+
+        $this->_withLedgerLocks($lockKeys, true, function() use ($updateInventoryLevels): void {
+            $transaction = Craft::$app->getDb()->beginTransaction();
+
+            try {
+                foreach ($updateInventoryLevels as $updateInventoryLevel) {
+                    if ($updateInventoryLevel->updateAction === InventoryUpdateQuantityType::SET) {
+                        $this->_setInventoryLevel($updateInventoryLevel);
+                    } else {
+                        $this->_adjustInventoryLevel($updateInventoryLevel);
+                    }
+                }
+
+                $transaction->commit();
+            } catch (\Exception $e) {
+                $transaction->rollBack();
+                throw $e;
+            }
+        });
+
+        // @TODO Consider pushing updateStoreStockCache() into a queued job so inventory updates don't block on cache regeneration
+        // Update all purchasables stock
+        foreach ($updateInventoryLevels->getPurchasables() as $purchasable) {
+            Plugin::getInstance()->getPurchasables()->updateStoreStockCache($purchasable, true);
+        }
+
+        // Trigger event for each successful update
+        foreach ($updateInventoryLevels as $updateInventoryLevel) {
+            if ($this->hasEventHandlers(self::EVENT_AFTER_EXECUTE_UPDATE_INVENTORY_LEVEL)) {
+                $this->trigger(self::EVENT_AFTER_EXECUTE_UPDATE_INVENTORY_LEVEL, new UpdateInventoryLevelEvent([
+                    'updateInventoryLevel' => $updateInventoryLevel,
+                ]));
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Returns the mutex key that serializes ledger writes for an inventory item at a location.
+     */
+    private function _ledgerLockKey(?int $inventoryLocationId, ?int $inventoryItemId): string
+    {
+        return "commerce:inventory-ledger:$inventoryLocationId:$inventoryItemId";
+    }
+
+    /**
+     * Runs a ledger write while holding the given item/location locks.
+     *
+     * Locks are acquired in a consistent order. When the write runs inside an outer DB transaction, Craft’s mutex
+     * keeps them until that transaction completes, so other requests never read a balance that isn’t committed yet.
+     *
+     * When `$requireLocks` is false, a lock that can’t be acquired is logged and the write runs without it, as
+     * ledger writes did before they were locked. Order completion uses this so a busy lock can’t interrupt checkout
+     * after the order has already been saved as complete.
+     *
+     * @param string[] $keys
+     * @throws Exception if `$requireLocks` is true and a lock can’t be acquired
+     */
+    private function _withLedgerLocks(array $keys, bool $requireLocks, callable $write): mixed
+    {
+        $mutex = Craft::$app->getMutex();
+        $keys = array_values(array_unique($keys));
+        sort($keys, SORT_STRING);
+        $acquired = [];
 
         try {
-            foreach ($updateInventoryLevels as $updateInventoryLevel) {
-                if ($updateInventoryLevel->updateAction === InventoryUpdateQuantityType::SET) {
-                    $this->_setInventoryLevel($updateInventoryLevel);
-                } else {
-                    $this->_adjustInventoryLevel($updateInventoryLevel);
+            foreach ($keys as $key) {
+                if (!$mutex->acquire($key, 5)) {
+                    if ($requireLocks) {
+                        throw new Exception("Unable to acquire the inventory lock “{$key}”.");
+                    }
+
+                    Craft::warning("Unable to acquire the inventory lock “{$key}”. Writing inventory movements without the remaining locks.", __METHOD__);
+                    break;
                 }
+
+                $acquired[] = $key;
             }
 
-            $transaction->commit();
-
-            // @TODO Consider pushing updateStoreStockCache() into a queued job so inventory updates don't block on cache regeneration
-            // Update all purchasables stock
-            foreach ($updateInventoryLevels->getPurchasables() as $purchasable) {
-                Plugin::getInstance()->getPurchasables()->updateStoreStockCache($purchasable, true);
+            return $write();
+        } finally {
+            foreach (array_reverse($acquired) as $key) {
+                $mutex->release($key);
             }
-
-            // Trigger event for each successful update
-            foreach ($updateInventoryLevels as $updateInventoryLevel) {
-                if ($this->hasEventHandlers(self::EVENT_AFTER_EXECUTE_UPDATE_INVENTORY_LEVEL)) {
-                    $this->trigger(self::EVENT_AFTER_EXECUTE_UPDATE_INVENTORY_LEVEL, new UpdateInventoryLevelEvent([
-                        'updateInventoryLevel' => $updateInventoryLevel,
-                    ]));
-                }
-            }
-
-            return true;
-        } catch (\Exception $e) {
-            $transaction->rollBack();
-            throw $e;
         }
     }
 
@@ -634,89 +690,114 @@ class Inventory extends Component
      */
     public function executeInventoryMovements(InventoryMovementCollection $inventoryMovements): bool
     {
-        $tableName = Table::INVENTORYTRANSACTIONS;
+        return $this->_executeInventoryMovements($inventoryMovements, true);
+    }
 
-        $db = Craft::$app->getDb();
-        $transaction = $db->beginTransaction();
+    /**
+     * @param InventoryMovementCollection $inventoryMovements
+     * @param bool $requireLocks Whether to fail if an item/location lock can’t be acquired. See [[_withLedgerLocks()]].
+     * @return bool
+     * @throws \yii\db\Exception
+     */
+    private function _executeInventoryMovements(InventoryMovementCollection $inventoryMovements, bool $requireLocks): bool
+    {
+        $lockKeys = $inventoryMovements
+            ->flatMap(fn(InventoryMovementInterface $movement) => [
+                $this->_ledgerLockKey($movement->getFromInventoryLocation()->id, $movement->getInventoryItem()?->id),
+                $this->_ledgerLockKey($movement->getToInventoryLocation()->id, $movement->getInventoryItem()?->id),
+            ])
+            ->all();
 
-        try {
-            /** @var InventoryMovementInterface $inventoryMovement */
-            foreach ($inventoryMovements as $inventoryMovement) {
-                if (!$inventoryMovement->isValid()) {
-                    $transaction->rollBack();
-                    return false;
+        $saved = $this->_withLedgerLocks($lockKeys, $requireLocks, function() use ($inventoryMovements): bool {
+            $tableName = Table::INVENTORYTRANSACTIONS;
+
+            $db = Craft::$app->getDb();
+            $transaction = $db->beginTransaction();
+
+            try {
+                /** @var InventoryMovementInterface $inventoryMovement */
+                foreach ($inventoryMovements as $inventoryMovement) {
+                    if (!$inventoryMovement->isValid()) {
+                        $transaction->rollBack();
+                        return false;
+                    }
+
+                    $movementDate = Db::prepareDateForDb(new \DateTime());
+
+                    // First insert operation
+                    $fromInsertResult = $db->createCommand()
+                        ->insert($tableName, [
+                            'quantity' => -$inventoryMovement->getQuantity(),
+                            'type' => $inventoryMovement->getFromInventoryTransactionType()->value,
+                            'inventoryItemId' => $inventoryMovement->getInventoryItem()->id,
+                            'inventoryLocationId' => $inventoryMovement->getFromInventoryLocation()->id,
+                            'movementHash' => $inventoryMovement->getInventoryMovementHash(),
+                            'dateCreated' => $movementDate,
+                            'transferId' => $inventoryMovement->getTransferId(),
+                            'lineItemId' => $inventoryMovement->getLineItemId(),
+                            'userId' => $inventoryMovement->getUserId(),
+                            'note' => $inventoryMovement->getNote(),
+                        ])
+                        ->execute();
+
+                    if (!$fromInsertResult) {
+                        $transaction->rollBack();
+                        return false;
+                    }
+
+                    // Second insert operation
+                    $toInsertResult = $db->createCommand()
+                        ->insert($tableName, [
+                            'quantity' => $inventoryMovement->getQuantity(),
+                            'type' => $inventoryMovement->getToInventoryTransactionType()->value,
+                            'inventoryItemId' => $inventoryMovement->getInventoryItem()->id,
+                            'inventoryLocationId' => $inventoryMovement->getToInventoryLocation()->id,
+                            'movementHash' => $inventoryMovement->getInventoryMovementHash(),
+                            'dateCreated' => $movementDate,
+                            'transferId' => $inventoryMovement->getTransferId(),
+                            'lineItemId' => $inventoryMovement->getLineItemId(),
+                            'userId' => $inventoryMovement->getUserId(),
+                            'note' => $inventoryMovement->getNote(),
+                        ])
+                        ->execute();
+
+                    if (!$toInsertResult) {
+                        $transaction->rollBack();
+                        return false;
+                    }
                 }
 
-                $movementDate = Db::prepareDateForDb(new \DateTime());
-
-                // First insert operation
-                $fromInsertResult = $db->createCommand()
-                    ->insert($tableName, [
-                        'quantity' => -$inventoryMovement->getQuantity(),
-                        'type' => $inventoryMovement->getFromInventoryTransactionType()->value,
-                        'inventoryItemId' => $inventoryMovement->getInventoryItem()->id,
-                        'inventoryLocationId' => $inventoryMovement->getFromInventoryLocation()->id,
-                        'movementHash' => $inventoryMovement->getInventoryMovementHash(),
-                        'dateCreated' => $movementDate,
-                        'transferId' => $inventoryMovement->getTransferId(),
-                        'lineItemId' => $inventoryMovement->getLineItemId(),
-                        'userId' => $inventoryMovement->getUserId(),
-                        'note' => $inventoryMovement->getNote(),
-                    ])
-                    ->execute();
-
-                if (!$fromInsertResult) {
-                    $transaction->rollBack();
-                    return false;
-                }
-
-                // Second insert operation
-                $toInsertResult = $db->createCommand()
-                    ->insert($tableName, [
-                        'quantity' => $inventoryMovement->getQuantity(),
-                        'type' => $inventoryMovement->getToInventoryTransactionType()->value,
-                        'inventoryItemId' => $inventoryMovement->getInventoryItem()->id,
-                        'inventoryLocationId' => $inventoryMovement->getToInventoryLocation()->id,
-                        'movementHash' => $inventoryMovement->getInventoryMovementHash(),
-                        'dateCreated' => $movementDate,
-                        'transferId' => $inventoryMovement->getTransferId(),
-                        'lineItemId' => $inventoryMovement->getLineItemId(),
-                        'userId' => $inventoryMovement->getUserId(),
-                        'note' => $inventoryMovement->getNote(),
-                    ])
-                    ->execute();
-
-                if (!$toInsertResult) {
-                    $transaction->rollBack();
-                    return false;
-                }
+                $transaction->commit();
+                return true;
+            } catch (\Exception $e) {
+                $transaction->rollBack();
+                throw $e;
             }
+        });
 
-            $transaction->commit();
-
-            // @TODO Consider pushing the per-movement updateStoreStockCache() calls into a queued job so large batch movements don't block on cache regeneration
-            foreach ($inventoryMovements as $inventoryMovement) {
-                // Update all purchasables stock
-                $purchasable = $inventoryMovement->getInventoryItem()->getPurchasable();
-                if ($purchasable) {
-                    Plugin::getInstance()->getPurchasables()->updateStoreStockCache($purchasable, true);
-                }
-            }
-
-            // Trigger event for each successful movement
-            foreach ($inventoryMovements as $inventoryMovement) {
-                if ($this->hasEventHandlers(self::EVENT_AFTER_EXECUTE_INVENTORY_MOVEMENT)) {
-                    $this->trigger(self::EVENT_AFTER_EXECUTE_INVENTORY_MOVEMENT, new InventoryMovementEvent([
-                        'inventoryMovement' => $inventoryMovement,
-                    ]));
-                }
-            }
-
-            return true;
-        } catch (\Exception $e) {
-            $transaction->rollBack();
-            throw $e;
+        if (!$saved) {
+            return false;
         }
+
+        // @TODO Consider pushing the per-movement updateStoreStockCache() calls into a queued job so large batch movements don't block on cache regeneration
+        foreach ($inventoryMovements as $inventoryMovement) {
+            // Update all purchasables stock
+            $purchasable = $inventoryMovement->getInventoryItem()->getPurchasable();
+            if ($purchasable) {
+                Plugin::getInstance()->getPurchasables()->updateStoreStockCache($purchasable, true);
+            }
+        }
+
+        // Trigger event for each successful movement
+        foreach ($inventoryMovements as $inventoryMovement) {
+            if ($this->hasEventHandlers(self::EVENT_AFTER_EXECUTE_INVENTORY_MOVEMENT)) {
+                $this->trigger(self::EVENT_AFTER_EXECUTE_INVENTORY_MOVEMENT, new InventoryMovementEvent([
+                    'inventoryMovement' => $inventoryMovement,
+                ]));
+            }
+        }
+
+        return true;
     }
 
 
@@ -1072,7 +1153,8 @@ class Inventory extends Component
             }
         }
 
-        $this->executeInventoryMovements($movements);
+        // The order is already saved as complete, so a busy lock must not stop its stock being committed
+        $this->_executeInventoryMovements($movements, false);
 
         foreach ($selectedInventoryLevelForItem as $key => $inventoryLevel) {
             if ($purchasable = Craft::$app->getElements()->getElementById($key)) {
@@ -1089,7 +1171,7 @@ class Inventory extends Component
                                 'attributes' => [
                                     'type' => 'inventoryBelowZero',
                                     'attribute' => 'lineItems',
-                                    'message' => Craft::t('commerce', 'Available inventory for "{description}" has gone below zero.', [
+                                    'message' => Craft::t('commerce', 'Available inventory for “{description}” has gone below zero.', [
                                         'description' => $purchasable->getDescription(),
                                     ]),
                                     'noticeType' => OrderNoticeType::Admin,
