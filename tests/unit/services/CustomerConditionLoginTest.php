@@ -131,6 +131,53 @@ class CustomerConditionLoginTest extends Unit
     }
 
     /**
+     * Prices fetched for a customer while they were a guest must not be reused once they log in.
+     */
+    public function testCachedPricesDependOnLogin(): void
+    {
+        $rule = Craft::createObject([
+            'class' => CatalogPricingRule::class,
+            'attributes' => [
+                'name' => 'Group 1002 price',
+                'storeId' => 1,
+                'applyAmount' => -0.4,
+                'requireCustomerLogin' => true,
+                'variantCondition' => Craft::$app->getConditions()->createCondition([
+                    'class' => CatalogPricingRuleVariantCondition::class,
+                    'conditionRules' => [
+                        Craft::$app->getConditions()->createConditionRule(['type' => SkuConditionRule::class, 'value' => 'rad-hood']),
+                    ],
+                ]),
+                'customerCondition' => Craft::$app->getConditions()->createCondition([
+                    'class' => CatalogPricingRuleCustomerCondition::class,
+                    'conditionRules' => [
+                        Craft::$app->getConditions()->createConditionRule(['type' => GroupConditionRule::class, 'values' => [self::GROUP_UID]]),
+                    ],
+                ]),
+            ],
+        ]);
+        self::assertTrue(Plugin::getInstance()->getCatalogPricingRules()->saveCatalogPricingRule($rule));
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+        $this->_cleanup[] = function() use ($rule) {
+            Plugin::getInstance()->getCatalogPricingRules()->deleteCatalogPricingRuleById($rule->id);
+            Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+        };
+
+        $member = $this->_member();
+        $variantId = Variant::find()->sku('rad-hood')->one()->id;
+        $purchasables = Plugin::getInstance()->getPurchasables();
+        $catalogPricing = Plugin::getInstance()->getCatalogPricing();
+
+        // A guest who entered the member’s email address
+        self::assertSame(self::BASE_PRICE, $purchasables->getPurchasableById($variantId, null, $member->id)->getPrice());
+        self::assertEquals(self::BASE_PRICE, $catalogPricing->getCatalogPrice($variantId, 1, $member->id));
+
+        Craft::$app->getUser()->setIdentity($member);
+        self::assertSame(74.39, $purchasables->getPurchasableById($variantId, null, $member->id)->getPrice());
+        self::assertEquals(74.39, $catalogPricing->getCatalogPrice($variantId, 1, $member->id));
+    }
+
+    /**
      * A rule whose last matching customer leaves the group keeps its generated prices until prices
      * are regenerated, but guests must not see them.
      */

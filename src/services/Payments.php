@@ -375,9 +375,16 @@ class Payments extends Component
                 throw new RefundException(Craft::t('commerce', 'Couldn’t refund transaction.'));
             }
 
-            // Validate the amount as _refund() will round it
+            // Validate the amount as _refund() will round it, in the currency the payment was made in
             if ($amount !== null) {
-                $amount = Currency::round($amount, $transaction->currency);
+                $roundedAmount = Currency::round($amount, $transaction->paymentCurrency);
+
+                // _refund() treats zero as the full amount, so an amount that rounds to zero would refund everything
+                if ($amount > 0 && $roundedAmount == 0) {
+                    throw new RefundException(Craft::t('commerce', 'Couldn’t refund transaction.'));
+                }
+
+                $amount = $roundedAmount;
             }
 
             // Check the remaining amount now that we hold the lock
@@ -611,7 +618,7 @@ class Payments extends Component
             $child = Plugin::getInstance()->getTransactions()->createTransaction(null, $parent, TransactionRecord::TYPE_REFUND);
 
             // If amount is not supplied refund the full amount
-            $child->paymentAmount = Currency::round($amount, $child->currency) ?: $parent->getRefundableAmount();
+            $child->paymentAmount = Currency::round($amount, $child->paymentCurrency) ?: $parent->getRefundableAmount();
 
             // Calculate amount in the primary currency
             $child->amount = Currency::round($child->paymentAmount / $parent->paymentRate, $child->currency);

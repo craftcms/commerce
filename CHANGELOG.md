@@ -1,5 +1,13 @@
 # Release Notes for Craft Commerce
 
+## Unreleased
+
+- Fixed a bug where refund amounts were rounded in the order’s currency rather than the payment currency.
+- Fixed a bug where refunding an amount smaller than the payment currency’s smallest unit refunded the full remaining amount.
+- Fixed a bug where an order could be fulfilled beyond a line item’s committed quantity.
+- Fixed a bug where catalog pricing rules that require the customer to be logged in didn’t apply to prices fetched before the customer logged in during the same request.
+- Fixed a bug where a cart restored at login could get its previous number back.
+
 ## 5.7.11 - 2026-12-16
 
 - Commerce no longer requires `iio/libmergepdf`, and uses `setasign/fpdf` instead. ([#4519](https://github.com/craftcms/commerce/pull/4519))
