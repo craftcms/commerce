@@ -19,6 +19,8 @@ class UpdateInventoryLevel extends Component
 
     public ?int $transferId = null;
 
+    public ?int $purchaseOrderId = null;
+
     /**
      * Whether the update should be associated with an order line item.
      */

@@ -12,6 +12,7 @@ use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Product\Elements\Product;
 use CraftCms\Commerce\Product\Variant\Elements\Variant;
 use CraftCms\Commerce\Purchasable\Elements\Donation;
+use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use CraftCms\Commerce\Transfer\Elements\Transfer;
 use Illuminate\Support\Facades\DB;
 
@@ -29,6 +30,7 @@ class RunningGarbageCollectionListener
             [Product::class, Table::PRODUCTS],
             [Variant::class, Table::VARIANTS],
             [Transfer::class, Table::TRANSFERS],
+            [PurchaseOrder::class, Table::PURCHASEORDERS],
         ] as [$elementType, $table]) {
             app(DeletePartialElements::class, [
                 'garbageCollection' => $event->garbageCollection,

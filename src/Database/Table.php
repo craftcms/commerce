@@ -115,6 +115,12 @@ readonly class Table
 
     public const TRANSFERDETAILS = 'commerce_transferdetails';
 
+    public const PURCHASEORDERS = 'commerce_purchaseorders';
+
+    public const PURCHASEORDERDETAILS = 'commerce_purchaseorderdetails';
+
+    public const SUPPLIERS = 'commerce_suppliers';
+
     public const INVENTORYITEMS = 'commerce_inventoryitems';
 
     public const INVENTORYLOCATIONS = 'commerce_inventorylocations';

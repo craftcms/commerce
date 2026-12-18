@@ -25,6 +25,8 @@ abstract class InventoryMovement extends Component implements InventoryMovementI
 
     public ?int $transferId = null;
 
+    public ?int $purchaseOrderId = null;
+
     public ?int $lineItemId = null;
 
     public ?int $userId = null;
@@ -82,6 +84,12 @@ abstract class InventoryMovement extends Component implements InventoryMovementI
     public function getTransferId(): ?int
     {
         return $this->transferId;
+    }
+
+    #[\Override]
+    public function getPurchaseOrderId(): ?int
+    {
+        return $this->purchaseOrderId;
     }
 
     #[\Override]

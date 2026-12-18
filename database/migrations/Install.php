@@ -19,6 +19,7 @@ use CraftCms\Commerce\Product\Elements\Product;
 use CraftCms\Commerce\Product\ProductType\Data\ProductType;
 use CraftCms\Commerce\Product\Variant\Elements\Variant;
 use CraftCms\Commerce\Promotion\Coupons;
+use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use CraftCms\Commerce\Transfer\Elements\Transfer;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -359,6 +360,7 @@ class Install extends Migration
             ]);
             $table->string('note')->nullable();
             $table->integer('transferId')->nullable(); // Can be null
+            $table->integer('purchaseOrderId')->nullable(); // Can be null
             $table->integer('lineItemId')->nullable(); // Can be null
             $table->integer('userId')->nullable(); // Can be null
             $table->dateTime('dateCreated');
@@ -996,6 +998,60 @@ class Install extends Migration
             $table->char('uid', 36)->default('0');
         });
 
+        Schema::create(Table::SUPPLIERS, function(Blueprint $table) {
+            $table->integer('id', true);
+            $table->string('name');
+            $table->string('contactName')->nullable();
+            $table->string('email')->nullable();
+            $table->string('phone')->nullable();
+            $table->text('address')->nullable();
+            $table->string('currency', 3)->nullable();
+            $table->string('paymentTerms')->nullable();
+            $table->text('notes')->nullable();
+            $table->dateTime('dateDeleted')->nullable();
+            $table->dateTime('dateCreated');
+            $table->dateTime('dateUpdated');
+            $table->char('uid', 36)->default('0');
+        });
+
+        Schema::create(Table::PURCHASEORDERS, function(Blueprint $table) {
+            $table->integer('id', true);
+            $table->string('reference')->nullable();
+            $table->enum('purchaseOrderStatus', [
+                'draft',
+                'ordered',
+                'partial',
+                'received',
+                'closed',
+            ]);
+            $table->integer('supplierId')->nullable();
+            $table->integer('destinationLocationId')->nullable();
+            $table->string('currency', 3)->nullable();
+            $table->string('paymentTerms')->nullable();
+            $table->dateTime('expectedDeliveryDate')->nullable();
+            $table->string('shippingCarrier')->nullable();
+            $table->string('trackingNumber')->nullable();
+            $table->text('supplierNote')->nullable();
+            $table->decimal('shippingCost', 14, 4)->default(0);
+            $table->decimal('taxTotal', 14, 4)->default(0);
+            $table->dateTime('dateOrdered')->nullable();
+            $table->dateTime('dateCompleted')->nullable();
+            $table->char('uid', 36)->default('0');
+        });
+
+        Schema::create(Table::PURCHASEORDERDETAILS, function(Blueprint $table) {
+            $table->integer('id', true);
+            $table->integer('purchaseOrderId');
+            $table->integer('inventoryItemId')->nullable();
+            $table->string('inventoryItemDescription');
+            $table->string('supplierSku')->nullable();
+            $table->integer('quantity');
+            $table->decimal('unitCost', 14, 4)->default(0);
+            $table->integer('quantityAccepted')->default(0);
+            $table->integer('quantityRejected')->default(0);
+            $table->char('uid', 36)->default('0');
+        });
+
         Schema::create(Table::VARIANTS, function(Blueprint $table) {
             $table->integer('id');
             $table->integer('primaryOwnerId')->nullable();
@@ -1136,6 +1192,12 @@ class Install extends Migration
         Schema::createIndex(Table::TRANSFERS, ['originLocationId']);
         Schema::createIndex(Table::TRANSFERDETAILS, ['transferId']);
         Schema::createIndex(Table::TRANSFERDETAILS, ['inventoryItemId']);
+        Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['purchaseOrderId']);
+        Schema::createIndex(Table::PURCHASEORDERS, ['supplierId']);
+        Schema::createIndex(Table::PURCHASEORDERS, ['destinationLocationId']);
+        Schema::createIndex(Table::PURCHASEORDERS, ['reference']);
+        Schema::createIndex(Table::PURCHASEORDERDETAILS, ['purchaseOrderId']);
+        Schema::createIndex(Table::PURCHASEORDERDETAILS, ['inventoryItemId']);
         Schema::createIndex(Table::VARIANTS, ['primaryOwnerId']);
     }
 
@@ -1257,6 +1319,11 @@ class Install extends Migration
         Schema::table(Table::TRANSFERS, fn(Blueprint $table) => $table->foreign('id')->references('id')->on(CraftTable::ELEMENTS)->cascadeOnDelete()->cascadeOnUpdate());
         Schema::table(Table::TRANSFERDETAILS, fn(Blueprint $table) => $table->foreign('transferId')->references('id')->on(Table::TRANSFERS)->cascadeOnDelete()->cascadeOnUpdate());
         Schema::table(Table::TRANSFERDETAILS, fn(Blueprint $table) => $table->foreign('inventoryItemId')->references('id')->on(Table::INVENTORYITEMS)->nullOnDelete()->cascadeOnUpdate());
+        Schema::table(Table::PURCHASEORDERS, fn(Blueprint $table) => $table->foreign('id')->references('id')->on(CraftTable::ELEMENTS)->cascadeOnDelete()->cascadeOnUpdate());
+        Schema::table(Table::PURCHASEORDERS, fn(Blueprint $table) => $table->foreign('supplierId')->references('id')->on(Table::SUPPLIERS)->nullOnDelete());
+        Schema::table(Table::PURCHASEORDERDETAILS, fn(Blueprint $table) => $table->foreign('purchaseOrderId')->references('id')->on(Table::PURCHASEORDERS)->cascadeOnDelete()->cascadeOnUpdate());
+        Schema::table(Table::PURCHASEORDERDETAILS, fn(Blueprint $table) => $table->foreign('inventoryItemId')->references('id')->on(Table::INVENTORYITEMS)->nullOnDelete()->cascadeOnUpdate());
+        Schema::table(Table::INVENTORYTRANSACTIONS, fn(Blueprint $table) => $table->foreign('purchaseOrderId')->references('id')->on(Table::PURCHASEORDERS)->nullOnDelete());
         Schema::table(Table::VARIANTS, fn(Blueprint $table) => $table->foreign('id')->references('id')->on(CraftTable::ELEMENTS)->cascadeOnDelete());
         Schema::table(Table::VARIANTS, fn(Blueprint $table) => $table->foreign('primaryOwnerId')->references('id')->on(Table::PRODUCTS)->cascadeOnDelete());
     }
@@ -1416,6 +1483,7 @@ class Install extends Migration
         DB::table(CraftTable::FIELDLAYOUTS)->whereIn('type', [
             Order::class,
             Product::class,
+            PurchaseOrder::class,
             Transfer::class,
             Variant::class,
             'craft\\commerce\\elements\\Order',
