@@ -1144,11 +1144,6 @@ class Order extends Element implements HasStoreInterface
     private ?string $_savedNumber = null;
 
     /**
-     * @var bool Whether the next save records a payment, so it takes the order’s current number if another request changed it
-     */
-    private bool $_savingPayment = false;
-
-    /**
      * @var AddressElement|null
      * @see Order::setShippingAddress() To set the current shipping address
      * @see Order::getShippingAddress() To get the current shipping address
@@ -1800,13 +1795,7 @@ class Order extends Element implements HasStoreInterface
         $this->setRecalculationMode(self::RECALCULATION_MODE_NONE);
 
         // Saving the order will update the datePaid as set above and also update the paidStatus.
-        // The payment has already been taken, so keep it even if the cart was renumbered since it was loaded.
-        $this->_savingPayment = true;
-        try {
-            Craft::$app->getElements()->saveElement($this, false);
-        } finally {
-            $this->_savingPayment = false;
-        }
+        Craft::$app->getElements()->saveElement($this, false);
 
         // If the order is now paid or authorized in full, lets mark it as complete if it has not already been.
         if (!$this->isCompleted) {
@@ -2358,6 +2347,21 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
+     * Whether the order has a purchase, authorization, or capture that succeeded or is processing.
+     */
+    private function _hasPaymentTransaction(): bool
+    {
+        return (new Query())
+            ->from([Table::TRANSACTIONS])
+            ->where([
+                'orderId' => $this->id,
+                'type' => [TransactionRecord::TYPE_PURCHASE, TransactionRecord::TYPE_AUTHORIZE, TransactionRecord::TYPE_CAPTURE],
+                'status' => [TransactionRecord::STATUS_SUCCESS, TransactionRecord::STATUS_PROCESSING],
+            ])
+            ->exists();
+    }
+
+    /**
      * Whether a different order already has this order’s number.
      *
      * Must be a locking read when called inside the save transaction: a plain read would use the transaction’s snapshot,
@@ -2396,14 +2400,14 @@ class Order extends Element implements HasStoreInterface
 
             // Saving a copy that still has the old number would put it back, and with it the access of whoever knew it
             if (!$isNew && ($currentNumber = $this->_numberChangedByAnotherRequest()) !== null) {
-                // Checkout without payment also completes orders, so completing only keeps the order when it has a payment
-                $hasPayment = $this->getTeller()->greaterThan($this->getTeller()->add($this->getTotalAuthorized(), $this->getTotalPaid()), 0);
-                if (!$this->_savingPayment && !($this->isCompleted && $hasPayment)) {
+                // Only a payment that a gateway took or is processing keeps the order. Free orders and checkout
+                // without payment have nothing to keep, so a stale request can't use them to learn the new number.
+                if (!$this->_hasPaymentTransaction()) {
                     Craft::warning("Refusing to save a stale copy of order $this->number that was renumbered during the save.", __METHOD__);
                     throw new OrderCompletedException("Order $this->number was renumbered by another request.");
                 }
 
-                // The order is being completed or paid, and its payment may already have been taken, so keep the new number
+                // The payment has already been taken or is processing, so keep it with the new number
                 $this->number = $currentNumber;
             }
 

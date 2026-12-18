@@ -11,7 +11,9 @@ use Codeception\Test\Unit;
 use Craft;
 use craft\commerce\elements\Order;
 use craft\commerce\errors\OrderCompletedException;
+use craft\commerce\models\Transaction;
 use craft\commerce\Plugin;
+use craft\commerce\records\Transaction as TransactionRecord;
 use craft\commerce\services\Carts;
 use craft\commerce\services\Stores;
 use craft\web\Request;
@@ -400,8 +402,8 @@ class CartsTest extends Unit
 
     /**
      * A copy of the cart that another request loaded before the customer logged in must not put the old number back.
-     * Recording a payment on that copy keeps the new number, since the payment has already been taken. Completing it
-     * without a payment, as checkout without payment does, is rejected.
+     * A payment that a gateway took or is processing keeps the order with the new number. Stale saves with no payment
+     * to keep, such as checkout without payment or a free order, are rejected.
      *
      * @dataProvider staleCopyOfRestoredCartDataProvider
      */
@@ -432,24 +434,34 @@ class CartsTest extends Unit
             $newNumber = Plugin::getInstance()->getCarts()->getCart()->number;
             self::assertNotEquals($oldNumber, $newNumber);
 
-            if ($action === 'complete') {
-                // Checkout without payment has no payment to keep, so it's rejected like any other stale save
+            if (in_array($action, ['pay', 'processing'], true)) {
+                // A gateway response saves the transaction, which records the payment or completes the order
+                $transaction = new Transaction([
+                    'orderId' => $order->id,
+                    'hash' => md5(uniqid('', true)),
+                    'type' => TransactionRecord::TYPE_PURCHASE,
+                    'status' => $action === 'pay' ? TransactionRecord::STATUS_SUCCESS : TransactionRecord::STATUS_PROCESSING,
+                    'amount' => 10,
+                    'paymentAmount' => 10,
+                    'paymentRate' => 1,
+                    'currency' => 'USD',
+                    'paymentCurrency' => 'USD',
+                ]);
+                $transaction->setOrder($guestCopy);
+                self::assertTrue(Plugin::getInstance()->getTransactions()->saveTransaction($transaction, false));
+                self::assertSame($newNumber, $guestCopy->number);
+            } else {
+                // Stale saves without a payment to keep are rejected, including checkout without payment and free orders
                 try {
-                    $guestCopy->markAsComplete();
+                    match ($action) {
+                        'save' => Craft::$app->getElements()->saveElement($guestCopy, false),
+                        'complete' => $guestCopy->markAsComplete(),
+                        'free' => $guestCopy->updateOrderPaidInformation(),
+                    };
                     self::fail('Expected an OrderCompletedException.');
                 } catch (OrderCompletedException) {
                 }
                 self::assertFalse(Order::find()->id($order->id)->status(null)->one()->isCompleted);
-            } elseif ($action === 'pay') {
-                // Payments save the order before completing it
-                $guestCopy->updateOrderPaidInformation();
-                self::assertSame($newNumber, $guestCopy->number);
-            } else {
-                try {
-                    Craft::$app->getElements()->saveElement($guestCopy, false);
-                    self::fail('Expected an OrderCompletedException.');
-                } catch (OrderCompletedException) {
-                }
             }
 
             self::assertFalse(Order::find()->number($oldNumber)->status(null)->trashed(null)->exists());
@@ -465,7 +477,9 @@ class CartsTest extends Unit
         return [
             'saving' => ['save'],
             'completing without payment' => ['complete'],
-            'recording a payment' => ['pay'],
+            'a free order' => ['free'],
+            'a successful payment' => ['pay'],
+            'a processing payment' => ['processing'],
         ];
     }
 
