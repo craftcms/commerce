@@ -9,6 +9,7 @@ namespace craftcommercetests\unit\services;
 
 use Codeception\Test\Unit;
 use Craft;
+use craft\commerce\db\Table;
 use craft\commerce\elements\Order;
 use craft\commerce\errors\OrderCompletedException;
 use craft\commerce\models\Transaction;
@@ -16,10 +17,12 @@ use craft\commerce\Plugin;
 use craft\commerce\records\Transaction as TransactionRecord;
 use craft\commerce\services\Carts;
 use craft\commerce\services\Stores;
+use craft\events\ModelEvent;
 use craft\web\Request;
 use craftcommercetests\fixtures\CustomerAddressFixture;
 use craftcommercetests\fixtures\CustomerFixture;
 use UnitTester;
+use yii\base\Event;
 
 /**
  * CartsTest.
@@ -434,13 +437,25 @@ class CartsTest extends Unit
             $newNumber = Plugin::getInstance()->getCarts()->getCart()->number;
             self::assertNotEquals($oldNumber, $newNumber);
 
-            if (in_array($action, ['pay', 'processing'], true)) {
+            if (in_array($action, ['pay', 'processing', 'renumbered before completion'], true)) {
+                if ($action === 'renumbered before completion') {
+                    // Another login renumbers the cart again after the payment is saved, before the order is completed
+                    $handler = function(ModelEvent $event) use ($guestCopy, &$handler, &$newNumber) {
+                        if ($event->sender === $guestCopy) {
+                            Event::off(Order::class, Order::EVENT_AFTER_SAVE, $handler);
+                            $newNumber = Plugin::getInstance()->getCarts()->generateCartNumber();
+                            Craft::$app->getDb()->createCommand()->update(Table::ORDERS, ['number' => $newNumber], ['id' => $guestCopy->id])->execute();
+                        }
+                    };
+                    Event::on(Order::class, Order::EVENT_AFTER_SAVE, $handler);
+                }
+
                 // A gateway response saves the transaction, which records the payment or completes the order
                 $transaction = new Transaction([
                     'orderId' => $order->id,
                     'hash' => md5(uniqid('', true)),
                     'type' => TransactionRecord::TYPE_PURCHASE,
-                    'status' => $action === 'pay' ? TransactionRecord::STATUS_SUCCESS : TransactionRecord::STATUS_PROCESSING,
+                    'status' => $action === 'processing' ? TransactionRecord::STATUS_PROCESSING : TransactionRecord::STATUS_SUCCESS,
                     'amount' => 10,
                     'paymentAmount' => 10,
                     'paymentRate' => 1,
@@ -450,8 +465,9 @@ class CartsTest extends Unit
                 $transaction->setOrder($guestCopy);
                 self::assertTrue(Plugin::getInstance()->getTransactions()->saveTransaction($transaction, false));
                 self::assertSame($newNumber, $guestCopy->number);
+                self::assertTrue(Order::find()->id($order->id)->status(null)->one()->isCompleted);
             } else {
-                if ($action === 'save after another payment') {
+                if (in_array($action, ['save after another payment', 'free after another payment'], true)) {
                     // Another request recorded a payment and hasn't completed the order yet
                     Craft::$app->getDb()->createCommand()->insert(TransactionRecord::tableName(), [
                         'orderId' => $order->id,
@@ -471,7 +487,7 @@ class CartsTest extends Unit
                 try {
                     match ($action) {
                         'complete' => $guestCopy->markAsComplete(),
-                        'free' => $guestCopy->updateOrderPaidInformation(),
+                        'free', 'free after another payment' => $guestCopy->updateOrderPaidInformation(),
                         'save', 'save after another payment' => Craft::$app->getElements()->saveElement($guestCopy, false),
                     };
                     self::fail('Expected an OrderCompletedException.');
@@ -495,6 +511,8 @@ class CartsTest extends Unit
             'completing without payment' => ['complete'],
             'a free order' => ['free'],
             'saving after another request recorded a payment' => ['save after another payment'],
+            'a free order after another request recorded a payment' => ['free after another payment'],
+            'renumbered again before completion' => ['renumbered before completion'],
             'a successful payment' => ['pay'],
             'a processing payment' => ['processing'],
         ];

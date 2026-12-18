@@ -1144,9 +1144,9 @@ class Order extends Element implements HasStoreInterface
     private ?string $_savedNumber = null;
 
     /**
-     * @var bool Whether this instance is saving the result of a gateway payment, so a renumbered order can keep the payment
+     * @var int|null The gateway payment transaction this instance is recording, so a renumbered order can keep the payment
      */
-    private bool $_recordingPayment = false;
+    private ?int $_paymentTransactionId = null;
 
     /**
      * @var AddressElement|null
@@ -1755,18 +1755,27 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
-     * Marks the order as complete after a gateway returned a processing payment for it.
+     * Records a gateway payment transaction that was just saved for the order: updates its paid information for a
+     * successful payment, or marks it as complete for a processing one.
      *
-     * @return bool
+     * While it does, a copy of the order whose number another request changed, such as a cart restored at login,
+     * keeps the payment and takes the new number, since the payment has already been taken.
+     *
+     * @param Transaction $transaction
+     * @return void
      * @internal
      */
-    public function markAsCompleteAfterProcessingPayment(): bool
+    public function recordPaymentTransaction(Transaction $transaction): void
     {
-        $this->_recordingPayment = true;
+        $this->_paymentTransactionId = $transaction->id;
         try {
-            return $this->markAsComplete();
+            if ($transaction->status === TransactionRecord::STATUS_SUCCESS) {
+                $this->updateOrderPaidInformation();
+            } elseif ($transaction->status === TransactionRecord::STATUS_PROCESSING) {
+                $this->markAsComplete();
+            }
         } finally {
-            $this->_recordingPayment = false;
+            $this->_paymentTransactionId = null;
         }
     }
 
@@ -1816,12 +1825,7 @@ class Order extends Element implements HasStoreInterface
         $this->setRecalculationMode(self::RECALCULATION_MODE_NONE);
 
         // Saving the order will update the datePaid as set above and also update the paidStatus.
-        $this->_recordingPayment = true;
-        try {
-            Craft::$app->getElements()->saveElement($this, false);
-        } finally {
-            $this->_recordingPayment = false;
-        }
+        Craft::$app->getElements()->saveElement($this, false);
 
         // If the order is now paid or authorized in full, lets mark it as complete if it has not already been.
         if (!$this->isCompleted) {
@@ -2373,13 +2377,18 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
-     * Whether the order has a purchase, authorization, or capture that succeeded or is processing.
+     * Whether this instance is recording a purchase, authorization, or capture of the order that succeeded or is processing.
      */
-    private function _hasPaymentTransaction(): bool
+    private function _isRecordingPaymentTransaction(): bool
     {
+        if ($this->_paymentTransactionId === null) {
+            return false;
+        }
+
         return (new Query())
             ->from([Table::TRANSACTIONS])
             ->where([
+                'id' => $this->_paymentTransactionId,
                 'orderId' => $this->id,
                 'type' => [TransactionRecord::TYPE_PURCHASE, TransactionRecord::TYPE_AUTHORIZE, TransactionRecord::TYPE_CAPTURE],
                 'status' => [TransactionRecord::STATUS_SUCCESS, TransactionRecord::STATUS_PROCESSING],
@@ -2426,10 +2435,10 @@ class Order extends Element implements HasStoreInterface
 
             // Saving a copy that still has the old number would put it back, and with it the access of whoever knew it
             if (!$isNew && ($currentNumber = $this->_numberChangedByAnotherRequest()) !== null) {
-                // Only the save that records a payment a gateway took or is processing keeps the order. Free orders,
+                // Only the instance recording a payment a gateway took or is processing keeps the order. Free orders,
                 // checkout without payment, and other requests' saves have nothing to keep, so they're rejected
                 // rather than learning the new number.
-                if (!$this->_recordingPayment || !$this->_hasPaymentTransaction()) {
+                if (!$this->_isRecordingPaymentTransaction()) {
                     Craft::warning("Refusing to save a stale copy of order $this->number that was renumbered during the save.", __METHOD__);
                     throw new OrderCompletedException("Order $this->number was renumbered by another request.");
                 }
