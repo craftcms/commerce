@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use CraftCms\Cms\Address\Elements\Address;
+use CraftCms\Cms\Cms;
 use CraftCms\Cms\Element\Validation\ElementRules;
 use CraftCms\Cms\Http\Controllers\Elements\SaveElementController;
 use CraftCms\Cms\Support\Facades\Elements;
@@ -571,4 +572,26 @@ test('the currency must be a supported currency code', function() {
 
     expect(Elements::saveElement($purchaseOrder))->toBeFalse()
         ->and($purchaseOrder->errors()->has('currency'))->toBeTrue();
+});
+
+test('the expected delivery date keeps its day whatever time zone it’s saved and read in', function() {
+    actingAs(User::find()->admin(true)->one());
+    Cms::config()->timezone = 'Australia/Sydney';
+
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 1],
+    ]);
+
+    postJson(action([SaveElementController::class, 'store']), [
+        'elementType' => PurchaseOrder::class,
+        'elementId' => $purchaseOrder->id,
+        'siteId' => $purchaseOrder->siteId,
+        'expectedDeliveryDate' => ['date' => '2027-01-15', 'time' => '', 'timezone' => 'Australia/Sydney'],
+    ])->assertOk();
+
+    Cms::config()->timezone = 'America/Los_Angeles';
+    $saved = reloadPurchaseOrder($purchaseOrder);
+
+    expect($saved->expectedDeliveryDate?->format('Y-m-d'))->toBe('2027-01-15')
+        ->and(strip_tags($saved->getAttributeHtml('expectedDeliveryDate')))->toContain('15');
 });

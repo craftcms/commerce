@@ -12,6 +12,8 @@ use CraftCms\Commerce\Inventory\Data\InventoryLocation;
 use CraftCms\Commerce\PurchaseOrder\Data\Supplier;
 use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use CraftCms\Commerce\PurchaseOrder\Enums\PurchaseOrderStatusType;
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Contracts\Database\Query\Builder as BuilderContract;
 use Override;
 
@@ -138,7 +140,12 @@ class PurchaseOrderQuery extends ElementQuery
             $row['purchaseOrderStatus'] = PurchaseOrderStatusType::from($row['purchaseOrderStatus']);
         }
 
-        foreach (['expectedDeliveryDate', 'dateOrdered', 'dateCompleted'] as $dateColumn) {
+        // The expected delivery is a calendar day stored as midnight UTC, so it stays in UTC
+        if (isset($row['expectedDeliveryDate']) && is_string($row['expectedDeliveryDate'])) {
+            $row['expectedDeliveryDate'] = new DateTimeImmutable($row['expectedDeliveryDate'], new DateTimeZone('UTC'));
+        }
+
+        foreach (['dateOrdered', 'dateCompleted'] as $dateColumn) {
             if (isset($row[$dateColumn]) && is_string($row[$dateColumn])) {
                 $row[$dateColumn] = DateTimeHelper::toDateTime($row[$dateColumn]) ?: null;
             }

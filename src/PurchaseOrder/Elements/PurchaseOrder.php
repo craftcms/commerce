@@ -31,7 +31,10 @@ use CraftCms\Commerce\PurchaseOrder\Queries\PurchaseOrderQuery;
 use CraftCms\Commerce\PurchaseOrder\Suppliers;
 use CraftCms\Commerce\PurchaseOrder\Validation\PurchaseOrderRules;
 use CraftCms\RulesetValidation\Attributes\Ruleset;
+use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Validator;
 use Money\Money;
@@ -293,6 +296,10 @@ class PurchaseOrder extends Element
             'destinationLocation' => Html::encode($this->getDestinationLocation()?->getUiLabel() ?? ''),
             'total' => $this->currency ? Currency::formatAsCurrency($this->getTotal(), $this->currency) : '',
             'received' => $this->getTotalReceived() . '/' . $this->getTotalQuantity(),
+            // A calendar day, so it's formatted in UTC rather than converted to the user's time zone
+            'expectedDeliveryDate' => $this->expectedDeliveryDate
+                ? Html::encode(Date::instance($this->expectedDeliveryDate)->locale(app()->getLocale())->isoFormat('ll'))
+                : '',
             default => parent::attributeHtml($attribute),
         };
     }
@@ -555,18 +562,22 @@ class PurchaseOrder extends Element
 
     /**
      * Accepts a date, a date string, or a DateTime control value (`{date, time, timezone}`). The expected delivery
-     * is a calendar day, so a posted date is read as midnight in the system time zone, whatever zone it was
-     * posted with, and shows the same day wherever it's displayed.
+     * is a calendar day, so it's kept as midnight UTC on that day. Users in other time zones then see the same day,
+     * as long as it's shown without converting it to their zone.
      */
     public function setExpectedDeliveryDate(mixed $value): void
     {
         if (is_array($value)) {
-            $value = !empty($value['date']) && is_string($value['date'])
-                ? DateTimeHelper::toDateTime($value['date'] . ' 00:00:00', assumeSystemTimeZone: true)
-                : null;
+            $value = !empty($value['date']) && is_string($value['date']) ? $value['date'] : null;
         }
 
-        $this->expectedDeliveryDate = $value ? (DateTimeHelper::toDateTime($value) ?: null) : null;
+        // A date string is read as UTC, and kept there so its day doesn't move
+        $date = match (true) {
+            !$value => null,
+            $value instanceof DateTimeInterface => $value,
+            default => DateTimeHelper::toDateTime($value, setToSystemTimeZone: false) ?: null,
+        };
+        $this->expectedDeliveryDate = $date ? new DateTimeImmutable($date->format('Y-m-d'), new DateTimeZone('UTC')) : null;
     }
 
     /**
