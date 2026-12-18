@@ -1279,6 +1279,7 @@ return [
     'That handle is already in use.' => 'That handle is already in use.',
     'The currency this supplier bills in.' => 'The currency this supplier bills in.',
     'The destination doesn’t exist.' => 'The destination doesn’t exist.',
+    'The destination has been deactivated.' => 'The destination has been deactivated.',
     'The PDF to attach to this email.' => 'The PDF to attach to this email.',
     'The supplier doesn’t exist.' => 'The supplier doesn’t exist.',
     'The supplier has been deleted.' => 'The supplier has been deleted.',

@@ -615,3 +615,25 @@ test('receiving with a copy loaded before a delivery edit keeps the edit', funct
         ->and($saved->getPurchaseOrderStatus())->toBe(PurchaseOrderStatusType::PARTIAL)
         ->and($saved->getDetails()[0]->quantityAccepted)->toBe(1);
 });
+
+test('a destination’s deactivation keeps its purchase orders but stops new ones being ordered', function() {
+    $other = createPurchaseOrderLocation('overflow');
+    $received = createDraftPurchaseOrder($this->supplier, $other, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 1],
+    ]);
+    app(PurchaseOrders::class)->markAsOrdered($received);
+    app(PurchaseOrders::class)->receive(reloadPurchaseOrder($received), [$received->getDetails()[0]->uid => ['accept' => 1]]);
+    $draft = createDraftPurchaseOrder($this->supplier, $other, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 1],
+    ]);
+
+    DB::table(Table::INVENTORYLOCATIONS)->where('id', $other->id)->update(['dateDeleted' => now()]);
+    app()->forgetInstance(InventoryLocations::class);
+
+    $saved = reloadPurchaseOrder($received);
+    $saved->trackingNumber = '1Z999';
+
+    expect($saved->getDestinationLocation()?->id)->toBe($other->id)
+        ->and(Elements::saveElement($saved))->toBeTrue()
+        ->and(app(PurchaseOrders::class)->markAsOrdered(reloadPurchaseOrder($draft)))->toBeFalse();
+});

@@ -20,6 +20,7 @@ use CraftCms\Commerce\Inventory\Data\UpdateInventoryLevelInTransfer;
 use CraftCms\Commerce\Inventory\Enums\InventoryTransactionType;
 use CraftCms\Commerce\Inventory\Enums\InventoryUpdateQuantityType;
 use CraftCms\Commerce\Inventory\Inventory;
+use CraftCms\Commerce\Inventory\InventoryLocations;
 use CraftCms\Commerce\PurchaseOrder\Data\PurchaseOrderDetail;
 use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use CraftCms\Commerce\PurchaseOrder\Enums\PurchaseOrderStatusType;
@@ -124,6 +125,11 @@ class PurchaseOrders
         }
 
         // Checked here rather than in validation, which runs once the status is already ordered
+        if ($purchaseOrder->destinationLocationId && app(InventoryLocations::class)->getInventoryLocationById($purchaseOrder->destinationLocationId) === null) {
+            $purchaseOrder->errors()->add('destinationLocationId', t('The destination has been deactivated.', category: 'commerce'));
+            return false;
+        }
+
         foreach ($purchaseOrder->getDetails() as $detail) {
             if ($detail->inventoryItemId === null) {
                 $purchaseOrder->errors()->add('details', t('“{name}” has been deleted.', ['name' => $detail->inventoryItemDescription], category: 'commerce'));

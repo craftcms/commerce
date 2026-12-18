@@ -610,7 +610,8 @@ class PurchaseOrder extends Element
     public function getDestinationLocation(): ?InventoryLocation
     {
         return $this->destinationLocationId
-            ? app(InventoryLocations::class)->getInventoryLocationById($this->destinationLocationId)
+            // Including deactivated locations, so purchase orders keep showing where their stock went
+            ? app(InventoryLocations::class)->getInventoryLocationById($this->destinationLocationId, withTrashed: true)
             : null;
     }
 
