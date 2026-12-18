@@ -1,0 +1,115 @@
+{% set failing = checks|filter(check => not check.ready) %}
+{% set passing = checks|filter(check => check.ready) %}
+
+<div class="c6r-header">
+    {% if failing|length %}
+        <h2 class="c6r-verdict">{{ '{count, number} of {total, number} checks need attention'|t('commerce', { count: failing|length, total: checks|length }) }}</h2>
+        <p class="light">{{ 'Fix these before you upgrade to Commerce 6.'|t('commerce') }}</p>
+    {% else %}
+        <h2 class="c6r-verdict">{{ 'This site is ready for Commerce 6'|t('commerce') }}</h2>
+        <p class="light">{{ 'All {total, number} checks pass. Review the items below before you upgrade.'|t('commerce', { total: checks|length }) }}</p>
+    {% endif %}
+</div>
+
+<ul class="c6r-checks">
+    {% for check in failing|merge(passing) %}
+        {% set bodyId = 'c6r-check-' ~ loop.index %}
+        {% set hasItems = not check.ready and check.items|length %}
+        <li class="c6r-check">
+            {% set summary %}
+                <span class="c6r-icon cp-icon small {{ check.ready ? 'teal' : 'orange' }}" aria-hidden="true">
+                    {{ iconSvg(check.ready ? 'circle-check' : 'triangle-exclamation') }}
+                </span>
+                <span class="c6r-text">
+                    <strong>{{ check.label }}</strong>
+                    {% if not check.ready %}
+                        <span class="c6r-instructions light">{{ check.instructions|md(inlineOnly=true) }}</span>
+                    {% endif %}
+                </span>
+                <span class="status-label {{ check.ready ? 'teal' : 'orange' }}">
+                    <span class="status {{ check.ready ? 'teal' : 'orange' }}" aria-hidden="true"></span>
+                    <span class="status-label-text">
+                        {%- if check.ready -%}
+                            {{ 'Ready'|t('commerce') }}
+                        {%- elseif hasItems -%}
+                            {{ '{count, number} to fix'|t('commerce', { count: check.items|length }) }}
+                        {%- else -%}
+                            {{ 'Needs attention'|t('commerce') }}
+                        {%- endif -%}
+                    </span>
+                </span>
+            {% endset %}
+
+            {% if hasItems %}
+                <craft-disclosure state="{{ check.items|length > 10 ? 'collapsed' : 'expanded' }}">
+                    <button type="button" class="c6r-row c6r-toggle" aria-controls="{{ bodyId }}" aria-expanded="false">
+                        {{ summary }}
+                        <span class="c6r-chevron cp-icon puny" aria-hidden="true">{{ iconSvg('angle-down') }}</span>
+                    </button>
+                </craft-disclosure>
+                <div id="{{ bodyId }}" class="c6r-body">
+                    {% for group, items in check.items|group(item => item.group ?? '') %}
+                        <div class="c6r-group">
+                            {% if group %}<h3 class="c6r-group-title light">{{ group }}</h3>{% endif %}
+                            <ul class="c6r-items">
+                                {% for item in items %}
+                                    <li class="c6r-item">
+                                        <span class="c6r-item-label">
+                                            {% if item.url ?? null %}<a href="{{ item.url }}">{{ item.label }}</a>{% else %}{{ item.label }}{% endif %}
+                                        </span>
+                                        {% if item.info ?? null %}
+                                            {% include '_includes/forms/copytextbtn.twig' with {
+                                                class: ['code', 'small'],
+                                                value: item.info,
+                                            } only %}
+                                        {% endif %}
+                                    </li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="c6r-row">
+                    {{ summary }}
+                    <span class="c6r-chevron"></span>
+                </div>
+            {% endif %}
+        </li>
+    {% endfor %}
+</ul>
+
+<div class="c6r-manual">
+    <h3>{{ 'Can’t be checked automatically'|t('commerce') }}</h3>
+    <ul>
+        <li class="light">{{ 'Custom plugins and modules that use Commerce’s classes or events need to be updated. Commerce 6 events are Laravel events, and order emails are sent as Laravel mailables.'|t('commerce') }}</li>
+        <li class="light">{{ 'Guest carts don’t carry over to Commerce 6, because cart cookies change.'|t('commerce') }}</li>
+    </ul>
+</div>
+
+{% css %}
+.c6r-header { padding-bottom: var(--m); border-bottom: 1px solid var(--hairline-color); }
+.c6r-header p { margin: 0; }
+.c6r-verdict { margin: 0 0 2px; }
+.c6r-checks { margin: 0; padding: 0; list-style: none; }
+.c6r-check { border-bottom: 1px solid var(--hairline-color); }
+.c6r-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 14px; gap: var(--s); align-items: start; width: 100%; padding: var(--s) var(--xs); text-align: start; }
+button.c6r-toggle { appearance: none; background: none; border: 0; border-radius: var(--small-border-radius); color: inherit; font: inherit; cursor: pointer; }
+button.c6r-toggle:hover { background-color: var(--gray-050); }
+.c6r-icon { margin-top: 2px; }
+.c6r-text strong { display: block; }
+.c6r-instructions { display: block; font-size: 0.9em; }
+.c6r-chevron { margin-top: 3px; }
+.c6r-toggle .c6r-icon.cp-icon { transform: none; }
+.c6r-body { padding: 0 var(--xs) var(--m) calc(18px + var(--s) + var(--xs)); }
+.c6r-body[data-state="collapsed"] { display: none; }
+.c6r-group + .c6r-group { margin-top: var(--m); }
+.c6r-group-title { margin: 0 0 var(--xs); font-size: 0.9em; font-weight: normal; }
+.c6r-items { margin: 0; padding: 0; list-style: none; }
+.c6r-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--xs) var(--s); padding: 6px 0; border-top: 1px solid var(--hairline-color); }
+.c6r-item:first-child { border-top: 0; }
+.c6r-item-label { min-width: 0; }
+.c6r-manual { margin-top: var(--l); }
+.c6r-manual h3 { margin: 0 0 var(--xs); }
+.c6r-manual ul { margin: 0; padding-inline-start: var(--m); list-style: disc; }
+{% endcss %}
