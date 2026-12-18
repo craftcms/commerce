@@ -486,7 +486,7 @@ class Transactions extends Component
         }
 
         if ($model->status === TransactionRecord::STATUS_PROCESSING) {
-            $model->order->markAsComplete();
+            $model->order->markAsCompleteAfterProcessingPayment();
         }
 
         $model->getOrder()->setTransactions(null); // clear the local cache of transactions from the order.

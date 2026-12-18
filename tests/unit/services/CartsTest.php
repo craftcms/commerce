@@ -457,6 +457,22 @@ class CartsTest extends Unit
                         'save' => Craft::$app->getElements()->saveElement($guestCopy, false),
                         'complete' => $guestCopy->markAsComplete(),
                         'free' => $guestCopy->updateOrderPaidInformation(),
+                        'save after another payment' => (function() use ($order, $guestCopy) {
+                            // Another request recorded a payment and hasn't completed the order yet
+                            Craft::$app->getDb()->createCommand()->insert(TransactionRecord::tableName(), [
+                                'orderId' => $order->id,
+                                'hash' => md5(uniqid('', true)),
+                                'type' => TransactionRecord::TYPE_PURCHASE,
+                                'status' => TransactionRecord::STATUS_SUCCESS,
+                                'amount' => 10,
+                                'paymentAmount' => 10,
+                                'paymentRate' => 1,
+                                'currency' => 'USD',
+                                'paymentCurrency' => 'USD',
+                            ])->execute();
+
+                            return Craft::$app->getElements()->saveElement($guestCopy, false);
+                        })(),
                     };
                     self::fail('Expected an OrderCompletedException.');
                 } catch (OrderCompletedException) {
@@ -478,6 +494,7 @@ class CartsTest extends Unit
             'saving' => ['save'],
             'completing without payment' => ['complete'],
             'a free order' => ['free'],
+            'saving after another request recorded a payment' => ['save after another payment'],
             'a successful payment' => ['pay'],
             'a processing payment' => ['processing'],
         ];
