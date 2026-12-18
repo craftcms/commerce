@@ -10,11 +10,17 @@
 
 ### Administration
 
+- Added the `commerce/sales/convert-to-catalog-pricing-rules` command, which replaces sales with catalog pricing rules before upgrading to Commerce 6. ([#4520](https://github.com/craftcms/commerce/pull/4520))
 - Added the “View other users’ drafts”, “Save other users’ drafts”, and “Delete other users’ drafts” product type permissions. ([#4501](https://github.com/craftcms/commerce/pull/4501))
 
 ### Extensibility
 
 - Added `craft\commerce\utilities\Commerce6Ready`. ([#4416](https://github.com/craftcms/commerce/pull/4416))
+- Added `craft\commerce\models\SaleConversion`. ([#4520](https://github.com/craftcms/commerce/pull/4520))
+- Added `craft\commerce\services\Sales::convertToCatalogPricingRules()`. ([#4520](https://github.com/craftcms/commerce/pull/4520))
+- Added `craft\commerce\services\Sales::getCatalogPricingRuleConversions()`. ([#4520](https://github.com/craftcms/commerce/pull/4520))
+- Added `craft\commerce\services\Sales::getConversionPriceDifferences()`. ([#4520](https://github.com/craftcms/commerce/pull/4520))
+- `craft\commerce\services\CatalogPricingRules::saveCatalogPricingRule()` now has a `$generatePrices` argument. ([#4520](https://github.com/craftcms/commerce/pull/4520))
 - Added `craft\commerce\elements\conditions\purchasables\CatalogPricingRulePurchasableCategoryConditionRule::getElementType()`. ([#4416](https://github.com/craftcms/commerce/pull/4416))
 - Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 - Added `craft\commerce\elements\db\OrderQuery::lineItemSku()`. ([#4486](https://github.com/craftcms/commerce/pull/4486))

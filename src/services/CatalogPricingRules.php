@@ -240,10 +240,11 @@ class CatalogPricingRules extends Component
      * Save a Catalog Pricing Rule.
      *
      * @param bool $runValidation should we validate this before saving.
+     * @param bool $generatePrices whether to queue a job that generates the rule’s catalog prices (since 5.8.0)
      * @throws Exception
      * @throws \Exception
      */
-    public function saveCatalogPricingRule(CatalogPricingRule $catalogPricingRule, bool $runValidation = true): bool
+    public function saveCatalogPricingRule(CatalogPricingRule $catalogPricingRule, bool $runValidation = true, bool $generatePrices = true): bool
     {
         $isNew = !$catalogPricingRule->id;
 
@@ -310,10 +311,12 @@ class CatalogPricingRules extends Component
 
             $transaction->commit();
 
-            Plugin::getInstance()->getCatalogPricing()->createCatalogPricingJob([
-                'catalogPricingRuleIds' => [$catalogPricingRule->id],
-                'storeId' => $catalogPricingRule->storeId,
-            ]);
+            if ($generatePrices) {
+                Plugin::getInstance()->getCatalogPricing()->createCatalogPricingJob([
+                    'catalogPricingRuleIds' => [$catalogPricingRule->id],
+                    'storeId' => $catalogPricingRule->storeId,
+                ]);
+            }
 
             $this->_clearCaches();
 
