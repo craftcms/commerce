@@ -731,3 +731,11 @@ test('a location with stock incoming for a trashed variant can’t be deactivate
 
     expect($deactivate->hasOutStandingIncomingStock())->toBeTrue();
 });
+
+test('a posted form can’t mark its save as a workflow change', function() {
+    $purchaseOrder = new PurchaseOrder();
+    $purchaseOrder->setAttributesFromRequest(['savingWorkflowChange' => true, 'trackingNumber' => '1Z999']);
+
+    expect($purchaseOrder->savingWorkflowChange)->toBeFalse()
+        ->and($purchaseOrder->trackingNumber)->toBe('1Z999');
+});

@@ -58,6 +58,7 @@ class PurchaseOrder extends Element
         'purchaseOrderStatus',
         'dateOrdered',
         'dateCompleted',
+        'savingWorkflowChange',
     ];
 
     /**
