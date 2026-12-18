@@ -25,6 +25,7 @@ use craft\db\Table as CraftTable;
 use craft\elements\Category;
 use craft\elements\conditions\RelatedToConditionRule;
 use craft\elements\conditions\users\GroupConditionRule;
+use craft\elements\User;
 use craftcommercetests\fixtures\CategoriesFixture;
 use craftcommercetests\fixtures\ProductFixture;
 use craftcommercetests\fixtures\UserGroupsFixture;
@@ -284,6 +285,22 @@ class SaleConversionTest extends Unit
         // The variant matches the category sale only through its product’s relation
         self::assertCount(4, $differences);
         self::assertEqualsCanonicalizing([$categorySale->id, $purchasableSale->id], $differences[0]['saleIds']);
+    }
+
+    public function testReportComparesCustomersInSeveralGroups(): void
+    {
+        $radHood = Variant::find()->sku('rad-hood')->one();
+        $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id], 'allGroups' => false, 'userGroupIds' => [1000]]);
+        $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id], 'allGroups' => false, 'userGroupIds' => [1001]]);
+        $admin = User::find()->admin()->one();
+        Craft::$app->getUsers()->assignUserToGroups($admin->id, [1000, 1001]);
+        $sales = Plugin::getInstance()->getSales();
+
+        $differences = $sales->getConversionPriceDifferences($sales->getCatalogPricingRuleConversions());
+        Craft::$app->getUsers()->assignUserToGroups($admin->id, []);
+
+        // Each group alone gets one sale, but a member of both gets both
+        self::assertSame(['Group 1 + Group 2'], array_column($differences, 'customer'));
     }
 
     public function testReportSkipsCategorySalesWithNoCategories(): void

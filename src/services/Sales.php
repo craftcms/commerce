@@ -736,9 +736,31 @@ class Sales extends Component
         $storeId = Plugin::getInstance()->getStores()->getPrimaryStore()->id;
         $now = new DateTime();
 
-        $customers = [[null, Craft::t('commerce', 'Guests')]];
+        // Guests, each user group, and each combination of groups a user belongs to, as group sales stack for them
+        $groupNames = [];
         foreach (Craft::$app->getUserGroups()->getAllGroups() as $group) {
-            $customers[] = [$group->id, $group->name];
+            $groupNames[$group->id] = $group->name;
+        }
+        $customers = [[[], Craft::t('commerce', 'Guests')]];
+        foreach ($groupNames as $groupId => $name) {
+            $customers[] = [[$groupId], $name];
+        }
+        $groupIdsByUser = [];
+        $memberships = (new Query())
+            ->select(['userId', 'groupId'])
+            ->from(\craft\db\Table::USERGROUPS_USERS)
+            ->orderBy(['groupId' => SORT_ASC]);
+        foreach ($memberships->each(10000) as $membership) {
+            $groupIdsByUser[$membership['userId']][] = (int)$membership['groupId'];
+        }
+        $combinations = [];
+        foreach ($groupIdsByUser as $groupIds) {
+            if (count($groupIds) > 1) {
+                $combinations[implode(',', $groupIds)] = $groupIds;
+            }
+        }
+        foreach ($combinations as $groupIds) {
+            $customers[] = [$groupIds, implode(' + ', array_map(fn($id) => $groupNames[$id] ?? $id, $groupIds))];
         }
 
         // Elements related to each sale’s categories or entries, in either direction and in any site. A purchasable
@@ -853,7 +875,7 @@ class Sales extends Component
 
     /**
      * @param SaleConversion[] $conversions
-     * @param array $customers `[userGroupId|null, label]` pairs
+     * @param array $customers `[userGroupIds, label]` pairs
      * @param array $relatedIdsBySale IDs of the elements related to each sale’s categories, as keys
      * @return array[]
      */
@@ -875,14 +897,14 @@ class Sales extends Component
             }
         }
 
-        $appliesTo = fn(Sale $sale, ?int $groupId) => $sale->allGroups || ($groupId !== null && in_array($groupId, $sale->getUserGroupIds(), false));
+        $appliesTo = fn(Sale $sale, array $groupIds) => $sale->allGroups || array_intersect($groupIds, $sale->getUserGroupIds());
         $basePrice = (float)$purchasable->basePrice;
         $differences = [];
 
-        foreach ($customers as [$groupId, $label]) {
+        foreach ($customers as [$groupIds, $label]) {
             $appliedSales = [];
             foreach ($matchedSales as $sale) {
-                if ($appliesTo($sale, $groupId)) {
+                if ($appliesTo($sale, $groupIds)) {
                     $appliedSales[] = $sale;
                     if ($sale->stopProcessing) {
                         break;
@@ -897,7 +919,7 @@ class Sales extends Component
                 $rulePrices[] = (float)$purchasable->basePromotionalPrice;
             }
             foreach ($conversions as $conversion) {
-                if (!$appliesTo($conversion->sale, $groupId)) {
+                if (!$appliesTo($conversion->sale, $groupIds)) {
                     continue;
                 }
                 foreach ($conversion->rules as $rule) {
