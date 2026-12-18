@@ -41,6 +41,7 @@ class CatalogPricingRule extends BaseModel
         'dateTo' => 'datetime',
         'enabled' => 'boolean',
         'isPromotionalPrice' => 'boolean',
+        'requireCustomerLogin' => 'boolean',
         'customerCondition' => 'array',
         'productCondition' => 'array',
         'variantCondition' => 'array',

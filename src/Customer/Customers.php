@@ -24,12 +24,42 @@ use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
+use function CraftCms\Cms\currentUserElement;
 use function CraftCms\Cms\t;
 
 #[Singleton]
 class Customers
 {
     public const string EVENT_UPDATE_PRIMARY_PAYMENT_SOURCE = 'updatePrimaryPaymentSource';
+
+    /**
+     * Returns whether the current request is acting as the given customer.
+     *
+     * Console requests always are. Web requests are when the logged-in user is the customer, or when a store
+     * manager makes a control panel request, such as editing an order. A guest can make any user an order’s
+     * customer by entering their email address, so prices and promotions reserved for a customer should only
+     * apply when this returns `true`.
+     *
+     * @internal
+     */
+    public function isCurrentRequestForCustomer(int $customerId): bool
+    {
+        if (app()->runningInConsole()) {
+            return true;
+        }
+
+        $currentUser = currentUserElement();
+        if (!$currentUser) {
+            return false;
+        }
+
+        if ($currentUser->id === $customerId) {
+            return true;
+        }
+
+        // Anonymous actions, such as cart updates, can also be sent to control panel URLs, so check the user’s permissions too
+        return request()->isCpRequest() && $currentUser->can('accessCp') && $currentUser->can('commerce-manageOrders');
+    }
 
     public function savePrimaryShippingAddressId(User $user, ?int $addressId): bool
     {

@@ -475,3 +475,66 @@ test('a transfer consumes reservations oldest first', function() {
         ->and($remaining[0]['reservedQty'])->toBe(2)
         ->and(app(Inventory::class)->getInventoryLevel($this->itemId, $secondary->id)->availableTotal)->toBe(10);
 });
+
+/**
+ * Posts a fulfillment to the order edit page's action, as an admin in the control panel.
+ *
+ * @param array<int, array<string, int>> $rows
+ */
+function fulfillmentTestPost(array $rows): Illuminate\Testing\TestResponse
+{
+    test()->withoutVite();
+    Pest\Laravel\actingAs(CraftCms\Cms\User\Elements\User::find()->admin(true)->one());
+    prioritizeCommerceRoutes();
+
+    return Pest\Laravel\postJson(cpActionUrl('commerce/orders/fulfill'), ['fulfillment' => $rows]);
+}
+
+test('fulfilling an order only accepts the order\'s own line items, inventory items, and locations', function(string $case) {
+    $location = fulfillmentTestLocation('fulfillA');
+    $otherLocation = fulfillmentTestLocation('fulfillB');
+    $lineItem = fulfillmentTestLineItem($this->variant->id, qty: 3, completeOrder: true);
+
+    fulfillmentTestSetAvailable($this->itemId, $location->id, 10);
+    fulfillmentTestSetAvailable($this->itemId, $otherLocation->id, 10);
+    fulfillmentTestCommit($this->itemId, $location, 3, $lineItem->id);
+
+    $row = ['lineItemId' => $lineItem->id, 'inventoryItemId' => $this->itemId, 'inventoryLocationId' => $location->id, 'quantity' => 2];
+    $rows = match ($case) {
+        'valid' => [$row],
+        'unknown line item' => [[...$row, 'lineItemId' => 999999]],
+        'another location' => [[...$row, 'inventoryLocationId' => $otherLocation->id]],
+        'another inventory item' => [[...$row, 'inventoryItemId' => $this->itemId + 1000]],
+        'repeated row' => [[...$row, 'quantity' => 1], [...$row, 'quantity' => 1]],
+        'unfulfilling more than fulfilled' => [[...$row, 'quantity' => -1]],
+        'fulfilling more than committed' => [[...$row, 'quantity' => 4]],
+    };
+
+    $response = fulfillmentTestPost($rows);
+
+    $fulfilled = (int)DB::table(Table::INVENTORYTRANSACTIONS)
+        ->where('inventoryItemId', $this->itemId)
+        ->where('type', InventoryTransactionType::FULFILLED->value)
+        ->sum('quantity');
+
+    if ($case === 'valid') {
+        $response->assertOk();
+        expect($fulfilled)->toBe(2);
+    } else {
+        $response->assertBadRequest();
+        expect($fulfilled)->toBe(0);
+    }
+})->with(['valid', 'unknown line item', 'another location', 'another inventory item', 'repeated row', 'unfulfilling more than fulfilled', 'fulfilling more than committed']);
+
+test('fulfilling an order requires permission to edit it', function() {
+    $location = fulfillmentTestLocation('fulfillC');
+    $lineItem = fulfillmentTestLineItem($this->variant->id, qty: 1, completeOrder: true);
+    fulfillmentTestSetAvailable($this->itemId, $location->id, 10);
+    fulfillmentTestCommit($this->itemId, $location, 1, $lineItem->id);
+
+    Illuminate\Support\Facades\Gate::before(fn($user, string $ability) => $ability === 'commerce-editOrders' ? false : null);
+
+    fulfillmentTestPost([
+        ['lineItemId' => $lineItem->id, 'inventoryItemId' => $this->itemId, 'inventoryLocationId' => $location->id, 'quantity' => 1],
+    ])->assertForbidden();
+});

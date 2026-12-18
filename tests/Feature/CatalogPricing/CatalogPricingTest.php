@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use CraftCms\Cms\Element\Conditions\IdConditionRule;
 use CraftCms\Cms\Support\Facades\Elements;
+use CraftCms\Cms\User\Elements\User;
 use CraftCms\Commerce\CatalogPricing\CatalogPricing;
 use CraftCms\Commerce\CatalogPricing\CatalogPricingRules;
 use CraftCms\Commerce\CatalogPricing\Data\CatalogPricingRule as CatalogPricingRuleData;
@@ -15,9 +17,14 @@ use CraftCms\Commerce\Product\Conditions\ProductTypeConditionRule;
 use CraftCms\Commerce\Product\Variant\Elements\Variant;
 use CraftCms\Commerce\Purchasable\Conditions\PurchasableTypeConditionRule;
 use CraftCms\Commerce\Purchasable\Conditions\SkuConditionRule;
+use CraftCms\Commerce\Purchasable\Purchasables;
 use CraftCms\Commerce\Tests\Support\CatalogPricingFixture;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
+
+use function Pest\Laravel\actingAs;
 
 /**
  * @param array<string, object> $conditionRules Keyed by condition property name
@@ -411,4 +418,164 @@ test('a job for partially deleted rules regenerates the remaining rules', functi
         ->and(countRulePrices($untouchedRule->id))->toBe($untouchedRulePriceCount)
         ->and(countRulePrices($deletedRule->id))->toBe(0)
         ->and(CatalogPricingQueueRecord::query()->count())->toBe(0);
+});
+
+/**
+ * Makes the current request a web request, as the test process otherwise counts as a console request.
+ */
+function simulateWebRequest(bool $cpRequest = false): void
+{
+    (new ReflectionProperty(app(), 'isRunningInConsole'))->setValue(app(), false);
+    request()->attributes->set('isCpRequest', $cpRequest);
+}
+
+function createPricingTestUser(string $username, bool $admin = false): User
+{
+    $user = new User();
+    $user->username = $username;
+    $user->email = "$username@crafttest.com";
+    $user->active = true;
+    $user->admin = $admin;
+    if (!Elements::saveElement($user)) {
+        throw new RuntimeException('Could not save user: ' . json_encode($user->errors()->all()));
+    }
+
+    return User::find()->id($user->id)->one();
+}
+
+/**
+ * Creates a 40%-off rad-hood rule for the customer with the given ID.
+ */
+function createCustomerPricingRule(CatalogPricingFixture $fixture, int $customerId, array $attributes = []): CatalogPricingRuleData
+{
+    $customerRule = new IdConditionRule();
+    $customerRule->value = (string)$customerId;
+
+    $skuRule = new SkuConditionRule();
+    $skuRule->operator = '=';
+    $skuRule->value = 'rad-hood';
+
+    return createCatalogPricingRule(
+        [...percentOffRuleAttributes('Customer price', $fixture->radHood->getStore()->id), 'applyAmount' => -0.4, ...$attributes],
+        ['variantCondition' => $skuRule, 'customerCondition' => $customerRule],
+    );
+}
+
+function radHoodPriceFor(CatalogPricingFixture $fixture, int|false $customerId): float
+{
+    return Variant::find()->siteId($fixture->stores->usSite->id)->sku('rad-hood')->forCustomer($customerId)->one()->getPrice();
+}
+
+test('customer prices only apply to the signed-in customer when the rule requires login', function(bool $requireCustomerLogin) {
+    $fixture = CatalogPricingFixture::seed();
+    $member = createPricingTestUser('pricingMember');
+    $admin = createPricingTestUser('pricingAdmin', admin: true);
+    createCustomerPricingRule($fixture, $member->id, ['requireCustomerLogin' => $requireCustomerLogin]);
+    app(CatalogPricing::class)->generateCatalogPrices();
+
+    $basePrice = $fixture->radHood->basePrice;
+    $customerPrice = round($basePrice * 0.6, 2);
+
+    // Console requests, such as queue jobs, act for any customer
+    expect(radHoodPriceFor($fixture, $member->id))->toBe($customerPrice);
+
+    // A guest who entered the member’s email address, on a site URL and on a control panel URL
+    simulateWebRequest();
+    expect(radHoodPriceFor($fixture, $member->id))->toBe($requireCustomerLogin ? $basePrice : $customerPrice);
+    simulateWebRequest(cpRequest: true);
+    expect(radHoodPriceFor($fixture, $member->id))->toBe($requireCustomerLogin ? $basePrice : $customerPrice);
+
+    // A store manager editing the member’s order in the control panel
+    actingAs($admin, 'craft');
+    expect(radHoodPriceFor($fixture, $member->id))->toBe($customerPrice);
+
+    // The member themselves, on the front end
+    simulateWebRequest();
+    actingAs($member, 'craft');
+    expect(radHoodPriceFor($fixture, $member->id))->toBe($customerPrice);
+})->with([
+    'login required' => [true],
+    'login not required' => [false],
+]);
+
+test('rules with customer conditions that match nobody keep their prices from guests', function() {
+    $fixture = CatalogPricingFixture::seed();
+    $member = createPricingTestUser('pricingMember');
+    $rule = createCustomerPricingRule($fixture, $member->id);
+    app(CatalogPricing::class)->generateCatalogPrices();
+
+    // The member stops matching, but the prices generated while they did remain until the next generation
+    DB::table(Table::CATALOG_PRICING_RULES_USERS)->where('catalogPricingRuleId', $rule->id)->delete();
+    expect(countRulePrices($rule->id))->toBeGreaterThan(0);
+
+    expect(radHoodPriceFor($fixture, false))->toBe($fixture->radHood->basePrice);
+});
+
+test('generateCatalogPrices keeps the prices of rules that haven’t started yet', function() {
+    $fixture = CatalogPricingFixture::seed();
+    $storeId = $fixture->radHood->getStore()->id;
+
+    $futureRule = createCatalogPricingRule([...percentOffRuleAttributes('Future', $storeId), 'dateFrom' => new DateTime('+1 day')]);
+    $endedRule = createCatalogPricingRule([...percentOffRuleAttributes('Ended', $storeId), 'dateFrom' => new DateTime('-2 days'), 'dateTo' => new DateTime('-1 day')]);
+    app(CatalogPricing::class)->generateCatalogPrices();
+
+    expect(countRulePrices($futureRule->id))->toBeGreaterThan(0)
+        ->and(countRulePrices($endedRule->id))->toBe(0)
+        ->and(radHoodPriceFor($fixture, false))->toBe($fixture->radHood->basePrice);
+});
+
+test('getPurchasableById prices a purchasable for whoever is signed in when it’s fetched', function() {
+    $fixture = CatalogPricingFixture::seed();
+    $member = createPricingTestUser('pricingMember');
+    createCustomerPricingRule($fixture, $member->id);
+    app(CatalogPricing::class)->generateCatalogPrices();
+    $purchasables = app(Purchasables::class);
+    $siteId = $fixture->stores->usSite->id;
+
+    expect($purchasables->getPurchasableById($fixture->radHood->id, $siteId)->getPrice())->toBe($fixture->radHood->basePrice);
+
+    actingAs($member, 'craft');
+    expect($purchasables->getPurchasableById($fixture->radHood->id, $siteId)->getPrice())->toBe(round($fixture->radHood->basePrice * 0.6, 2));
+});
+
+test('getPurchasableById doesn’t reuse guest prices once the customer logs in', function() {
+    $fixture = CatalogPricingFixture::seed();
+    $member = createPricingTestUser('pricingMember');
+    createCustomerPricingRule($fixture, $member->id);
+    app(CatalogPricing::class)->generateCatalogPrices();
+    $purchasables = app(Purchasables::class);
+    $siteId = $fixture->stores->usSite->id;
+
+    // A guest who entered the member’s email address
+    simulateWebRequest();
+    expect($purchasables->getPurchasableById($fixture->radHood->id, $siteId, $member->id)->getPrice())->toBe($fixture->radHood->basePrice);
+
+    actingAs($member, 'craft');
+    expect($purchasables->getPurchasableById($fixture->radHood->id, $siteId, $member->id)->getPrice())->toBe(round($fixture->radHood->basePrice * 0.6, 2));
+});
+
+test('getCatalogPrice doesn’t reuse guest prices once the customer logs in', function() {
+    $fixture = CatalogPricingFixture::seed();
+    $member = createPricingTestUser('pricingMember');
+    createCustomerPricingRule($fixture, $member->id);
+    $catalogPricing = app(CatalogPricing::class);
+    $catalogPricing->generateCatalogPrices();
+    $storeId = $fixture->radHood->getStore()->id;
+
+    // A guest who entered the member’s email address
+    simulateWebRequest();
+    expect($catalogPricing->getCatalogPrice($fixture->radHood->id, $storeId, $member->id))->toEqual($fixture->radHood->basePrice);
+
+    actingAs($member, 'craft');
+    expect($catalogPricing->getCatalogPrice($fixture->radHood->id, $storeId, $member->id))->toEqual(round($fixture->radHood->basePrice * 0.6, 2));
+});
+
+test('the requireCustomerLogin migration can run again', function() {
+    Schema::table(Table::CATALOG_PRICING_RULES, fn(Blueprint $table) => $table->dropColumn('requireCustomerLogin'));
+    $migration = require dirname(__DIR__, 3) . '/database/migrations/2026_12_03_000000_add_require_customer_login_to_catalog_pricing_rules.php';
+
+    $migration->up();
+    $migration->up();
+
+    expect(Schema::hasColumn(Table::CATALOG_PRICING_RULES, 'requireCustomerLogin'))->toBeTrue();
 });

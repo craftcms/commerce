@@ -11,6 +11,7 @@ use CraftCms\Cms\Support\Arr;
 use CraftCms\Commerce\CatalogPricing\CatalogPricing;
 use CraftCms\Commerce\CatalogPricing\CatalogPricingRules;
 use CraftCms\Commerce\Database\Table;
+use CraftCms\Commerce\Helpers\ProductQuery as ProductQueryHelper;
 use CraftCms\Commerce\Product\Elements\Product;
 use CraftCms\Commerce\Product\ProductType\Concerns\QueriesProductTypeAuthorization;
 use CraftCms\Commerce\Product\Queries\Concerns\QueriesProductDates;
@@ -158,7 +159,7 @@ class ProductQuery extends ElementQuery
             $variantQuery = $value;
         } elseif (is_array($value)) {
             $variantQuery = Variant::find();
-            self::configure($variantQuery, $value);
+            self::configure($variantQuery, ProductQueryHelper::cleanseQueryCriteria($value));
         } else {
             throw new QueryAbortedException('Invalid param used. ProductQuery::hasVariant param only expects a variant query or variant query config.');
         }

@@ -80,20 +80,23 @@ abstract class PurchasableQuery extends ElementQuery
         $this->hasCatalogPricingRules = app(CatalogPricingRules::class)->hasCatalogPricingRules();
 
         if ($this->hasCatalogPricingRules) {
-            $customerId = $this->forCustomer;
-            if ($customerId === null) {
-                $customerId = currentUser()?->getCraftUserId();
-            } elseif ($customerId === false) {
-                $customerId = null;
-            }
+            // `forCustomer()` is usually called after construction, so build the prices join just before the query runs
+            $this->beforeQuery(static function(self $purchasableQuery) {
+                $customerId = $purchasableQuery->forCustomer;
+                if ($customerId === null) {
+                    $customerId = currentUser()?->getCraftUserId();
+                } elseif ($customerId === false) {
+                    $customerId = null;
+                }
 
-            $catalogPricesQuery = app(CatalogPricing::class)
-                ->createCatalogPricesQuery(userId: $customerId)
-                ->addSelect(['cp.purchasableId', 'cp.storeId']);
+                $catalogPricesQuery = app(CatalogPricing::class)
+                    ->createCatalogPricesQuery(userId: $customerId)
+                    ->addSelect(['cp.purchasableId', 'cp.storeId']);
 
-            $this->query->leftJoinSub($catalogPricesQuery, 'catalogprices', function($join) {
-                $join->on('catalogprices.purchasableId', '=', 'commerce_purchasables.id')
-                    ->on('catalogprices.storeId', '=', 'sitestores.storeId');
+                $purchasableQuery->query->leftJoinSub($catalogPricesQuery, 'catalogprices', function($join) {
+                    $join->on('catalogprices.purchasableId', '=', 'commerce_purchasables.id')
+                        ->on('catalogprices.storeId', '=', 'sitestores.storeId');
+                });
             });
 
             // `salePrice` is deliberately not selected: it's a getter-only virtual attribute

@@ -10,6 +10,7 @@ use CraftCms\Cms\Support\Facades\Elements;
 use CraftCms\Cms\Support\Facades\Sites;
 use CraftCms\Cms\Support\Query;
 use CraftCms\Cms\User\Elements\User;
+use CraftCms\Commerce\Customer\Customers;
 use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Formula\Formulas;
 use CraftCms\Commerce\Order\Adjuster\Discount as DiscountAdjuster;
@@ -42,7 +43,6 @@ use Tpetry\QueryExpressions\Function\Conditional\Coalesce;
 use Tpetry\QueryExpressions\Function\String\Lower;
 use Tpetry\QueryExpressions\Language\Alias;
 use Tpetry\QueryExpressions\Value\Number;
-use function CraftCms\Cms\currentUserElement;
 use function CraftCms\Cms\t;
 
 #[Scoped]
@@ -385,13 +385,14 @@ class Discounts
             }
 
             if (!$discount->allEntries) {
-                $key = 'relationshipType:' . $discount->entryRelationshipType . ':purchasableId:' . $purchasable->getId() . ':entryIds:' . implode('|', $discount->getEntryIds());
+                $entryIds = $discount->getEntryIds();
+                $key = 'relationshipType:' . $discount->entryRelationshipType . ':purchasableId:' . $purchasable->getId() . ':entryIds:' . implode('|', $entryIds);
 
                 if (!isset($this->matchingLineItemEntryCondition[$key])) {
                     $relatedTo = [$discount->entryRelationshipType => $purchasable->getPromotionRelationSource()];
 
-                    $relatedEntries = Entry::find()->siteId($siteId)->relatedTo($relatedTo)->ids();
-                    $purchasableIsRelated = (bool) array_intersect($relatedEntries, $discount->getEntryIds());
+                    $relatedEntries = Entry::find()->id($entryIds)->siteId($siteId)->relatedTo($relatedTo)->ids();
+                    $purchasableIsRelated = (bool) array_intersect($relatedEntries, $entryIds);
 
                     $this->matchingLineItemEntryCondition[$key] = $purchasableIsRelated;
                     if (!$purchasableIsRelated) {
@@ -720,7 +721,14 @@ class Discounts
      */
     public function moveDiscountToPosition(int $id, int $toPosition): bool
     {
-        $ids = DB::table(Table::DISCOUNTS)->orderBy('sortOrder')->pluck('id')->all();
+        // Only reorder the discount's own store, so other stores' discounts keep their places
+        $storeId = DB::table(Table::DISCOUNTS)->where('id', $id)->value('storeId');
+
+        if ($storeId === null) {
+            return false;
+        }
+
+        $ids = DB::table(Table::DISCOUNTS)->where('storeId', $storeId)->orderBy('sortOrder')->pluck('id')->all();
         $currentIndex = array_search($id, $ids); // loose: ids may come back as strings
 
         if ($currentIndex === false) {
@@ -962,13 +970,8 @@ class Discounts
                 return false;
             }
 
-            if (request()->isSiteRequest()) {
-                $currentUser = currentUserElement();
-                $isCustomerCurrentUser = ($currentUser && $currentUser->id == $user->id);
-
-                if (!$isCustomerCurrentUser) {
-                    return false;
-                }
+            if (!app(Customers::class)->isCurrentRequestForCustomer($user->id)) {
+                return false;
             }
 
             $usage = DB::table(Table::CUSTOMER_DISCOUNTUSES)

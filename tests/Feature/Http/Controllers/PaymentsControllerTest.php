@@ -9,6 +9,7 @@ use CraftCms\Commerce\Payment\Gateway\Types\Dummy;
 use CraftCms\Commerce\Tests\Support\OrdersFixture;
 use Illuminate\Support\Facades\Crypt;
 
+use function Pest\Laravel\get;
 use function Pest\Laravel\post;
 
 beforeEach(function() {
@@ -58,3 +59,10 @@ it('rejects a redirect URL that wasn’t hashed', function() {
         'redirect' => 'https://example.com',
     ])->assertBadRequest();
 });
+
+it('rejects completing a payment without a transaction hash string', function(array $params) {
+    get(Url::actionUrl('commerce/payments/complete-payment', $params))->assertStatus(400);
+})->with([
+    'missing' => [[]],
+    'array' => [['commerceTransactionHash' => ['abc']]],
+]);

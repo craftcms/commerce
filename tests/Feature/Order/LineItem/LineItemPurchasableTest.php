@@ -46,6 +46,23 @@ test('price and promotional price round to currency precision, and subtotal refl
     expect($lineItem->getSubtotal())->toBe(2.22);
 });
 
+test('amounts round in the order’s currency, not the current store’s', function(string $currency, float $price, float $promotionalPrice, int $qty, float $expectedPrice, float $expectedPromotionalPrice, float $expectedPromotionalAmount, float $expectedSubtotal) {
+    // The current store uses USD
+    $lineItem = new LineItem();
+    $lineItem->setOrder(new Order(['currency' => $currency]));
+    $lineItem->setPrice($price);
+    $lineItem->setPromotionalPrice($promotionalPrice);
+    $lineItem->qty = $qty;
+
+    expect($lineItem->getPrice())->toBe($expectedPrice)
+        ->and($lineItem->getPromotionalPrice())->toBe($expectedPromotionalPrice)
+        ->and($lineItem->getPromotionalAmount())->toBe($expectedPromotionalAmount)
+        ->and($lineItem->getSubtotal())->toBe($expectedSubtotal);
+})->with([
+    'a yen order doesn’t keep cents' => ['JPY', 1.5, 0.5, 2, 2.0, 1.0, 1.0, 2.0],
+    'a 3-decimal currency doesn’t round to 2 decimals' => ['KWD', 1.234, 1.111, 1, 1.234, 1.111, 0.123, 1.111],
+]);
+
 test('populate() sets price, sale price, and sku from a purchasable', function() {
     $purchasable = new MockPurchasable();
     $lineItem = new LineItem();

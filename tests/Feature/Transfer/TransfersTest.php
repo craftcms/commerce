@@ -457,3 +457,75 @@ test('receiving requires being able to save the transfer', function() {
     getJson(Url::actionUrl('commerce/transfers/prepare-receive-modal', ['transferId' => $transfer->id]))->assertForbidden();
     postJson(Url::actionUrl('commerce/transfers/receive-transfer'), ['transferId' => $transfer->id])->assertForbidden();
 });
+
+test('receiving rejects invalid quantities without changing anything', function(array $quantities, string $message) {
+    actingAs(User::find()->admin(true)->one());
+    prioritizeCommerceRoutes();
+
+    $transfer = createDraftTransfer($this->origin, $this->destination, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 4],
+        ['variant' => $this->tShirtVariant, 'quantity' => 3],
+    ]);
+    app(Transfers::class)->markAsPending($transfer);
+    $details = collect($transfer->getDetails())->keyBy('inventoryItemId');
+    $transactionCount = DB::table(Table::INVENTORYTRANSACTIONS)->where('transferId', $transfer->id)->count();
+
+    // The first item is valid, so a partial write would show up on it
+    postJson(Url::actionUrl('commerce/transfers/receive-transfer'), [
+        'transferId' => $transfer->id,
+        'details' => [
+            $details[$this->hoodieVariant->inventoryItemId]->uid => ['accept' => '1'],
+            $details[$this->tShirtVariant->inventoryItemId]->uid => $quantities,
+        ],
+    ])->assertJsonPath('message', $message);
+
+    $saved = Transfer::find()->id($transfer->id)->one();
+
+    expect($saved->getTransferStatus())->toBe(TransferStatusType::PENDING)
+        ->and(collect($saved->getDetails())->sum(fn($detail) => $detail->getReceived()))->toBe(0)
+        ->and(DB::table(Table::INVENTORYTRANSACTIONS)->where('transferId', $transfer->id)->count())->toBe($transactionCount);
+})->with([
+    'negative accept' => [['accept' => '-2'], 'Received quantities must be whole numbers of zero or more.'],
+    'fractional reject' => [['reject' => '1.5'], 'Received quantities must be whole numbers of zero or more.'],
+    'array accept' => [['accept' => ['1']], 'Received quantities must be whole numbers of zero or more.'],
+    'reject over remaining' => [['reject' => '4'], 'Rejected quantities can’t exceed the quantity remaining on the transfer.'],
+]);
+
+test('receiving only accepts more than the remaining quantity when surplus is allowed', function() {
+    $transfer = createDraftTransfer($this->origin, $this->destination, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 2],
+    ]);
+    app(Transfers::class)->markAsPending($transfer);
+    $detail = $transfer->getDetails()[0];
+
+    expect(fn() => app(Transfers::class)->receive($transfer, [$detail->uid => ['accept' => 1, 'reject' => 2]]))
+        ->toThrow(InvalidArgumentException::class, 'Accepting more than the quantity remaining on the transfer requires the “Manage inventory stock levels” permission.');
+
+    app(Transfers::class)->receive(Transfer::find()->id($transfer->id)->one(), [$detail->uid => ['accept' => 3]], allowSurplus: true);
+
+    $saved = Transfer::find()->id($transfer->id)->one();
+    $destinationQuantity = fn(string $type) => (int)DB::table(Table::INVENTORYTRANSACTIONS)
+        ->where('inventoryItemId', $this->hoodieVariant->inventoryItemId)
+        ->where('inventoryLocationId', $this->destination->id)
+        ->where('type', $type)
+        ->sum('quantity');
+
+    // Two units come out of incoming stock, and the surplus unit is added to available stock directly
+    expect($saved->getTransferStatus())->toBe(TransferStatusType::RECEIVED)
+        ->and($saved->getDetails()[0]->quantityAccepted)->toBe(3)
+        ->and($destinationQuantity('incoming'))->toBe(0)
+        ->and($destinationQuantity('available'))->toBe(3);
+});
+
+test('a surplus on one item doesn’t hide another item that’s still outstanding', function() {
+    $transfer = createDraftTransfer($this->origin, $this->destination, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 2],
+        ['variant' => $this->tShirtVariant, 'quantity' => 2],
+    ]);
+    app(Transfers::class)->markAsPending($transfer);
+    $hoodieDetail = collect($transfer->getDetails())->firstWhere('inventoryItemId', $this->hoodieVariant->inventoryItemId);
+
+    app(Transfers::class)->receive($transfer, [$hoodieDetail->uid => ['accept' => 4]], allowSurplus: true);
+
+    expect(Transfer::find()->id($transfer->id)->one()->getTransferStatus())->toBe(TransferStatusType::PARTIAL);
+});

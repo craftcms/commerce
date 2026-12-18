@@ -91,6 +91,7 @@ class Install extends Migration
             $table->text('customerCondition')->nullable();
             $table->boolean('enabled')->default(true);
             $table->boolean('isPromotionalPrice')->default(false);
+            $table->boolean('requireCustomerLogin')->default(false);
             $table->text('metadata')->nullable();
             $table->dateTime('dateCreated');
             $table->dateTime('dateUpdated');
@@ -1046,6 +1047,7 @@ class Install extends Migration
         Schema::createIndex(Table::GATEWAYS, ['isArchived']);
         Schema::createIndex(Table::INVENTORYITEMS, ['purchasableId'], unique: true);
         Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['inventoryItemId']);
+        Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['inventoryItemId', 'inventoryLocationId']);
         Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['lineItemId']);
         Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['transferId']);
         Schema::createIndex(Table::INVENTORYTRANSACTIONS, ['userId']);

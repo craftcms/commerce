@@ -474,6 +474,7 @@ readonly class SalesController extends BaseStoreManagementController
     public function reorder(Request $request): Response
     {
         abort_unless($request->expectsJson(), 400);
+        abort_unless(currentUserElement()?->can('commerce-editSales'), 403);
         abort_unless($request->input('ids'), 400, 'Missing ids');
 
         $ids = $request->input('ids');
@@ -575,6 +576,7 @@ readonly class SalesController extends BaseStoreManagementController
     public function addPurchasable(Request $request): Response
     {
         abort_unless($request->expectsJson(), 400);
+        abort_unless(currentUserElement()?->can('commerce-editSales'), 403);
         $ids = $request->input('ids', []);
         $saleId = $request->input('saleId');
 

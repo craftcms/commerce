@@ -22,6 +22,7 @@ use CraftCms\Cms\Ui\Nodes\HiddenField;
 use CraftCms\Cms\Ui\Nodes\Table;
 use CraftCms\Cms\Ui\Ui;
 use CraftCms\Cms\Ui\UiContext;
+use CraftCms\Commerce\Database\Table as DbTable;
 use CraftCms\Commerce\Helpers\Localization;
 use CraftCms\Commerce\Store\Data\Store;
 use CraftCms\Commerce\Store\Stores;
@@ -365,6 +366,7 @@ readonly class TaxRatesController extends BaseStoreManagementController
         $taxRate->id = $request->input('taxRateId') ? (int)$request->input('taxRateId') : null;
         $taxRate->storeId = $request->input('storeId') ? (int)$request->input('storeId') : null;
         $this->requireStoreAccess($taxRate->storeId);
+        $this->requireRecordInStore(DbTable::TAXRATES, $taxRate->id, $taxRate->storeId);
         $taxRate->name = $request->input('name');
         $taxRate->code = $request->input('code');
         $taxRate->include = (bool)$request->input('include');
@@ -392,10 +394,8 @@ readonly class TaxRatesController extends BaseStoreManagementController
         $id = $request->input('id');
         abort_if(!$id, 400, 'Missing tax rate id');
 
-        $taxRate = app(TaxRates::class)->getTaxRateById((int)$id);
-        if ($taxRate) {
-            $this->requireStoreAccess($taxRate->storeId);
-        }
+        // Look it up in every store, not just the current one, so another store's tax rate can't skip the store check
+        $this->requireStoreAccessForRecord(DbTable::TAXRATES, (int)$id);
 
         app(TaxRates::class)->deleteTaxRateById((int)$id);
         return $this->asSuccess();

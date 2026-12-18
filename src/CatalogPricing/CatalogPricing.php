@@ -10,8 +10,10 @@ use CraftCms\Cms\Support\Query;
 use CraftCms\Commerce\CatalogPricing\Conditions\CatalogPricingCondition;
 use CraftCms\Commerce\CatalogPricing\Conditions\CatalogPricingCustomerConditionRule;
 use CraftCms\Commerce\CatalogPricing\Data\CatalogPricing as CatalogPricingModel;
+use CraftCms\Commerce\CatalogPricing\Data\CatalogPricingRule as CatalogPricingRuleData;
 use CraftCms\Commerce\CatalogPricing\Jobs\CatalogPricingJob;
 use CraftCms\Commerce\CatalogPricing\Models\CatalogPricingQueue as CatalogPricingQueueRecord;
+use CraftCms\Commerce\Customer\Customers;
 use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Store\Stores;
 use CraftCms\Commerce\Support\Expressions\Uuid;
@@ -19,9 +21,11 @@ use DateTime;
 use Illuminate\Container\Attributes\Scoped;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Database\Query\Expression;
+use Illuminate\Database\DatabaseTransactionRecord;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Symfony\Component\Console\Output\OutputInterface;
 use Tpetry\QueryExpressions\Function\Aggregate\Min;
@@ -32,11 +36,28 @@ use Tpetry\QueryExpressions\Language\CaseRule;
 use Tpetry\QueryExpressions\Operator\Comparison\Equal;
 use Tpetry\QueryExpressions\Operator\Comparison\NotIsNull;
 use Tpetry\QueryExpressions\Value\Value;
+use WeakMap;
 
 #[Scoped]
 class CatalogPricing
 {
     private ?array $allCatalogPrices = null;
+
+    /**
+     * IDs waiting for the surrounding database transaction to commit, keyed by store and type.
+     *
+     * @var array<string, array{storeId: int|null, type: string, ids: int[]|null}>
+     */
+    private array $bufferedQueueIds = [];
+
+    private bool $flushScheduled = false;
+
+    /**
+     * Transactions and savepoints that already restore the buffer if they roll back.
+     *
+     * @var WeakMap<DatabaseTransactionRecord, true>
+     */
+    private WeakMap $transactionsWithRollbackSnapshot;
 
     public function generateCatalogPrices(?array $purchasableIds = null, ?array $catalogPricingRules = null, ?OutputInterface $output = null, mixed $queue = null): void
     {
@@ -75,11 +96,6 @@ class CatalogPricing
             return;
         }
 
-        $cprWithUserIds = DB::table(Table::CATALOG_PRICING_RULES_USERS)
-            ->groupBy('catalogPricingRuleId')
-            ->pluck('catalogPricingRuleId')
-            ->all();
-
         $cprStartTime = microtime(true);
         $output?->write(PHP_EOL . 'Generating price data from catalog pricing rules... ');
 
@@ -94,14 +110,13 @@ class CatalogPricing
                 ->keyBy('purchasableId')
                 ->all();
 
-            $runCatalogPricingRules = $catalogPricingRules ?? app(CatalogPricingRules::class)->getAllActiveCatalogPricingRules($store->id)->all();
+            // Include rules that haven't started yet, as their prices only apply between the rule's dates
+            $runCatalogPricingRules = $catalogPricingRules ?? app(CatalogPricingRules::class)->getAllEnabledCatalogPricingRules($store->id)
+                ->filter(fn(CatalogPricingRuleData $rule) => $rule->dateTo === null || $rule->dateTo->getTimestamp() >= time())
+                ->all();
 
             foreach ($runCatalogPricingRules as $catalogPricingRule) {
                 if ($catalogPricingRule->storeId !== $store->id || !$catalogPricingRule->enabled) {
-                    continue;
-                }
-
-                if (!empty($catalogPricingRule->getCustomerCondition()->getConditionRules()->getRules()) && !in_array($catalogPricingRule->id, $cprWithUserIds, true)) {
                     continue;
                 }
 
@@ -152,8 +167,48 @@ class CatalogPricing
         $output?->write('done!');
         $output?->write(PHP_EOL . 'Created ' . count($catalogPricing) . ' rule price data in ' . round($cprExecutionLength, 2) . ' seconds' . PHP_EOL);
 
-        $this->setQueueProgress($queue, 40, 'Clearing existing catalog prices');
+        // Concurrent generations would delete each other's freshly inserted rows
+        $lock = Cache::lock('catalogpricinggenerate', 600);
+        try {
+            $lock->block(60);
+        } catch (LockTimeoutException) {
+            throw new \RuntimeException('Unable to acquire the catalog pricing generation lock.');
+        }
 
+        try {
+            $this->setQueueProgress($queue, 40, 'Clearing existing catalog prices');
+
+            // TRUNCATE is DDL and causes an implicit commit on MySQL/MariaDB, so it runs before the transaction
+            // opens. If a caller already has a transaction open, the rows are deleted inside it instead.
+            $truncate = $isAllPurchasables && empty($catalogPricingRules) && DB::transactionLevel() === 0;
+            if ($truncate) {
+                DB::table(Table::CATALOG_PRICING)->truncate();
+            }
+
+            DB::beginTransaction();
+
+            try {
+                $this->insertCatalogPrices($purchasableIds, $isAllPurchasables, $truncate, $catalogPricingRules, $catalogPricing, $chunkSize, $output, $queue);
+                DB::commit();
+            } catch (\Throwable $e) {
+                DB::rollBack();
+
+                throw $e;
+            }
+        } finally {
+            $lock->release();
+        }
+
+        $this->setQueueProgress($queue, 100);
+    }
+
+    /**
+     * @param int[] $purchasableIds
+     * @param CatalogPricingRuleData[]|null $catalogPricingRules
+     * @param array<int, array<int, mixed>> $catalogPricing
+     */
+    private function insertCatalogPrices(array $purchasableIds, bool $isAllPurchasables, bool $truncated, ?array $catalogPricingRules, array $catalogPricing, int $chunkSize, ?OutputInterface $output, mixed $queue): void
+    {
         if (!$isAllPurchasables || !empty($catalogPricingRules)) {
             foreach (array_chunk($purchasableIds, 1000) as $chunk) {
                 $where = ['purchasableId' => $chunk];
@@ -166,19 +221,9 @@ class CatalogPricing
 
                 $query->delete();
             }
-        } else {
-            // TRUNCATE is DDL and causes an implicit commit on MySQL/MariaDB, so it must run
-            // before the transaction below is opened - doing it inside would silently end the
-            // transaction, leaving the later DB::commit() with nothing to commit. If a caller
-            // already has a transaction open, delete the rows instead so it isn't committed.
-            if (DB::transactionLevel() === 0) {
-                DB::table(Table::CATALOG_PRICING)->truncate();
-            } else {
-                DB::table(Table::CATALOG_PRICING)->delete();
-            }
+        } elseif (!$truncated) {
+            DB::table(Table::CATALOG_PRICING)->delete();
         }
-
-        DB::beginTransaction();
 
         if (empty($catalogPricingRules)) {
             $this->setQueueProgress($queue, 60, 'Copying base prices to catalog pricing');
@@ -255,17 +300,14 @@ class CatalogPricing
             $executionLength = microtime(true) - $startTime;
             $output?->write(PHP_EOL . 'Generated ' . number_format($total, 0) . ' prices in ' . round($executionLength, 2) . ' seconds' . PHP_EOL);
         }
-
-        DB::commit();
-
-        $this->setQueueProgress($queue, 100);
     }
 
     public function getCatalogPrice(int $purchasableId, ?int $storeId = null, ?int $userId = null, bool $isPromotionalPrice = false): ?float
     {
         $storeId ??= app(Stores::class)->getCurrentStore()->id;
 
-        $userKey = $userId ?? 'all';
+        // Rules that require login only apply when the request is for that customer
+        $userKey = $userId === null ? 'all' : $userId . (app(Customers::class)->isCurrentRequestForCustomer($userId) ? '-own' : '');
         $promoKey = $isPromotionalPrice ? 'promo' : 'standard';
         $key = 'catalog-price-' . implode('-', [$storeId, $userKey, $promoKey]);
 
@@ -281,7 +323,10 @@ class CatalogPricing
             )->all();
         }
 
-        return $this->allCatalogPrices[$key][$purchasableId] ?? null;
+        $price = $this->allCatalogPrices[$key][$purchasableId] ?? null;
+
+        // MySQL and Postgres return decimals as strings
+        return $price !== null ? (float)$price : null;
     }
 
     /**
@@ -367,19 +412,82 @@ class CatalogPricing
         $storeId = $config['storeId'] ?? null;
         $this->markPricesAsUpdatePending($catalogPricingRuleIds, $purchasableIds, $storeId);
 
+        // If a transaction or savepoint rolls back, restore the buffer to what it held before it began queueing, so
+        // only its IDs are discarded. Ancestors get their snapshot now too, before this one's IDs are buffered, so a
+        // child that commits can't leave its IDs, or a flush whose callback is gone, in a parent that rolls back.
+        $this->transactionsWithRollbackSnapshot ??= new WeakMap();
+        $bufferedQueueIds = $this->bufferedQueueIds;
+        $flushScheduled = $this->flushScheduled;
+        for (
+            $transaction = app('db.transactions')->callbackApplicableTransactions()->last();
+            $transaction && !isset($this->transactionsWithRollbackSnapshot[$transaction]);
+            $transaction = $transaction->parent
+        ) {
+            $this->transactionsWithRollbackSnapshot[$transaction] = true;
+            $transaction->addCallbackForRollback(function() use ($bufferedQueueIds, $flushScheduled) {
+                $this->bufferedQueueIds = $bufferedQueueIds;
+                $this->flushScheduled = $flushScheduled;
+            });
+        }
+
         // Queue purchasable-based and rule-based work into separate rows so they are never cross-contaminated.
         // Catalog pricing rules determine which purchasables are relevant, so the two must be processed independently.
 
         if (!empty($purchasableIds) || ($purchasableIds === null && empty($catalogPricingRuleIds))) {
             // Specific purchasable IDs: these will be regenerated against all applicable rules
-            $this->_queueCatalogPricingIds($storeId, CatalogPricingQueueRecord::TYPE_PURCHASABLE, $purchasableIds);
+            $this->bufferQueueIds($storeId, CatalogPricingQueueRecord::TYPE_PURCHASABLE, $purchasableIds);
         }
 
         if (!empty($catalogPricingRuleIds)) {
-            $this->_queueCatalogPricingIds($storeId, CatalogPricingQueueRecord::TYPE_RULE, $catalogPricingRuleIds);
+            $this->bufferQueueIds($storeId, CatalogPricingQueueRecord::TYPE_RULE, $catalogPricingRuleIds);
         }
 
-        CatalogPricingJob::dispatch();
+        if ($this->flushScheduled) {
+            return;
+        }
+
+        // Write the IDs once the outermost transaction commits, so an element save, such as a product saving
+        // its variants, queues one job, and the queue lock is never held for the length of the save.
+        // afterCommit() runs right away outside a transaction.
+        $this->flushScheduled = true;
+        DB::afterCommit(fn() => $this->flushBufferedCatalogPricingIds());
+    }
+
+    /**
+     * Writes the buffered IDs to the queue table and dispatches one job to process them.
+     *
+     * The surrounding save has already committed, so failures are logged rather than thrown. When the queue table
+     * can't be written to, a job that carries the IDs itself is dispatched instead.
+     */
+    public function flushBufferedCatalogPricingIds(): void
+    {
+        $buffered = $this->bufferedQueueIds;
+        $this->bufferedQueueIds = [];
+        $this->flushScheduled = false;
+
+        if (empty($buffered)) {
+            return;
+        }
+
+        $dispatchJob = false;
+
+        foreach ($buffered as $entry) {
+            if ($this->queueCatalogPricingIdsWithRetry($entry['storeId'], $entry['type'], $entry['ids'])) {
+                $dispatchJob = true;
+                continue;
+            }
+
+            $this->dispatchJobWithIds($entry);
+        }
+
+        if ($dispatchJob) {
+            $this->dispatchJob(new CatalogPricingJob());
+        }
+    }
+
+    public function hasUnreservedCatalogPricingQueueRows(): bool
+    {
+        return DB::table(Table::CATALOG_PRICING_QUEUE)->where('reserved', false)->exists();
     }
 
     public function areCatalogPricingJobsRunning(): bool
@@ -395,9 +503,11 @@ class CatalogPricing
         $lock = Cache::lock('catalogpricingqueue', 30);
 
         // Use the same lock as the write methods so that reservation and inserts/merges are fully serialised.
-        // Non-blocking: if a write operation is currently holding the lock, return null and let the next
+        // Waits briefly for a write operation to finish, otherwise returns null and lets the next
         // queue job execution pick up the row instead.
-        if (!$lock->get()) {
+        try {
+            $lock->block(2);
+        } catch (LockTimeoutException) {
             return null;
         }
 
@@ -452,7 +562,7 @@ class CatalogPricing
     {
         $lock = Cache::lock('catalogpricingqueue', 30);
         try {
-            $lock->block(5);
+            $lock->block(2);
         } catch (LockTimeoutException) {
             throw new \RuntimeException('Unable to acquire the catalog pricing queue mutex.');
         }
@@ -485,6 +595,81 @@ class CatalogPricing
             $record->save();
         } finally {
             $lock->release();
+        }
+    }
+
+    /**
+     * @param int[]|null $ids
+     */
+    private function bufferQueueIds(?int $storeId, string $type, ?array $ids): void
+    {
+        $key = ($storeId ?? 'null') . '|' . $type;
+
+        if (!isset($this->bufferedQueueIds[$key])) {
+            $this->bufferedQueueIds[$key] = ['storeId' => $storeId, 'type' => $type, 'ids' => $ids];
+            return;
+        }
+
+        // Null means every ID, so it wins over a list
+        $existing = $this->bufferedQueueIds[$key]['ids'];
+        $this->bufferedQueueIds[$key]['ids'] = ($existing === null || $ids === null)
+            ? null
+            : $this->_normalizeIds(array_merge($existing, $ids));
+    }
+
+    /**
+     * Writes IDs to the queue table, retrying once on lock contention.
+     *
+     * @param int[]|null $ids
+     * @return bool whether the IDs were written
+     */
+    private function queueCatalogPricingIdsWithRetry(?int $storeId, string $type, ?array $ids): bool
+    {
+        try {
+            $this->_queueCatalogPricingIds($storeId, $type, $ids);
+            return true;
+        } catch (\Throwable) {
+            usleep(250000);
+        }
+
+        try {
+            $this->_queueCatalogPricingIds($storeId, $type, $ids);
+            return true;
+        } catch (\Throwable $e) {
+            Log::error('Unable to queue catalog pricing regeneration: ' . $e->getMessage(), ['exception' => $e]);
+            return false;
+        }
+    }
+
+    /**
+     * Dispatches a job that carries its IDs itself, for when the queue table can't be written to.
+     *
+     * Jobs for every purchasable, or for rules without a store, can't carry their IDs, so they're only logged.
+     *
+     * @param array{storeId: int|null, type: string, ids: int[]|null} $entry
+     */
+    private function dispatchJobWithIds(array $entry): void
+    {
+        $isRule = $entry['type'] === CatalogPricingQueueRecord::TYPE_RULE;
+
+        if ($entry['ids'] === null || ($isRule && $entry['storeId'] === null)) {
+            Log::error('Unable to queue catalog pricing regeneration. Run `php craft commerce:pricing-catalog:generate` to regenerate catalog prices.');
+            return;
+        }
+
+        $this->dispatchJob(new CatalogPricingJob(
+            purchasableIds: $isRule ? null : $entry['ids'],
+            catalogPricingRuleIds: $isRule ? $entry['ids'] : null,
+            storeId: $entry['storeId'],
+        ));
+    }
+
+    private function dispatchJob(CatalogPricingJob $job): void
+    {
+        try {
+            dispatch($job);
+        } catch (\Throwable $e) {
+            Log::error('Unable to dispatch the catalog pricing job: ' . $e->getMessage(), ['exception' => $e]);
         }
     }
 

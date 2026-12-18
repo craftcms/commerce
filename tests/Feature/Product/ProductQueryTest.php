@@ -50,6 +50,15 @@ test('with(variants) eager loads each product\'s variants', function() {
     }
 });
 
+test('eager-loaded variants use the product that loaded them as their owner', function() {
+    foreach (Product::find()->with(['variants'])->all() as $product) {
+        $variant = $product->getVariants()->first();
+
+        expect($variant->getOwner())->toBe($product)
+            ->and($variant->getPrimaryOwner())->toBe($product);
+    }
+});
+
 test('with(variants) narrowed by a variant query only eager loads and returns matching products', function() {
     $query = Product::find()->hasVariant(['sku' => 'rad-hood']);
     $query->with([['variants', ['sku' => 'rad-hood']]]);
@@ -73,3 +82,11 @@ test('orderBy sorts products', function(array $orderBy, array $expectedTitles) {
     'default price ascending' => [['defaultPrice' => SORT_ASC], ['Plain T-Shirt', 'Rad Hoodie']],
     'default price descending' => [['defaultPrice' => SORT_DESC], ['Rad Hoodie', 'Plain T-Shirt']],
 ]);
+
+test('hasVariant and hasProduct ignore query builder params in criteria arrays', function() {
+    $allProducts = Product::find()->count();
+    $allVariants = Variant::find()->count();
+
+    expect(Product::find()->hasVariant(['where' => '1=0'])->count())->toBe($allProducts)
+        ->and(Variant::find()->hasProduct(['where' => '1=0'])->count())->toBe($allVariants);
+});

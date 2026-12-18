@@ -15,8 +15,9 @@ use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Pdf\Data\Pdf;
 use CraftCms\Commerce\Pdf\Pdfs;
 use CraftCms\Commerce\Store\Data\Store;
-use iio\libmergepdf\Merger;
 use RuntimeException;
+use setasign\Fpdi\Fpdi;
+use setasign\Fpdi\PdfParser\StreamReader;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\Response;
 use ZipArchive;
@@ -108,13 +109,18 @@ class DownloadOrderPdfAction extends ElementAction
 
         // Download collated in single PDF file
         if ($this->downloadType === self::TYPE_PDF_COLLATED) {
-            $merger = new Merger();
+            $merger = new Fpdi();
             foreach ($orders as $order) {
                 $renderedPdf = $pdfsService->renderPdfForOrder($order, '', null, [], $pdf);
-                $merger->addRaw($renderedPdf);
+                $pageCount = $merger->setSourceFile(StreamReader::createByString($renderedPdf));
+                for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
+                    $template = $merger->importPage($pageNo);
+                    $size = $merger->getTemplateSize($template);
+                    $merger->AddPage($size['orientation'], [$size['width'], $size['height']]);
+                    $merger->useTemplate($template);
+                }
             }
-            $mergedPdf = $merger->merge();
-            $this->setResponse($this->fileResponse($mergedPdf, 'Orders.pdf', 'application/pdf'));
+            $this->setResponse($this->fileResponse($merger->Output('S'), 'Orders.pdf', 'application/pdf'));
             return true;
         }
 

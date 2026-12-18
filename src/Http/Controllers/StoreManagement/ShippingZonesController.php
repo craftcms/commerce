@@ -16,6 +16,7 @@ use CraftCms\Cms\Ui\Nodes\Table;
 use CraftCms\Cms\Ui\Ui;
 use CraftCms\Cms\Ui\UiContext;
 use CraftCms\Commerce\Address\Conditions\ZoneAddressCondition;
+use CraftCms\Commerce\Database\Table as DbTable;
 use CraftCms\Commerce\Formula\Formulas;
 use CraftCms\Commerce\Shipping\Data\ShippingAddressZone;
 use CraftCms\Commerce\Shipping\ShippingZones;
@@ -150,6 +151,7 @@ readonly class ShippingZonesController extends BaseStoreManagementController
         $shippingZone->id = $request->input('shippingZoneId') ? (int)$request->input('shippingZoneId') : null;
         $shippingZone->storeId = $request->input('storeId') ? (int)$request->input('storeId') : null;
         $this->requireStoreAccess($shippingZone->storeId);
+        $this->requireRecordInStore(DbTable::SHIPPINGZONES, $shippingZone->id, $shippingZone->storeId);
         $shippingZone->name = $request->input('name');
         $shippingZone->description = $request->input('description');
         $shippingZone->setCondition($request->input('condition'));
@@ -180,10 +182,8 @@ readonly class ShippingZonesController extends BaseStoreManagementController
         $id = $request->input('id');
         abort_if(!$id, 400, 'Missing shipping zone id');
 
-        $shippingZone = app(ShippingZones::class)->getShippingZoneById((int)$id);
-        if ($shippingZone) {
-            $this->requireStoreAccess($shippingZone->storeId);
-        }
+        // Look it up in every store, not just the current one, so another store's zone can't skip the store check
+        $this->requireStoreAccessForRecord(DbTable::SHIPPINGZONES, (int)$id);
 
         if (!app(ShippingZones::class)->deleteShippingZoneById((int)$id)) {
             return $this->asFailure(t('Could not delete shipping zone', category: 'commerce'));

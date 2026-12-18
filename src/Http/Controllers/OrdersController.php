@@ -86,10 +86,12 @@ use CraftCms\Commerce\Support\Expressions\Substr;
 use CraftCms\Commerce\Tax\TaxCategories;
 use DateTime;
 use DateTimeZone;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -175,19 +177,74 @@ class OrdersController
     public function fulfill(Request $request): Response
     {
         $fulfillments = $request->input('fulfillment');
+        abort_unless(is_array($fulfillments), 400, 'Invalid fulfillment.');
+
+        // Serialize fulfillments of the same order, so concurrent requests can't each pass the line item limits below
+        // before either writes. The fulfillment levels are read while holding the locks, after the other request's
+        // ledger writes. Locks are taken in order ID order, so two requests can't each wait on the other's.
+        $lineItemIds = collect($fulfillments)
+            ->filter(fn($fulfillment) => is_array($fulfillment) && (int)($fulfillment['quantity'] ?? 0) !== 0)
+            ->map(fn(array $fulfillment) => (int)($fulfillment['lineItemId'] ?? 0))
+            ->all();
+        $orderIds = DB::table(Table::LINEITEMS)->whereIn('id', $lineItemIds)->distinct()->orderBy('orderId')->pluck('orderId');
+
+        $locks = [];
+
+        try {
+            foreach ($orderIds as $orderId) {
+                $lock = Cache::lock("commerceOrderFulfillment:$orderId", 60);
+                $lock->block(15);
+                $locks[] = $lock;
+            }
+
+            return $this->fulfillWithLock($fulfillments);
+        } catch (LockTimeoutException) {
+            return $this->asFailure(t('Invalid inventory movements.', category: 'commerce'));
+        } finally {
+            foreach ($locks as $lock) {
+                $lock->release();
+            }
+        }
+    }
+
+    private function fulfillWithLock(array $fulfillments): Response
+    {
         $movements = [];
+        $fulfillmentLevelsByOrderId = [];
+        $seenLevelKeys = [];
         foreach ($fulfillments as $fulfillment) {
-            $qty = (int)$fulfillment['quantity'];
+            abort_unless(is_array($fulfillment), 400, 'Invalid fulfillment.');
+
+            $qty = (int)($fulfillment['quantity'] ?? 0);
             if ($qty != 0) {
-                $inventoryLocation = app(InventoryLocations::class)->getInventoryLocationById((int)$fulfillment['inventoryLocationId']);
+                $lineItem = app(LineItems::class)->getLineItemById((int)($fulfillment['lineItemId'] ?? 0));
+                $order = $lineItem?->getOrder();
+                abort_if($order === null, 400, 'Invalid line item ID.');
+
+                $this->enforceEditOrderPermissions($order);
+
+                // Only allow the order's own fulfillment levels, don't fulfill more than is committed, and don't unfulfill more than has been fulfilled
+                $fulfillmentLevelsByOrderId[$order->id] ??= app(Inventory::class)->getInventoryFulfillmentLevels($order);
+                $fulfillmentLevel = $fulfillmentLevelsByOrderId[$order->id]->first(fn(InventoryFulfillmentLevel $level) =>
+                    $level->lineItemId === $lineItem->id &&
+                    $level->inventoryItemId === (int)($fulfillment['inventoryItemId'] ?? 0) &&
+                    $level->inventoryLocationId === (int)($fulfillment['inventoryLocationId'] ?? 0)
+                );
+
+                // Each fulfillment level may only appear once, so the limit above can't be applied twice
+                $levelKey = $fulfillmentLevel ? "$fulfillmentLevel->lineItemId-$fulfillmentLevel->inventoryItemId-$fulfillmentLevel->inventoryLocationId" : null;
+                abort_if(!$fulfillmentLevel || $qty < -$fulfillmentLevel->fulfilledQuantity || $qty > $fulfillmentLevel->getMaxFulfillQuantity() || isset($seenLevelKeys[$levelKey]), 400, 'Invalid fulfillment.');
+                $seenLevelKeys[$levelKey] = true;
+
+                $inventoryLocation = app(InventoryLocations::class)->getInventoryLocationById($fulfillmentLevel->inventoryLocationId);
 
                 $movement = new InventoryFulfillMovement();
                 $movement->fromInventoryLocation = $inventoryLocation;
-                $movement->inventoryItemId = (int)$fulfillment['inventoryItemId'];
+                $movement->inventoryItemId = $fulfillmentLevel->inventoryItemId;
                 $movement->toInventoryLocation = $inventoryLocation;
                 $movement->fromInventoryTransactionType = InventoryTransactionType::COMMITTED;
                 $movement->toInventoryTransactionType = InventoryTransactionType::FULFILLED;
-                $movement->lineItemId = (int)$fulfillment['lineItemId'];
+                $movement->lineItemId = $lineItem->id;
                 $movement->quantity = $qty;
                 $movement->userId = currentUser()?->getCraftUserId();
                 $movements[] = $movement;
@@ -1000,7 +1057,13 @@ JS, []);
         $paymentAmount = Money::toMoney(['value' => $paymentAmount, 'currency' => $baseCurrency, 'locale' => $locale]);
         $paymentAmount = Money::toDecimal($paymentAmount);
 
-        $baseCurrencyPaymentAmount = $paymentCurrencies->convertCurrency((float)$paymentAmount, $paymentCurrency, $baseCurrency);
+        $baseCurrencyPaymentAmount = (float)$paymentAmount;
+
+        // Only convert if we have differing currencies
+        if ($paymentCurrency !== $baseCurrency) {
+            $baseCurrencyMoney = $paymentCurrencies->convertAmount(app(Currencies::class)->getTeller($paymentCurrency)->convertToMoney($paymentAmount), $baseCurrency, $order->getStore()->id);
+            $baseCurrencyPaymentAmount = (float)$order->getTeller()->convertToString($baseCurrencyMoney);
+        }
         $baseCurrencyPaymentAmountAsCurrency = t('Pay {amount} of {currency} on the order.', ['amount' => Currency::formatAsCurrency($baseCurrencyPaymentAmount, $baseCurrency), 'currency' => $baseCurrency], category: 'commerce');
 
         $outstandingBalance = $order->outstandingBalance;
@@ -1521,7 +1584,7 @@ JS, []);
             $order->shippingMethodName = $orderRequestData['order']['shippingMethodName'];
         } else {
             // Fallback to attempting to retrieve the shipping method
-            $shippingMethod = app(ShippingMethods::class)->getShippingMethodByHandle($order->shippingMethodHandle);
+            $shippingMethod = app(ShippingMethods::class)->getShippingMethodByHandle($order->shippingMethodHandle, $order->storeId);
             if ($shippingMethod) {
                 $order->shippingMethodName = $shippingMethod->name ?? null;
             }

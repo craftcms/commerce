@@ -193,10 +193,10 @@ readonly class PaymentsController
         if ($paymentSourceId = $request->input('paymentSourceId')) {
             $paymentSourceId = (int)$paymentSourceId;
             if ($paymentSource = app(PaymentSources::class)->getPaymentSourceById($paymentSourceId)) {
-                // The payment source can only be used by the same user as the cart's user.
+                // The payment source can only be used by its owner, on their own cart.
                 $cartUserId = $order->getCustomer()?->id;
                 $paymentSourceUserId = $paymentSource->getCustomer()?->id;
-                $allowedToUsePaymentSource = ($cartUserId && $paymentSourceUserId && $currentUser && $isSiteRequest && ($paymentSourceUserId == $cartUserId));
+                $allowedToUsePaymentSource = ($cartUserId && $paymentSourceUserId && $currentUser && $isSiteRequest && ($paymentSourceUserId == $cartUserId) && ($currentUser->id == $paymentSourceUserId));
                 if ($allowedToUsePaymentSource) {
                     $order->setPaymentSource($paymentSource);
                 }
@@ -486,7 +486,7 @@ readonly class PaymentsController
     public function complete(Request $request): Response
     {
         $hash = $request->input('commerceTransactionHash');
-        abort_if(!$hash, 400, 'Missing commerceTransactionHash');
+        abort_if(!is_string($hash) || $hash === '', 400, 'Missing commerceTransactionHash');
 
         $transaction = app(Transactions::class)->getTransactionByHash($hash);
         abort_unless($transaction !== null, 400, t('Can not complete payment for missing transaction.', category: 'commerce'));

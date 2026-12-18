@@ -199,8 +199,9 @@ Route::middleware(['auth', 'can:accessPlugin-commerce', 'can:commerce-manageStor
 });
 
 // OrdersController extends the plain Yii2 Controller (not BaseCpController) — its init() only
-// ever checked commerce-manageOrders, not accessPlugin-commerce.
-Route::middleware(['auth', 'can:commerce-manageOrders'])->group(function() {
+// ever checked commerce-manageOrders, not accessPlugin-commerce. Every action requires a control
+// panel request, since the site action route doesn't enforce accessCp.
+Route::middleware(['auth', RequireCpRequest::class, 'can:commerce-manageOrders'])->group(function() {
     Route::post('orders/fulfill', [OrdersController::class, 'fulfill']);
     Route::get('orders/fulfillment-modal', [OrdersController::class, 'fulfillmentModal']);
     Route::post('orders/save', [OrdersController::class, 'store']);
@@ -229,7 +230,7 @@ Route::middleware(['auth', 'can:commerce-manageOrders'])->group(function() {
     Route::middleware('can:commerce-refundPayment')
         ->post('orders/transaction-refund', [OrdersController::class, 'transactionRefund']);
 
-    Route::middleware([RequireCpRequest::class, 'can:deleteUsers'])->group(function() {
+    Route::middleware('can:deleteUsers')->group(function() {
         Route::get('orders/reassign-modal', [OrdersController::class, 'reassignModal']);
         Route::post('orders/reassign', [OrdersController::class, 'reassign']);
         Route::get('orders/remove-customer-data-modal', [OrdersController::class, 'removeCustomerDataModal']);

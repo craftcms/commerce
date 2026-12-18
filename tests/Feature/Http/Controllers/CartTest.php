@@ -8,8 +8,15 @@ use CraftCms\Cms\Database\Table as CraftTable;
 use CraftCms\Cms\Field\Fields;
 use CraftCms\Cms\Field\PlainText;
 use CraftCms\Cms\FieldLayout\FieldLayout;
+use CraftCms\Cms\Support\Facades\Elements;
+use CraftCms\Cms\Support\Facades\Sites;
 use CraftCms\Cms\Support\Url;
 use CraftCms\Cms\Validation\Events\ValidationRulesResolving;
+use CraftCms\Commerce\Order\Carts;
+use CraftCms\Commerce\Order\Elements\Order;
+use CraftCms\Commerce\Payment\Data\PaymentSource;
+use CraftCms\Commerce\Payment\Gateway\Gateways;
+use CraftCms\Commerce\Payment\PaymentSources;
 use CraftCms\Commerce\Store\Stores;
 use CraftCms\Commerce\Tests\Support\CartsFixture;
 use CraftCms\Commerce\Tests\Support\SalesFixture;
@@ -363,3 +370,38 @@ it('clears the cart\'s notices when clearNotices is posted as an empty form valu
         ->assertOk()
         ->assertJsonPath('cart.notices', []);
 });
+
+it('only lets a payment source\'s owner set it on a cart', function(string $currentUser, bool $expectSet) {
+    $cartsFixture = CartsFixture::seed();
+    $owner = $cartsFixture->credentialedUser;
+
+    $paymentSource = new PaymentSource([
+        'customerId' => $owner->id,
+        'gatewayId' => app(Gateways::class)->getGatewayByHandle('dummy')->id,
+        'token' => 'tok_test',
+        'description' => 'Test payment source',
+        'response' => '',
+    ]);
+    expect(app(PaymentSources::class)->savePaymentSource($paymentSource))->toBeTrue();
+
+    // A cart whose customer is the payment source's owner, such as one a guest created with the owner's email
+    $cart = new Order();
+    $cart->number = app(Carts::class)->generateCartNumber();
+    $cart->orderSiteId = Sites::getCurrentSite()->id;
+    $cart->storeId = app(Stores::class)->getCurrentStore()->id;
+    $cart->setCustomer($owner);
+    expect(Elements::saveElement($cart, false))->toBeTrue();
+
+    actingAs($currentUser === 'owner' ? $owner : $cartsFixture->loadingUser);
+
+    postJson(Url::actionUrl('commerce/cart/update'), [
+        'number' => $cart->number,
+        'paymentSourceId' => $paymentSource->id,
+    ]);
+
+    $savedCart = Order::find()->id($cart->id)->isCompleted(false)->one();
+    expect($savedCart->paymentSourceId)->toBe($expectSet ? $paymentSource->id : null);
+})->with([
+    'owner' => ['owner', true],
+    'another customer' => ['another customer', false],
+]);

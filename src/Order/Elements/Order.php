@@ -524,6 +524,11 @@ class Order extends Element implements HasStoreInterface
      */
     private ?string $_recalculationMode = null;
 
+    /**
+     * The order number as it was last loaded or saved, to tell when another request has since changed it.
+     */
+    private ?string $_savedNumber = null;
+
     private ?AddressElement $_shippingAddress = null;
 
     private ?AddressElement $_billingAddress = null;
@@ -591,6 +596,10 @@ class Order extends Element implements HasStoreInterface
     public function __construct($config = [])
     {
         parent::__construct($config);
+
+        if ($this->id) {
+            $this->_savedNumber = $this->number;
+        }
 
         if ($this->orderLanguage === null) {
             $this->orderLanguage = app()->getLocale();
@@ -1558,7 +1567,7 @@ class Order extends Element implements HasStoreInterface
 
         // Get all regular methods and add them to the list, for use only when the order is complete.
         if ($this->isCompleted) {
-            $allShippingMethods = app(ShippingMethods::class)->getAllShippingMethods()
+            $allShippingMethods = app(ShippingMethods::class)->getAllShippingMethods($this->storeId)
                 ->keyBy(fn(ShippingMethodInterface $sm) => $sm->getHandle())
                 ->filter(fn(ShippingMethodInterface $sm) => $sm->getIsEnabled())
                 ->all();
@@ -1646,6 +1655,29 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
+     * Returns the order's number in the database if another request has changed it since this instance was loaded,
+     * such as when a customer logging in restores the cart.
+     *
+     * Like `_isStaleIncompleteCopy()`, this must be a locking read inside the save transaction.
+     */
+    private function _numberChangedByAnotherRequest(): ?string
+    {
+        if (!$this->id || $this->number !== $this->_savedNumber) {
+            return null;
+        }
+
+        $query = DB::table(Table::ORDERS)->where('id', $this->id);
+
+        if (DB::transactionLevel() > 0) {
+            $query->lockForUpdate();
+        }
+
+        $number = $query->value('number');
+
+        return $number !== null && $number !== $this->number ? $number : null;
+    }
+
+    /**
      * Whether a different order already has this order's number.
      *
      * Must be a locking read when called inside the save transaction: a plain read would use the transaction's snapshot,
@@ -1678,6 +1710,18 @@ class Order extends Element implements HasStoreInterface
                 Log::warning("Refusing to save a stale, incomplete copy of order $this->number that was completed during the save.");
 
                 throw new OrderCompletedException("Order $this->number was completed by another request.");
+            }
+
+            // Saving a copy that still has the old number would put it back, and with it the access of whoever knew it
+            if (!$isNew && ($currentNumber = $this->_numberChangedByAnotherRequest()) !== null) {
+                if (!$this->isCompleted) {
+                    Log::warning("Refusing to save a stale copy of order $this->number that was renumbered during the save.");
+
+                    throw new OrderCompletedException("Order $this->number was renumbered by another request.");
+                }
+
+                // The order is being completed, and its payment may already have been taken, so complete it with the new number
+                $this->number = $currentNumber;
             }
 
             // Another request may have saved a new order with this number while this one waited for the lock.
@@ -1853,6 +1897,7 @@ class Order extends Element implements HasStoreInterface
             $this->_saveLineItems();
             $this->_saveNotices();
             $this->_deleteOrphanedOrderAddresses();
+            $this->_savedNumber = $this->number;
         } catch (\Exception $exception) {
             $lock->release();
             throw $exception;
@@ -2080,7 +2125,7 @@ class Order extends Element implements HasStoreInterface
      */
     public function setPaymentAmount(float $amount): void
     {
-        $paymentCurrency = app(PaymentCurrencies::class)->getPaymentCurrencyByIso($this->getPaymentCurrency());
+        $paymentCurrency = app(PaymentCurrencies::class)->getPaymentCurrencyByIso($this->getPaymentCurrency(), $this->getStore()->id);
         $amount = Currency::round($amount, $paymentCurrency);
 
         if ($amount > 0) {
@@ -2093,7 +2138,15 @@ class Order extends Element implements HasStoreInterface
      */
     public function isPaymentAmountPartial(): bool
     {
-        $paymentAmountInPrimaryCurrency = app(PaymentCurrencies::class)->convertCurrency($this->getPaymentAmount(), $this->getPaymentCurrency(), $this->currency, true);
+        $paymentAmountInPrimaryCurrency = $this->getPaymentAmount();
+
+        // Only convert if we have differing currencies
+        if ($this->currency !== $this->getPaymentCurrency()) {
+            $paymentAmount = app(Currencies::class)->getTeller($this->getPaymentCurrency())->convertToMoney($paymentAmountInPrimaryCurrency);
+            $paymentAmountInOrderCurrency = app(PaymentCurrencies::class)->convertAmount($paymentAmount, $this->currency, $this->getStore()->id);
+
+            $paymentAmountInPrimaryCurrency = (float)$this->getTeller()->convertToString($paymentAmountInOrderCurrency);
+        }
 
         return $paymentAmountInPrimaryCurrency < $this->getOutstandingBalance();
     }
@@ -2825,7 +2878,7 @@ class Order extends Element implements HasStoreInterface
     #[\Deprecated(message: 'in 3.4.18. Use `$shippingMethodHandle` or `$shippingMethodName` instead.')]
     public function getShippingMethod(): ?ShippingMethod
     {
-        return app(ShippingMethods::class)->getShippingMethodByHandle((string)$this->shippingMethodHandle);
+        return app(ShippingMethods::class)->getShippingMethodByHandle((string)$this->shippingMethodHandle, $this->storeId);
     }
 
     public function getGateway(): ?GatewayInterface

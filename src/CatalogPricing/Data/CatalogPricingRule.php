@@ -61,6 +61,11 @@ class CatalogPricingRule extends Component implements HasStoreInterface
 
     public bool $isPromotionalPrice = false;
 
+    /**
+     * Whether the customer condition only matches when the customer is logged in.
+     */
+    public bool $requireCustomerLogin = true;
+
     public ?DateTime $dateCreated = null;
 
     public ?DateTime $dateUpdated = null;

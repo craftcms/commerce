@@ -117,7 +117,9 @@ class TestCase extends Orchestra
 
     protected function connectionsToTransact(): array
     {
-        if (config('database.default') === 'sqlite') {
+        // In-memory SQLite shares its connection with `db2`. Starting a second transaction on it would leave
+        // tests two levels deep, where Laravel's test transaction manager never runs `afterCommit` callbacks.
+        if (DB::connection('db2') === DB::connection()) {
             return [config('database.default')];
         }
 

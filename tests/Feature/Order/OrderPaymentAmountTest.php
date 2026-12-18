@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Order\LineItem\Data\LineItem;
+use CraftCms\Commerce\Payment\Data\PaymentCurrency;
 use CraftCms\Commerce\Payment\Data\Transaction;
 use CraftCms\Commerce\Payment\Models\Transaction as TransactionRecord;
+use CraftCms\Commerce\Payment\PaymentCurrencies;
 use CraftCms\Commerce\Tests\Support\PaymentCurrenciesFixture;
+use CraftCms\Commerce\Tests\Support\StoresFixture;
 
 test('getOutstandingBalance, getPaymentAmount and setPaymentAmount track transactions against the order total', function() {
     $order = new Order();
@@ -87,3 +90,21 @@ test('isPaymentAmountPartial compares the payment amount against the outstanding
         false,
     ],
 ]);
+
+test('partial payment amounts use the payment currencies of the order’s store', function() {
+    $stores = StoresFixture::seed();
+    $currency = new PaymentCurrency(['iso' => 'JPY', 'rate' => 100, 'storeId' => $stores->ukStore->id]);
+    expect(app(PaymentCurrencies::class)->savePaymentCurrency($currency))->toBeTrue();
+
+    $order = new Order(['storeId' => $stores->ukStore->id, 'currency' => $stores->ukStore->getCurrency()->getCode()]);
+    $order->setLineItems([new LineItem(['qty' => 1, 'price' => 30])]);
+    $order->setPaymentCurrency('JPY');
+
+    // Rounds in yen, which the current store doesn't have
+    $order->setPaymentAmount(1000.4);
+    expect($order->getPaymentAmount())->toBe(1000.0)
+        ->and($order->isPaymentAmountPartial())->toBeTrue();
+
+    $order->setPaymentAmount(3000);
+    expect($order->isPaymentAmountPartial())->toBeFalse();
+});

@@ -213,13 +213,13 @@ it('returns a cart’s load URL by its ID', function() {
     $cart->storeId = app(Stores::class)->getCurrentStore()->id;
     expect(\CraftCms\Cms\Support\Facades\Elements::saveElement($cart, false))->toBeTrue();
 
-    get(Url::actionUrl('commerce/orders/get-load-cart-url', ['id' => $cart->id]), ['Accept' => 'application/json'])
+    get(cpActionUrl('commerce/orders/get-load-cart-url', ['id' => $cart->id]), ['Accept' => 'application/json'])
         ->assertOk()
         ->assertJsonStructure(['url']);
 });
 
 it('requires a cart number or ID for the load URL', function() {
-    get(Url::actionUrl('commerce/orders/get-load-cart-url'), ['Accept' => 'application/json'])
+    get(cpActionUrl('commerce/orders/get-load-cart-url'), ['Accept' => 'application/json'])
         ->assertStatus(400)
         ->assertJsonPath('message', 'Missing number or id');
 });

@@ -6,6 +6,7 @@ use CraftCms\Commerce\CatalogPricing\CatalogPricing;
 use CraftCms\Commerce\CatalogPricing\Jobs\CatalogPricingJob;
 use CraftCms\Commerce\CatalogPricing\Models\CatalogPricingQueue as CatalogPricingQueueRecord;
 use CraftCms\Commerce\Tests\Support\StoresFixture;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 
 /**
@@ -322,3 +323,113 @@ test('a complex sequence of queue calls across stores and types produces the exp
         ],
     ],
 ]);
+
+test('queue calls inside a transaction are written once it commits, with one job', function() {
+    DB::transaction(function() {
+        app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $this->fixture->primaryStore->id]);
+        app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [2], 'storeId' => $this->fixture->primaryStore->id]);
+        app(CatalogPricing::class)->createCatalogPricingJob(['catalogPricingRuleIds' => [5], 'storeId' => $this->fixture->primaryStore->id]);
+
+        expect(CatalogPricingQueueRecord::count())->toBe(0);
+        Queue::assertNotPushed(CatalogPricingJob::class);
+    });
+
+    expect(CatalogPricingQueueRecord::orderBy('type')->pluck('ids')->all())->toBe([[1, 2], [5]]);
+    Queue::assertPushedTimes(CatalogPricingJob::class, 1);
+});
+
+test('queue calls inside a transaction that rolls back are discarded', function() {
+    try {
+        DB::transaction(function() {
+            app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $this->fixture->primaryStore->id]);
+
+            throw new RuntimeException('Save failed');
+        });
+    } catch (RuntimeException) {
+    }
+
+    app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [2], 'storeId' => $this->fixture->primaryStore->id]);
+
+    expect(CatalogPricingQueueRecord::pluck('ids')->all())->toBe([[2]]);
+    Queue::assertPushedTimes(CatalogPricingJob::class, 1);
+});
+
+test('queue calls inside a savepoint that rolls back are discarded, and the rest are kept', function() {
+    $storeId = $this->fixture->primaryStore->id;
+
+    DB::transaction(function() use ($storeId) {
+        app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $storeId]);
+
+        try {
+            DB::transaction(function() use ($storeId) {
+                // Null would expand the queued row to every purchasable
+                app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => null, 'storeId' => $storeId]);
+
+                throw new RuntimeException('Save failed');
+            });
+        } catch (RuntimeException) {
+        }
+
+        app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [3], 'storeId' => $storeId]);
+    });
+
+    expect(CatalogPricingQueueRecord::pluck('ids')->all())->toBe([[1, 3]]);
+    Queue::assertPushedTimes(CatalogPricingJob::class, 1);
+});
+
+test('queue calls after a savepoint that queued first and rolled back are still written', function() {
+    $storeId = $this->fixture->primaryStore->id;
+
+    DB::transaction(function() use ($storeId) {
+        try {
+            DB::transaction(function() use ($storeId) {
+                app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $storeId]);
+
+                throw new RuntimeException('Save failed');
+            });
+        } catch (RuntimeException) {
+        }
+
+        app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [2], 'storeId' => $storeId]);
+    });
+
+    expect(CatalogPricingQueueRecord::pluck('ids')->all())->toBe([[2]]);
+    Queue::assertPushedTimes(CatalogPricingJob::class, 1);
+});
+
+test('queue calls from a committed savepoint are discarded when the outer transaction rolls back', function() {
+    $storeId = $this->fixture->primaryStore->id;
+
+    try {
+        DB::transaction(function() use ($storeId) {
+            DB::transaction(fn() => app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [1], 'storeId' => $storeId]));
+            app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [2], 'storeId' => $storeId]);
+
+            throw new RuntimeException('Save failed');
+        });
+    } catch (RuntimeException) {
+    }
+
+    // A later call must still schedule its own flush
+    app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [3], 'storeId' => $storeId]);
+
+    expect(CatalogPricingQueueRecord::pluck('ids')->all())->toBe([[3]]);
+    Queue::assertPushedTimes(CatalogPricingJob::class, 1);
+});
+
+test('the job processes one row and re-queues itself while unreserved rows remain', function() {
+    app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [999998], 'storeId' => $this->fixture->primaryStore->id]);
+    app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [999999], 'storeId' => $this->fixture->ukStore->id]);
+    Queue::fake();
+
+    (new CatalogPricingJob())->handle();
+
+    expect(CatalogPricingQueueRecord::pluck('ids')->all())->toBe([[999999]]);
+    Queue::assertPushedTimes(CatalogPricingJob::class, 1);
+
+    Queue::fake();
+    (new CatalogPricingJob())->handle();
+
+    expect(CatalogPricingQueueRecord::count())->toBe(0);
+    Queue::assertNothingPushed();
+});

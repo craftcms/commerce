@@ -17,6 +17,7 @@ use CraftCms\Cms\Ui\Nodes\Table;
 use CraftCms\Cms\Ui\Ui;
 use CraftCms\Cms\Ui\UiContext;
 use CraftCms\Commerce\Address\Conditions\ZoneAddressCondition;
+use CraftCms\Commerce\Database\Table as DbTable;
 use CraftCms\Commerce\Formula\Formulas;
 use CraftCms\Commerce\Store\Data\Store;
 use CraftCms\Commerce\Tax\Data\TaxAddressZone;
@@ -159,6 +160,7 @@ readonly class TaxZonesController extends BaseStoreManagementController
         $taxZone->id = $request->input('taxZoneId') ? (int)$request->input('taxZoneId') : null;
         $taxZone->storeId = $request->input('storeId') ? (int)$request->input('storeId') : null;
         $this->requireStoreAccess($taxZone->storeId);
+        $this->requireRecordInStore(DbTable::TAXZONES, $taxZone->id, $taxZone->storeId);
         $taxZone->name = $request->input('name');
         $taxZone->description = $request->input('description');
         $taxZone->default = (bool)$request->input('default');
@@ -190,10 +192,8 @@ readonly class TaxZonesController extends BaseStoreManagementController
         $id = $request->input('id');
         abort_if(!$id, 400, 'Missing tax zone id');
 
-        $taxZone = app(TaxZones::class)->getTaxZoneById((int)$id);
-        if ($taxZone) {
-            $this->requireStoreAccess($taxZone->storeId);
-        }
+        // Look it up in every store, not just the current one, so another store's tax zone can't skip the store check
+        $this->requireStoreAccessForRecord(DbTable::TAXZONES, (int)$id);
 
         app(TaxZones::class)->deleteTaxZoneById((int)$id);
         return $this->asSuccess();

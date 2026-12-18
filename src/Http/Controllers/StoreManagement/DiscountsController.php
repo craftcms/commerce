@@ -39,6 +39,7 @@ use CraftCms\Cms\Ui\UiContext;
 use CraftCms\Cms\Ui\UiResolver;
 use CraftCms\Commerce\Address\Conditions\DiscountAddressCondition;
 use CraftCms\Commerce\Customer\Conditions\DiscountCustomerCondition;
+use CraftCms\Commerce\Database\Table as DbTable;
 use CraftCms\Commerce\Helpers\Localization;
 use CraftCms\Commerce\Order\Conditions\DiscountOrderCondition;
 use CraftCms\Commerce\Promotion\Coupons;
@@ -184,8 +185,10 @@ readonly class DiscountsController extends BaseStoreManagementController
     public function moveToPage(Request $request): Response
     {
         abort_unless($request->expectsJson(), 400);
+        abort_unless(currentUserElement()?->can('commerce-editDiscounts'), 403);
 
         $store = $this->resolveStore($request->input('storeHandle'));
+        $this->requireStoreAccess($store->id);
         $id = (int) $request->input('id');
         $page = max(1, (int) $request->input('page', 1));
 
@@ -680,6 +683,7 @@ readonly class DiscountsController extends BaseStoreManagementController
 
         $discount->storeId = (int) $request->input('storeId');
         $this->requireStoreAccess($discount->storeId);
+        $this->requireRecordInStore(DbTable::DISCOUNTS, $discount->id, $discount->storeId);
         $discount->name = $request->input('name');
         $discount->description = $request->input('description');
         $discount->enabled = (bool) $request->input('enabled');
@@ -795,10 +799,12 @@ readonly class DiscountsController extends BaseStoreManagementController
     public function reorder(Request $request): Response
     {
         abort_unless($request->expectsJson(), 400);
+        abort_unless(currentUserElement()?->can('commerce-editDiscounts'), 403);
 
         if ($request->has('toPosition')) {
             $id = (int) $request->input('id');
             $toPosition = (int) $request->input('toPosition');
+            abort_unless($this->requireStoreAccessForRecord(DbTable::DISCOUNTS, $id), 404);
 
             if (!app(Discounts::class)->moveDiscountToPosition($id, $toPosition)) {
                 return $this->asFailure(t('Couldn’t reorder discounts.', category: 'commerce'));
@@ -812,10 +818,15 @@ readonly class DiscountsController extends BaseStoreManagementController
         $ids = $request->input('ids');
         $ids = is_string($ids) ? Json::decode($ids) : $ids;
 
+        abort_unless(is_array($ids), 400, 'Invalid discount IDs');
+
         $idsOrdered = [];
         $key = 0;
         foreach ($ids as $id) {
-            $idsOrdered[$key++] = $id;
+            // Only accept integer IDs of discounts in stores the user can manage
+            abort_unless(is_int($id) || (is_string($id) && ctype_digit($id)), 400, 'Invalid discount IDs');
+            abort_unless($this->requireStoreAccessForRecord(DbTable::DISCOUNTS, (int) $id), 404);
+            $idsOrdered[$key++] = (int) $id;
         }
 
         if (!app(Discounts::class)->reorderDiscounts($idsOrdered)) {
@@ -839,10 +850,8 @@ readonly class DiscountsController extends BaseStoreManagementController
         }
 
         foreach ($ids as $deleteId) {
-            $discount = app(Discounts::class)->getDiscountById((int) $deleteId);
-            if ($discount) {
-                $this->requireStoreAccess($discount->storeId);
-            }
+            // Look it up in every store, not just the current one, so another store's discount can't skip the store check
+            $this->requireStoreAccessForRecord(DbTable::DISCOUNTS, (int) $deleteId);
 
             app(Discounts::class)->deleteDiscountById($deleteId);
         }
@@ -863,10 +872,8 @@ readonly class DiscountsController extends BaseStoreManagementController
             return $this->asFailure(t('Type not in allowed options.', category: 'commerce'));
         }
 
-        $discount = app(Discounts::class)->getDiscountById((int) $id);
-        if ($discount) {
-            $this->requireStoreAccess($discount->storeId);
-        }
+        // Look it up in every store, not just the current one, so another store's discount can't skip the store check
+        $this->requireStoreAccessForRecord(DbTable::DISCOUNTS, (int) $id);
 
         match ($type) {
             self::DISCOUNT_COUNTER_TYPE_EMAIL => app(Discounts::class)->clearEmailUsageHistoryById($id),

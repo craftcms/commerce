@@ -11,6 +11,7 @@ use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Product\Variant\Elements\Variant;
 use Illuminate\Support\Facades\DB;
 
+use function CraftCms\Cms\currentUserElement;
 use function CraftCms\Cms\t;
 
 class SetDefaultVariant extends ElementAction
@@ -38,6 +39,13 @@ class SetDefaultVariant extends ElementAction
         $product = $variant->getOwner();
         if (!$product) {
             $this->setMessage(t('Variant has no product.', category: 'commerce'));
+            return false;
+        }
+
+        // Changing the default variant modifies the product, so the user must be able to save it
+        $user = currentUserElement();
+        if (!$user || !$product->canView($user) || !$product->canSave($user)) {
+            $this->setMessage(t('This action is not allowed for the current user.', category: 'commerce'));
             return false;
         }
 

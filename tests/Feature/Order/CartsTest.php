@@ -5,6 +5,7 @@ declare(strict_types=1);
 use CraftCms\Cms\Support\Facades\Elements;
 use CraftCms\Commerce\Order\Carts;
 use CraftCms\Commerce\Order\Elements\Order;
+use CraftCms\Commerce\Order\Exceptions\OrderCompletedException;
 use CraftCms\Commerce\Store\Stores;
 use CraftCms\Commerce\Tests\Support\CartsFixture;
 use Illuminate\Http\Request;
@@ -231,3 +232,56 @@ test('the cart cookie name is unique to the app name and the current store', fun
     expect(app(Carts::class)->cartCookie['name'])
         ->toBe(md5(sprintf('Craft.%s.%s.%s', Carts::class, 'Cart Cookie Test', $storeHandle)) . '_commerce_cart');
 });
+
+test('restoring a previous cart at login gives it a new number', function() {
+    $fixture = CartsFixture::seed();
+    $carts = app(Carts::class);
+
+    // A cart someone else may know the number of, such as a guest who used this customer's email address
+    $previousCart = new Order();
+    $previousCart->number = $oldNumber = $carts->generateCartNumber();
+    $previousCart->storeId = app(Stores::class)->getCurrentStore()->id;
+    $previousCart->setCustomer($fixture->credentialedUser);
+    Elements::saveElement($previousCart, false);
+
+    $this->actingAs($fixture->credentialedUser, 'craft');
+    primeCartSession($carts, $carts->generateCartNumber());
+
+    $carts->restorePreviousCartForCurrentUser();
+
+    $restored = Order::find()->id($previousCart->id)->isCompleted(false)->one();
+
+    expect($restored->number)->not->toBe($oldNumber)
+        ->and(Order::find()->number($oldNumber)->exists())->toBeFalse()
+        ->and($carts->getCart()->id)->toBe($previousCart->id);
+});
+
+test('a copy of a restored cart loaded before login can’t put its old number back', function(bool $complete) {
+    $fixture = CartsFixture::seed();
+    $carts = app(Carts::class);
+
+    $previousCart = new Order();
+    $previousCart->number = $oldNumber = $carts->generateCartNumber();
+    $previousCart->storeId = app(Stores::class)->getCurrentStore()->id;
+    $previousCart->setCustomer($fixture->credentialedUser);
+    Elements::saveElement($previousCart, false);
+
+    // The guest's request loaded the cart before the customer logged in, and saves after
+    $guestCopy = Order::find()->id($previousCart->id)->isCompleted(false)->one();
+
+    $this->actingAs($fixture->credentialedUser, 'craft');
+    primeCartSession($carts, $carts->generateCartNumber());
+    $carts->restorePreviousCartForCurrentUser();
+    $newNumber = $carts->getCart()->number;
+
+    if ($complete) {
+        // A checkout that may already have taken payment completes with the new number
+        expect($guestCopy->markAsComplete())->toBeTrue()
+            ->and($guestCopy->number)->toBe($newNumber);
+    } else {
+        expect(fn() => Elements::saveElement($guestCopy, false))->toThrow(OrderCompletedException::class);
+    }
+
+    expect(Order::find()->number($oldNumber)->status(null)->exists())->toBeFalse()
+        ->and(Order::find()->id($previousCart->id)->status(null)->one()->number)->toBe($newNumber);
+})->with(['saving' => [false], 'completing' => [true]]);
