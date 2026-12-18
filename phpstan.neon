@@ -1,7 +1,34 @@
 includes:
-    - vendor/craftcms/phpstan/phpstan.neon
+    - vendor/larastan/larastan/extension.neon
+    - vendor/nesbot/carbon/extension.neon
 
 parameters:
     level: 5
     paths:
         - src
+    bootstrapFiles:
+        - stubs/macros.php
+    scanFiles:
+        - vendor/craftcms/yii2-adapter/legacy/Craft.php
+        - vendor/craftcms/yii2-adapter/lib/yii2/Yii.php
+        - vendor/twig/twig/src/Extension/CoreExtension.php
+        - vendor/craftcms/cms/src/helpers.php
+    databaseMigrationsPath:
+        - database/migrations
+    stubFiles:
+        - stubs/laravel-ruleset-validation.stub
+        - stubs/_generated.stub
+        - stubs/GraphQL/Type/Definition/FieldDefinition.stub
+        - stubs/GraphQL/Type/Definition/ResolveInfo.stub
+        - stubs/samdark/log/PsrTarget.stub
+        - stubs/yii/base/Component.stub
+        - stubs/yii/base/Event.stub
+        - stubs/yii/base/Module.stub
+        - stubs/yii/BaseYii.stub
+        - stubs/yii/db/BaseActiveRecord.stub
+        - stubs/yii/db/Query.stub
+        - stubs/yii/db/Migration.stub
+        - stubs/yii/di/ServiceLocator.stub
+        - stubs/yii/helpers/BaseArrayHelper.stub
+        - stubs/yii/validators/UniqueValidator.stub
+        - stubs/yii/validators/Validator.stub

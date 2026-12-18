@@ -36,6 +36,42 @@ php craft plugin/install commerce
 php craft commerce/example-templates
 ```
 
+## Development workbench
+
+The [Orchestra Workbench](https://packages.tools/workbench) runs Commerce inside a local Craft app. It keeps its SQLite database, environment, project config, and runtime files under `workbench/`.
+
+```bash
+composer install
+pnpm install
+pnpm build
+composer workbench:setup
+composer serve
+```
+
+The current CMS feature branch needs frontend assets built from the same CMS checkout. Build that checkout's frontend, set `WORKBENCH_CMS_ASSETS_PATH` in `workbench/.env` to its absolute `cms-assets/resources` path, and rerun `composer workbench:setup`. This overrides the published CMS assets during setup.
+
+Open <http://localhost:8125/> to sign in automatically as the seeded admin and open the control panel. To test manual login, visit `/admin/login` and use `admin` / `craftcms2018!!`.
+
+`workbench:setup` creates `workbench/.env` with a random app key, installs Craft and Commerce, and publishes their assets. You can run it again without resetting the database. Edit `workbench/.env` before the first setup to change the site URL or admin credentials.
+
+Run `pnpm dev` in a second terminal for Commerce component updates. After rebuilding with `pnpm build`, run `composer workbench:setup` again to publish the updated assets.
+
+To reset the local site, stop the server, delete `workbench/database/database.sqlite*` and `workbench/config/craft/project`, then run `composer workbench:setup`.
+
+### Amp orbs
+
+`.agents/setup` installs PHP 8.5 and its extensions, Node 24, the pinned pnpm version, and the locked Composer and pnpm dependencies. It builds Commerce's frontend and prepares the SQLite workbench. Amp snapshots these files so fresh orbs can reuse them. `.agents/resume` does not reinstall dependencies or reset the database.
+
+Start the supervised workbench and open its portal with:
+
+```bash
+amp orb services ensure
+```
+
+Open the Commerce workbench URL printed by the command to sign in automatically as the seeded admin. The service uses Amp's assigned port and public URL for redirects and assets without changing `workbench/.env`. Only expose this development workbench through Amp's authenticated portal.
+
+After changing the service configuration, run `amp orb service restart workbench`. Use `amp orb service logs workbench` to inspect startup errors. Commerce frontend changes still use `pnpm build` followed by `composer workbench:setup` to republish assets.
+
 ## Resources
 
 We highly recommend you check out these resources as you’re getting started with Craft Commerce:

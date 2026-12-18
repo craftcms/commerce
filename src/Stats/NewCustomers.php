@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace CraftCms\Commerce\Stats;
+
+use CraftCms\Commerce\Database\Table;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * New Customers Stat
+ */
+class NewCustomers extends Stat
+{
+    protected string $_handle = 'newCustomers';
+
+    #[\Override]
+    public function getData(): string|int|bool|null
+    {
+        $query = $this->createStatQuery();
+
+        // Subquery to find customers who have orders before the start date
+        $existingCustomersQuery = DB::table(Table::ORDERS)
+            ->select('customerId')
+            ->where('isCompleted', true)
+            ->whereNotNull('customerId')
+            ->where('dateOrdered', '<', $this->formatDateForDb($this->getStartDate()));
+
+        return $query
+            ->whereNotNull('customerId')
+            ->whereNotIn('customerId', $existingCustomersQuery)
+            ->distinct()
+            ->count('customerId');
+    }
+}
