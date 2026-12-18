@@ -372,6 +372,15 @@ class PurchaseOrderManagementField extends BaseNativeField
             ) . Html::tag('hr');
         }
 
-        return $summary . Html::tag('hr') . $delivery . $table;
+        // The CP's legacy table styles only apply on legacy screens, so the summary brings its own
+        $styles = Html::tag('style', <<<CSS
+            .commerce-po-summary table { width: 100%; border-collapse: collapse; }
+            .commerce-po-summary th, .commerce-po-summary td { padding: var(--c-spacing-xs) var(--c-spacing-sm); text-align: start; vertical-align: middle; }
+            .commerce-po-summary thead th { font-weight: 600; border-block-end: 1px solid var(--c-color-neutral-border-quiet); }
+            .commerce-po-summary .rightalign { text-align: end; }
+            .commerce-po-summary hr { margin-block: var(--c-spacing-md); border: 0; border-block-start: 1px solid var(--c-color-neutral-border-quiet); }
+            CSS);
+
+        return $styles . Html::tag('div', $summary . Html::tag('hr') . $delivery . $table, ['class' => 'commerce-po-summary']);
     }
 }
