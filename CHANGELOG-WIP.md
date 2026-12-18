@@ -20,6 +20,7 @@
 - Added `craft\commerce\services\Sales::convertToCatalogPricingRules()`. ([#4520](https://github.com/craftcms/commerce/pull/4520))
 - Added `craft\commerce\services\Sales::getCatalogPricingRuleConversions()`. ([#4520](https://github.com/craftcms/commerce/pull/4520))
 - Added `craft\commerce\services\Sales::getConversionPriceDifferences()`. ([#4520](https://github.com/craftcms/commerce/pull/4520))
+- `craft\commerce\services\CatalogPricingRules::saveCatalogPricingRule()` now has a `$generatePrices` argument. ([#4520](https://github.com/craftcms/commerce/pull/4520))
 - Added `craft\commerce\elements\conditions\purchasables\CatalogPricingRulePurchasableCategoryConditionRule::getElementType()`. ([#4416](https://github.com/craftcms/commerce/pull/4416))
 - Added `craft\commerce\elements\conditions\orders\LineItemSkuConditionRule`. ([#4486](https://github.com/craftcms/commerce/pull/4486))
 - Added `craft\commerce\elements\db\OrderQuery::lineItemSku()`. ([#4486](https://github.com/craftcms/commerce/pull/4486))

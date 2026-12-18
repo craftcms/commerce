@@ -261,6 +261,31 @@ class SaleConversionTest extends Unit
         self::assertSame('A sale stops processing later sales, and rules can’t.', $differences[0]['reason']);
     }
 
+    public function testReportMatchesCategorySalesThroughTheProduct(): void
+    {
+        $this->_relateCategoryToProduct('Commerce Category #2', 'rad-hood');
+        $radHood = Variant::find()->sku('rad-hood')->one();
+        $categorySale = $this->_createSale([
+            'apply' => SaleRecord::APPLY_BY_PERCENT,
+            'applyAmount' => -0.1,
+            'allPurchasables' => true,
+            'allCategories' => false,
+            'categoryIds' => [Category::find()->title('Commerce Category #2')->one()->id],
+            'categoryRelationshipType' => SaleRecord::CATEGORY_RELATIONSHIP_TYPE_BOTH,
+        ]);
+        $purchasableSale = $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id]]);
+        $sales = Plugin::getInstance()->getSales();
+
+        $differences = array_values(array_filter(
+            $sales->getConversionPriceDifferences($sales->getCatalogPricingRuleConversions()),
+            fn($difference) => $difference['sku'] === 'rad-hood',
+        ));
+
+        // The variant matches the category sale only through its product’s relation
+        self::assertCount(4, $differences);
+        self::assertEqualsCanonicalizing([$categorySale->id, $purchasableSale->id], $differences[0]['saleIds']);
+    }
+
     public function testReportComparesGroupSalesPerGroup(): void
     {
         $radHood = Variant::find()->sku('rad-hood')->one();
@@ -288,6 +313,8 @@ class SaleConversionTest extends Unit
         self::assertNotNull($conversions[0]->rules[0]->id);
         self::assertStringContainsString("#$sale->id", $conversions[0]->rules[0]->description);
         self::assertSame(1, (int)CatalogPricingQueueRecord::find()->where(['type' => CatalogPricingQueueRecord::TYPE_PURCHASABLE])->count());
+        // The full rebuild covers the new rules, so they don’t queue their own
+        self::assertSame(0, (int)CatalogPricingQueueRecord::find()->where(['type' => CatalogPricingQueueRecord::TYPE_RULE])->count());
     }
 
     public function testConvertChangesNothingWhenARuleFails(): void

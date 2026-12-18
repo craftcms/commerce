@@ -741,6 +741,33 @@ class Sales extends Component
             $customers[] = [$group->id, $group->name];
         }
 
+        // Elements related to each sale’s categories or entries, in either direction and in any site. A purchasable
+        // related to none of them can’t match the sale, so its two category queries per purchasable can be skipped.
+        $relatedIdsBySale = [];
+        $categoryIds = [];
+        foreach ($this->_getAllEnabledSales() as $sale) {
+            if (!$sale->allCategories) {
+                array_push($categoryIds, ...$sale->getCategoryIds());
+            }
+        }
+        if ($categoryIds) {
+            $relatedIds = [];
+            $relations = (new Query())
+                ->select(['sourceId', 'targetId'])
+                ->from(\craft\db\Table::RELATIONS)
+                ->where(['or', ['sourceId' => $categoryIds], ['targetId' => $categoryIds]])
+                ->all();
+            foreach ($relations as $relation) {
+                $relatedIds[$relation['sourceId']][$relation['targetId']] = true;
+                $relatedIds[$relation['targetId']][$relation['sourceId']] = true;
+            }
+            foreach ($this->_getAllEnabledSales() as $sale) {
+                if (!$sale->allCategories) {
+                    $relatedIdsBySale[$sale->id] = array_replace([], ...array_map(fn($id) => $relatedIds[$id] ?? [], $sale->getCategoryIds()));
+                }
+            }
+        }
+
         // Purchasables any rule matches, plus those with base promotional prices, which sales ignore but rules don’t
         $purchasableIds = [];
         foreach ($conversions as $conversion) {
@@ -778,7 +805,7 @@ class Sales extends Component
             foreach (array_chunk($ids, 100) as $idsChunk) {
                 /** @var Purchasable $purchasable */
                 foreach ($type::find()->id($idsChunk)->siteId($siteId)->status(null)->all() as $purchasable) {
-                    array_push($differences, ...$this->_getConversionPriceDifferences($purchasable, $conversions, $customers, $now));
+                    array_push($differences, ...$this->_getConversionPriceDifferences($purchasable, $conversions, $customers, $now, $relatedIdsBySale));
                 }
             }
         }
@@ -804,7 +831,7 @@ class Sales extends Component
         try {
             foreach ($conversions as $conversion) {
                 foreach ($conversion->rules as $rule) {
-                    if (!Plugin::getInstance()->getCatalogPricingRules()->saveCatalogPricingRule($rule)) {
+                    if (!Plugin::getInstance()->getCatalogPricingRules()->saveCatalogPricingRule($rule, generatePrices: false)) {
                         throw new Exception(sprintf('Couldn’t save the catalog pricing rule for sale #%s: %s', $conversion->sale->id, implode(' ', $rule->getErrorSummary(true))));
                     }
                 }
@@ -827,13 +854,20 @@ class Sales extends Component
     /**
      * @param SaleConversion[] $conversions
      * @param array $customers `[userGroupId|null, label]` pairs
+     * @param array $relatedIdsBySale IDs of the elements related to each sale’s categories, as keys
      * @return array[]
      */
-    private function _getConversionPriceDifferences(Purchasable $purchasable, array $conversions, array $customers, DateTime $now): array
+    private function _getConversionPriceDifferences(Purchasable $purchasable, array $conversions, array $customers, DateTime $now, array $relatedIdsBySale): array
     {
+        $relationSourceIds = array_flip((array)$purchasable->getPromotionRelationSource());
+
         // Sales that match the purchasable for any customer, in order. Copies are matched so group checks are skipped.
         $matchedSales = [];
         foreach ($this->_getAllEnabledSales() as $sale) {
+            if (!$sale->allCategories && !array_intersect_key($relatedIdsBySale[$sale->id], $relationSourceIds)) {
+                continue;
+            }
+
             $anyGroupSale = clone $sale;
             $anyGroupSale->allGroups = true;
             if ($this->matchPurchasableAndSale($purchasable, $anyGroupSale)) {
