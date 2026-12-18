@@ -124,11 +124,6 @@ class PurchaseOrders
         }
 
         // Checked here rather than in validation, which runs once the status is already ordered
-        if ($purchaseOrder->getSupplier()?->dateDeleted !== null) {
-            $purchaseOrder->errors()->add('supplierId', t('The supplier has been deleted.', category: 'commerce'));
-            return false;
-        }
-
         foreach ($purchaseOrder->getDetails() as $detail) {
             if ($detail->inventoryItemId === null) {
                 $purchaseOrder->errors()->add('details', t('“{name}” has been deleted.', ['name' => $detail->inventoryItemDescription], category: 'commerce'));
@@ -142,6 +137,16 @@ class PurchaseOrders
         $purchaseOrder->paymentTerms = $purchaseOrder->paymentTerms ?: $purchaseOrder->getSupplier()?->paymentTerms;
 
         $saved = DB::transaction(function() use ($purchaseOrder): bool {
+            // Lock the supplier's row, as deleting it does, so a supplier can't be deleted while its order is sent
+            $supplier = $purchaseOrder->supplierId
+                ? DB::table(Table::SUPPLIERS)->where('id', $purchaseOrder->supplierId)->lockForUpdate()->first()
+                : null;
+
+            if ($supplier !== null && $supplier->dateDeleted !== null) {
+                $purchaseOrder->errors()->add('supplierId', t('The supplier has been deleted.', category: 'commerce'));
+                return false;
+            }
+
             // Validate as a complete order whatever scenario the element was last saved in, so a blank draft can't be sent
             $saved = $purchaseOrder->ruleset->withScenario(
                 PurchaseOrderRules::SCENARIO_LIVE,

@@ -82,13 +82,18 @@ class Suppliers
      */
     public function deleteSupplierById(int $id): bool
     {
-        if ($this->hasOpenPurchaseOrders($id)) {
-            return false;
-        }
+        $deleted = DB::transaction(function() use ($id): bool {
+            // Ordering locks the same row, so an order can't be sent between this check and the delete
+            $record = SupplierRecord::lockForUpdate()->find($id);
 
-        $record = SupplierRecord::find($id);
+            if ($record === null || $this->hasOpenPurchaseOrders($id)) {
+                return false;
+            }
 
-        if ($record === null || !$record->delete()) {
+            return (bool)$record->delete();
+        });
+
+        if (!$deleted) {
             return false;
         }
 
