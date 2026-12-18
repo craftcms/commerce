@@ -400,11 +400,11 @@ class CartsTest extends Unit
 
     /**
      * A copy of the cart that another request loaded before the customer logged in must not put the old number back.
-     * Completing that copy, whose payment may already have been taken, keeps the new number.
+     * Completing that copy, or recording its payment, keeps the new number, since the payment may already have been taken.
      *
      * @dataProvider staleCopyOfRestoredCartDataProvider
      */
-    public function testStaleCopyOfRestoredCartKeepsTheNewNumber(bool $complete): void
+    public function testStaleCopyOfRestoredCartKeepsTheNewNumber(string $action): void
     {
         $carts = Plugin::getInstance()->getCarts();
         $oldNumber = $carts->generateCartNumber();
@@ -431,8 +431,12 @@ class CartsTest extends Unit
             $newNumber = Plugin::getInstance()->getCarts()->getCart()->number;
             self::assertNotEquals($oldNumber, $newNumber);
 
-            if ($complete) {
+            if ($action === 'complete') {
                 self::assertTrue($guestCopy->markAsComplete());
+                self::assertSame($newNumber, $guestCopy->number);
+            } elseif ($action === 'pay') {
+                // Payments save the order before completing it
+                $guestCopy->updateOrderPaidInformation();
                 self::assertSame($newNumber, $guestCopy->number);
             } else {
                 try {
@@ -453,8 +457,9 @@ class CartsTest extends Unit
     public function staleCopyOfRestoredCartDataProvider(): array
     {
         return [
-            'saving' => [false],
-            'completing' => [true],
+            'saving' => ['save'],
+            'completing' => ['complete'],
+            'recording a payment' => ['pay'],
         ];
     }
 

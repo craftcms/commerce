@@ -1144,6 +1144,11 @@ class Order extends Element implements HasStoreInterface
     private ?string $_savedNumber = null;
 
     /**
+     * @var bool Whether the next save records a payment, so it takes the order’s current number if another request changed it
+     */
+    private bool $_savingPayment = false;
+
+    /**
      * @var AddressElement|null
      * @see Order::setShippingAddress() To set the current shipping address
      * @see Order::getShippingAddress() To get the current shipping address
@@ -1795,7 +1800,13 @@ class Order extends Element implements HasStoreInterface
         $this->setRecalculationMode(self::RECALCULATION_MODE_NONE);
 
         // Saving the order will update the datePaid as set above and also update the paidStatus.
-        Craft::$app->getElements()->saveElement($this, false);
+        // The payment has already been taken, so keep it even if the cart was renumbered since it was loaded.
+        $this->_savingPayment = true;
+        try {
+            Craft::$app->getElements()->saveElement($this, false);
+        } finally {
+            $this->_savingPayment = false;
+        }
 
         // If the order is now paid or authorized in full, lets mark it as complete if it has not already been.
         if (!$this->isCompleted) {
@@ -2385,12 +2396,12 @@ class Order extends Element implements HasStoreInterface
 
             // Saving a copy that still has the old number would put it back, and with it the access of whoever knew it
             if (!$isNew && ($currentNumber = $this->_numberChangedByAnotherRequest()) !== null) {
-                if (!$this->isCompleted) {
+                if (!$this->isCompleted && !$this->_savingPayment) {
                     Craft::warning("Refusing to save a stale copy of order $this->number that was renumbered during the save.", __METHOD__);
                     throw new OrderCompletedException("Order $this->number was renumbered by another request.");
                 }
 
-                // The order is being completed, and its payment may already have been taken, so complete it with the new number
+                // The order is being completed or paid, and its payment may already have been taken, so keep the new number
                 $this->number = $currentNumber;
             }
 
