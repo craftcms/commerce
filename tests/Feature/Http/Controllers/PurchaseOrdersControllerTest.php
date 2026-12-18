@@ -38,12 +38,28 @@ it('renders the purchase orders index page', function() {
         );
 });
 
-it('requires the manage purchase orders permission', function() {
+it('requires the manage purchase orders permission to manage suppliers', function() {
     Gate::before(fn($user, $ability) => $ability === 'commerce-managePurchaseOrders' ? false : null);
 
-    get($this->cp . '/commerce/inventory/purchase-orders')->assertForbidden();
     get($this->cp . '/commerce/inventory/purchase-orders/suppliers')->assertForbidden();
     postJson(Url::actionUrl('commerce/suppliers/save'), ['name' => 'Nope'])->assertForbidden();
+});
+
+it('shows the index without the create and supplier buttons to users who can only receive', function() {
+    Gate::before(fn($user, $ability) => $ability === 'commerce-managePurchaseOrders' ? false : null);
+
+    get($this->cp . '/commerce/inventory/purchase-orders')
+        ->assertOk()
+        ->assertInertia(fn(AssertableInertia $page) => $page
+            ->where('newPurchaseOrderUrl', null)
+            ->where('suppliersUrl', null)
+        );
+});
+
+it('requires a purchase order permission to see the index', function() {
+    Gate::before(fn($user, $ability) => in_array($ability, ['commerce-managePurchaseOrders', 'commerce-receivePurchaseOrders'], true) ? false : null);
+
+    get($this->cp . '/commerce/inventory/purchase-orders')->assertForbidden();
 });
 
 it('creates a purchase order draft and opens its editor', function() {

@@ -300,6 +300,8 @@ test('saving from the editor can’t change the status or, once ordered, the ite
         'purchaseOrderStatus' => 'received',
         'supplierId' => (string)createSupplier('Other Supplier')->id,
         'trackingNumber' => '1Z999',
+        'paymentTerms' => 'Net 90',
+        'shippingCost' => ['value' => '999', 'locale' => 'en-US'],
         'details' => [
             $detail->uid => ['id' => $detail->id, 'uid' => $detail->uid, 'inventoryItemId' => $detail->inventoryItemId, 'quantity' => '50', 'unitCost' => '1'],
         ],
@@ -310,6 +312,8 @@ test('saving from the editor can’t change the status or, once ordered, the ite
     expect($saved->getPurchaseOrderStatus())->toBe(PurchaseOrderStatusType::ORDERED)
         ->and($saved->supplierId)->toBe($this->supplier->id)
         ->and($saved->trackingNumber)->toBe('1Z999')
+        ->and($saved->paymentTerms)->toBe('Net 30')
+        ->and($saved->shippingCost)->toBe(0.0)
         ->and($saved->getDetails()[0])
         ->quantity->toBe(2)
         ->unitCost->toBe(4.0);
@@ -418,4 +422,91 @@ test('saving from the editor accepts the money and date controls’ posted value
         ->and($saved->taxTotal)->toBe(0.0)
         ->and($saved->expectedDeliveryDate?->format('Y-m-d'))->toBe('2027-01-15')
         ->and($saved->getTotal())->toBe(24 * 18.5 + 35);
+});
+
+test('saving from the editor can’t set the received quantities', function() {
+    actingAs(User::find()->admin(true)->one());
+
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 5],
+    ]);
+    $detail = $purchaseOrder->getDetails()[0];
+
+    postJson(action([SaveElementController::class, 'store']), [
+        'elementType' => PurchaseOrder::class,
+        'elementId' => $purchaseOrder->id,
+        'siteId' => $purchaseOrder->siteId,
+        'details' => [
+            $detail->uid => ['id' => $detail->id, 'uid' => $detail->uid, 'inventoryItemId' => $detail->inventoryItemId, 'quantity' => '5', 'unitCost' => '0', 'quantityAccepted' => '5', 'quantityRejected' => '1'],
+        ],
+    ])->assertOk();
+
+    expect(reloadPurchaseOrder($purchaseOrder)->getDetails()[0])
+        ->quantityAccepted->toBe(0)
+        ->quantityRejected->toBe(0);
+});
+
+test('a draft with an invalid line can’t be marked as ordered', function() {
+    $purchaseOrder = new PurchaseOrder();
+    $purchaseOrder->supplierId = $this->supplier->id;
+    $purchaseOrder->destinationLocationId = $this->warehouse->id;
+    $purchaseOrder->currency = 'USD';
+    $purchaseOrder->setDetails([
+        ['inventoryItemId' => $this->hoodieVariant->inventoryItemId, 'quantity' => 2, 'unitCost' => -5],
+    ]);
+    $purchaseOrder->ruleset->useScenario(ElementRules::SCENARIO_ESSENTIALS);
+    Elements::saveElement($purchaseOrder);
+
+    expect(app(PurchaseOrders::class)->markAsOrdered($purchaseOrder))->toBeFalse()
+        ->and(DB::table(Table::INVENTORYTRANSACTIONS)->where('purchaseOrderId', $purchaseOrder->id)->count())->toBe(0);
+});
+
+test('receiving keeps lines whose inventory item was deleted', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 2],
+        ['variant' => $this->tShirtVariant, 'quantity' => 3],
+    ]);
+    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+    [$hoodie, $tShirt] = $purchaseOrder->getDetails();
+    DB::table(Table::PURCHASEORDERDETAILS)->where('id', $hoodie->id)->update(['inventoryItemId' => null]);
+
+    app(PurchaseOrders::class)->receive(reloadPurchaseOrder($purchaseOrder), [$tShirt->uid => ['accept' => 3]]);
+
+    expect(DB::table(Table::PURCHASEORDERDETAILS)->where('purchaseOrderId', $purchaseOrder->id)->count())->toBe(2);
+});
+
+test('ordering without payment terms uses the supplier’s', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 1],
+    ]);
+
+    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+
+    expect(reloadPurchaseOrder($purchaseOrder)->paymentTerms)->toBe('Net 30');
+});
+
+test('lines added in the editor are resolved from their variant', function() {
+    actingAs(User::find()->admin(true)->one());
+
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 2],
+    ]);
+    $detail = $purchaseOrder->getDetails()[0];
+
+    postJson(action([SaveElementController::class, 'store']), [
+        'elementType' => PurchaseOrder::class,
+        'elementId' => $purchaseOrder->id,
+        'siteId' => $purchaseOrder->siteId,
+        'details' => [
+            $detail->uid => ['id' => $detail->id, 'uid' => $detail->uid, 'inventoryItemId' => (string)$detail->inventoryItemId, 'quantity' => '2', 'unitCost' => '0'],
+            'new-line' => ['id' => null, 'uid' => 'b4c5d6e7-0000-4000-8000-000000000001', 'inventoryItemId' => null, 'variantId' => (string)$this->tShirtVariant->id, 'label' => 'Plain T-Shirt', 'quantity' => '6', 'unitCost' => '3'],
+        ],
+    ])->assertOk();
+
+    $details = reloadPurchaseOrder($purchaseOrder)->getDetails();
+
+    expect(array_map(fn($detail) => [$detail->inventoryItemId, $detail->quantity], $details))->toBe([
+        [$this->hoodieVariant->inventoryItemId, 2],
+        [$this->tShirtVariant->inventoryItemId, 6],
+    ]);
 });

@@ -1,11 +1,20 @@
 <script setup lang="ts">
-  import type {UiChangeKind, UiControlPayload} from '@craftcms/cp';
-  import {computed, ref} from 'vue';
+  import {createElementSelectorModal} from '@craftcms/cp';
+  import type {
+    SelectedElement,
+    UiChangeKind,
+    UiControlPayload,
+  } from '@craftcms/cp';
+  import {computed} from 'vue';
 
   type Detail = {
     id: number | string | null;
     uid: string;
-    inventoryItemId: number | string;
+    inventoryItemId: number | string | null;
+    /** Set on lines added here, until the server resolves them to an inventory item. */
+    variantId?: number;
+    /** The picked variant's title, shown until the server renders the line's chip. */
+    label?: string;
     supplierSku: string | null;
     quantity: number | string;
     unitCost: number | string;
@@ -15,7 +24,9 @@
 
   type PurchaseOrderDetailsProps = {
     itemsHtml: Record<string, string>;
-    options: Array<{label: string; value: string; disabled: boolean}>;
+    itemLabels: Record<string, string>;
+    listedVariantIds: number[];
+    variantType: string;
     currency: string;
     labels: {
       item: string;
@@ -25,7 +36,6 @@
       lineTotal: string;
       subtotal: string;
       add: string;
-      select: string;
       remove: string;
     };
   };
@@ -45,7 +55,6 @@
     Array.isArray(props.value) ? {} : {...(props.value ?? {})}
   );
   const rows = computed(() => Object.values(details.value));
-  const selectedItemId = ref('');
 
   const money = computed(
     () =>
@@ -64,14 +73,14 @@
   );
 
   function itemHtml(row: Detail): string | null {
-    return props.control.props.itemsHtml[String(row.inventoryItemId)] ?? null;
+    return props.control.props.itemsHtml[row.uid] ?? null;
   }
 
   function itemLabel(row: Detail): string {
     return (
-      props.control.props.options.find(
-        (option) => option.value === String(row.inventoryItemId)
-      )?.label ?? String(row.inventoryItemId)
+      props.control.props.itemLabels[row.uid] ??
+      row.label ??
+      String(row.inventoryItemId ?? row.variantId)
     );
   }
 
@@ -91,42 +100,39 @@
     emit('update:value', rest, 'discrete');
   }
 
-  function onItemSelected(event: Event): void {
-    selectedItemId.value = String(
-      (event.currentTarget as HTMLElement & {value?: string}).value ?? ''
-    );
+  /** Picks variants in the element selector modal, which searches and pages through them on the server. */
+  function openSelector(): void {
+    const pickedVariantIds = rows.value
+      .map((row) => row.variantId)
+      .filter((id): id is number => id !== undefined);
+
+    createElementSelectorModal(props.control.props.variantType, {
+      multiSelect: true,
+      disabledElementIds: [
+        ...props.control.props.listedVariantIds,
+        ...pickedVariantIds,
+      ],
+      onSelect: add,
+    });
   }
 
-  /** Adding an item that's already listed adds one more of it. */
-  function add(): void {
-    const inventoryItemId = selectedItemId.value;
+  function add(elements: SelectedElement[]): void {
+    const next: Details = {...details.value};
 
-    if (!inventoryItemId) {
-      return;
+    for (const element of elements) {
+      const uid = crypto.randomUUID();
+      next[uid] = {
+        id: null,
+        uid,
+        inventoryItemId: null,
+        variantId: element.id,
+        label: element.label,
+        supplierSku: '',
+        quantity: '1',
+        unitCost: '0',
+      };
     }
 
-    const existing = rows.value.find(
-      (row) => String(row.inventoryItemId) === inventoryItemId
-    );
-    const uid = existing?.uid ?? crypto.randomUUID();
-    const next: Details = {
-      ...details.value,
-      [uid]: existing
-        ? {
-            ...existing,
-            quantity: String((Number(existing.quantity) || 0) + 1),
-          }
-        : {
-            id: null,
-            uid,
-            inventoryItemId,
-            supplierSku: '',
-            quantity: '1',
-            unitCost: '0',
-          },
-    };
-
-    selectedItemId.value = '';
     emit('update:value', next, 'discrete');
   }
 </script>
@@ -219,27 +225,16 @@
       </tbody>
     </table>
 
-    <div v-if="editable" class="purchase-order-details__add">
-      <craft-combobox
-        class="purchase-order-details__picker"
-        :placeholder="control.props.labels.select"
-        :label="control.props.labels.select"
-        label-sr-only
-        show-all-on-empty
-        require-option-match
-        .options="control.props.options"
-        .value="selectedItemId"
-        @change="onItemSelected"
-      />
-      <craft-button
-        type="button"
-        variant="secondary"
-        :disabled="!selectedItemId"
-        @click="add"
-      >
-        {{ control.props.labels.add }}
-      </craft-button>
-    </div>
+    <craft-button
+      v-if="editable"
+      class="purchase-order-details__add"
+      type="button"
+      variant="dashed"
+      icon="plus"
+      @click="openSelector"
+    >
+      {{ control.props.labels.add }}
+    </craft-button>
   </div>
 </template>
 
@@ -253,13 +248,6 @@
   }
 
   .purchase-order-details__add {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
     margin-top: 0.75rem;
-  }
-
-  .purchase-order-details__picker {
-    flex-grow: 1;
   }
 </style>

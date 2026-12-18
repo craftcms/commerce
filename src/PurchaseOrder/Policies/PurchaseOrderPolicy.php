@@ -11,15 +11,15 @@ use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use Override;
 
 /**
- * Users with “Manage purchase orders” can view and edit purchase orders and delete drafts. Receiving stock
- * against an order also needs “Receive purchase orders”, so the people who place orders and the people who
- * check deliveries in can be kept apart.
+ * Users with “Manage purchase orders” can view and edit purchase orders and delete drafts. Users with “Receive
+ * purchase orders” can view them and receive stock against them, so the people who place orders and the people
+ * who check deliveries in can be kept apart.
  */
 class PurchaseOrderPolicy extends ElementPolicy
 {
     public function view(CraftUser $user, PurchaseOrder $purchaseOrder): bool
     {
-        return $user->can('commerce-managePurchaseOrders');
+        return $user->can('commerce-managePurchaseOrders') || $user->can('commerce-receivePurchaseOrders');
     }
 
     public function save(CraftUser $user, PurchaseOrder $purchaseOrder): bool
@@ -34,9 +34,7 @@ class PurchaseOrderPolicy extends ElementPolicy
 
     public function receive(CraftUser $user, PurchaseOrder $purchaseOrder): bool
     {
-        return $purchaseOrder->canBeReceived()
-            && $user->can('commerce-managePurchaseOrders')
-            && $user->can('commerce-receivePurchaseOrders');
+        return $purchaseOrder->canBeReceived() && $user->can('commerce-receivePurchaseOrders');
     }
 
     public function duplicate(CraftUser $user, PurchaseOrder $purchaseOrder): bool

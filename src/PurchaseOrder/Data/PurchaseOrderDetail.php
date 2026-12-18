@@ -88,10 +88,6 @@ class PurchaseOrderDetail extends Component
     #[\Override]
     public function getRules(): array
     {
-        if ($this->_purchaseOrder && !$this->_purchaseOrder->isDraft()) {
-            return [];
-        }
-
         return [
             'quantity' => ['integer', 'min:1', 'max:999999'],
             'unitCost' => ['numeric', 'min:0', 'max:9999999999'],

@@ -33,13 +33,19 @@ function purchaseOrderPolicyTestPurchaseOrder(PurchaseOrderStatusType $status): 
     return $purchaseOrder;
 }
 
-test('a user without the manage purchase orders permission can’t view or save', function() {
+test('a user with only the receive purchase orders permission can view and receive, but not save', function() {
     $user = grantPurchaseOrderPolicyTestPermissions(['commerce-receivePurchaseOrders']);
     $purchaseOrder = purchaseOrderPolicyTestPurchaseOrder(PurchaseOrderStatusType::ORDERED);
 
-    expect($purchaseOrder->canView($user))->toBeFalse()
+    expect($purchaseOrder->canView($user))->toBeTrue()
         ->and($purchaseOrder->canSave($user))->toBeFalse()
-        ->and(Gate::forUser($user)->allows('receive', $purchaseOrder))->toBeFalse();
+        ->and(Gate::forUser($user)->allows('receive', $purchaseOrder))->toBeTrue();
+});
+
+test('a user without either purchase order permission can’t view', function() {
+    $user = grantPurchaseOrderPolicyTestPermissions(['commerce-manageInventoryTransfers']);
+
+    expect(purchaseOrderPolicyTestPurchaseOrder(PurchaseOrderStatusType::ORDERED)->canView($user))->toBeFalse();
 });
 
 test('only drafts can be deleted', function(PurchaseOrderStatusType $status, bool $deletable) {
@@ -54,16 +60,16 @@ test('only drafts can be deleted', function(PurchaseOrderStatusType $status, boo
     [PurchaseOrderStatusType::CLOSED, false],
 ]);
 
-test('receiving needs both permissions and an order waiting on a delivery', function(array $permissions, PurchaseOrderStatusType $status, bool $allowed) {
+test('receiving needs the receive permission and an order waiting on a delivery', function(array $permissions, PurchaseOrderStatusType $status, bool $allowed) {
     $user = grantPurchaseOrderPolicyTestPermissions($permissions);
 
     expect(Gate::forUser($user)->allows('receive', purchaseOrderPolicyTestPurchaseOrder($status)))->toBe($allowed);
 })->with([
     'manage only' => [['commerce-managePurchaseOrders'], PurchaseOrderStatusType::ORDERED, false],
-    'both, ordered' => [['commerce-managePurchaseOrders', 'commerce-receivePurchaseOrders'], PurchaseOrderStatusType::ORDERED, true],
-    'both, partial' => [['commerce-managePurchaseOrders', 'commerce-receivePurchaseOrders'], PurchaseOrderStatusType::PARTIAL, true],
-    'both, draft' => [['commerce-managePurchaseOrders', 'commerce-receivePurchaseOrders'], PurchaseOrderStatusType::DRAFT, false],
-    'both, closed' => [['commerce-managePurchaseOrders', 'commerce-receivePurchaseOrders'], PurchaseOrderStatusType::CLOSED, false],
+    'receive, ordered' => [['commerce-receivePurchaseOrders'], PurchaseOrderStatusType::ORDERED, true],
+    'receive, partial' => [['commerce-receivePurchaseOrders'], PurchaseOrderStatusType::PARTIAL, true],
+    'receive, draft' => [['commerce-receivePurchaseOrders'], PurchaseOrderStatusType::DRAFT, false],
+    'receive, closed' => [['commerce-receivePurchaseOrders'], PurchaseOrderStatusType::CLOSED, false],
 ]);
 
 test('purchase orders can never be duplicated or have drafts created', function() {

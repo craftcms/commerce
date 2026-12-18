@@ -19,6 +19,7 @@ use CraftCms\Commerce\Helpers\Currency;
 use CraftCms\Commerce\Http\ViewModels\PurchaseOrderEditViewModel;
 use CraftCms\Commerce\Inventory\Data\InventoryLocation;
 use CraftCms\Commerce\Inventory\InventoryLocations;
+use CraftCms\Commerce\Product\Variant\Elements\Variant;
 use CraftCms\Commerce\PurchaseOrder\Conditions\PurchaseOrderCondition;
 use CraftCms\Commerce\PurchaseOrder\Data\PurchaseOrderDetail;
 use CraftCms\Commerce\PurchaseOrder\Data\Supplier;
@@ -63,6 +64,10 @@ class PurchaseOrder extends Element
         'supplierId',
         'destinationLocationId',
         'currency',
+        'reference',
+        'paymentTerms',
+        'shippingCost',
+        'taxTotal',
         'details',
     ];
 
@@ -350,8 +355,9 @@ class PurchaseOrder extends Element
 
         $items = [];
         $user = request()->craftUser();
+        $canManage = (bool)$user?->can('commerce-managePurchaseOrders');
 
-        if ($this->isDraft() && count($this->getDetails()) > 0) {
+        if ($canManage && $this->isDraft() && count($this->getDetails()) > 0) {
             $items[] = [
                 'label' => t('Mark as Ordered', category: 'commerce'),
                 'icon' => 'paper-plane',
@@ -377,7 +383,7 @@ class PurchaseOrder extends Element
             ];
         }
 
-        if ($this->canBeClosed()) {
+        if ($canManage && $this->canBeClosed()) {
             $items[] = [
                 'label' => t('Close Purchase Order', category: 'commerce'),
                 'icon' => 'xmark',
@@ -489,7 +495,8 @@ class PurchaseOrder extends Element
     }
 
     /**
-     * @param array<int|string, PurchaseOrderDetail|mixed> $value Details, or posted `{id, uid, inventoryItemId, supplierSku, quantity, unitCost}` arrays.
+     * @param array<int|string, PurchaseOrderDetail|mixed> $value Details, or posted `{id, uid, inventoryItemId, supplierSku, quantity, unitCost}`
+     * arrays. A line added in the editor posts the `variantId` picked for it instead of an `inventoryItemId`.
      */
     public function setDetails(array $value): void
     {
@@ -505,9 +512,13 @@ class PurchaseOrder extends Element
                     $detail['unitCost'] = $this->normalizeMoney($detail['unitCost']);
                 }
 
+                if (empty($detail['inventoryItemId']) && !empty($detail['variantId']) && is_numeric($detail['variantId'])) {
+                    $detail['inventoryItemId'] = Variant::find()->id((int)$detail['variantId'])->status(null)->one()?->inventoryItemId;
+                }
+
+                // Receipt counters only change through receiving, which works on the detail objects
                 $detail = new PurchaseOrderDetail(array_intersect_key($detail, array_flip([
                     'id', 'uid', 'inventoryItemId', 'supplierSku', 'quantity', 'unitCost',
-                    'quantityAccepted', 'quantityRejected', 'inventoryItemDescription',
                 ])));
             }
 

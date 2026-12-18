@@ -43,6 +43,9 @@ readonly class PurchaseOrdersController
 
     public function index(ElementIndexRequest $request): InertiaResponse|RedirectResponse
     {
+        $user = currentUserElement();
+        abort_unless($user?->can('commerce-managePurchaseOrders') || $user?->can('commerce-receivePurchaseOrders'), 403);
+
         $viewModel = new PurchaseOrderIndexViewModel($request);
 
         return $this->shownSourceRedirect($request, $viewModel, false)
@@ -85,8 +88,20 @@ readonly class PurchaseOrdersController
         $purchaseOrder = $this->resolvePurchaseOrder($request);
         Gate::authorize('save', $purchaseOrder);
 
-        if (!app(PurchaseOrders::class)->markAsOrdered($purchaseOrder)) {
-            return $this->asModelFailure($purchaseOrder, t('Couldn’t mark purchase order as ordered.', category: 'commerce'), 'purchaseOrder');
+        // Order once, so a repeated submission can't add the items to incoming stock twice
+        $lock = $this->lock($purchaseOrder->id);
+        if ($lock === null) {
+            return $this->asFailure(t('Another request is already updating this purchase order.', category: 'commerce'));
+        }
+
+        try {
+            $purchaseOrder = $this->resolvePurchaseOrder($request);
+
+            if (!app(PurchaseOrders::class)->markAsOrdered($purchaseOrder)) {
+                return $this->asModelFailure($purchaseOrder, t('Couldn’t mark purchase order as ordered.', category: 'commerce'), 'purchaseOrder');
+            }
+        } finally {
+            $lock->release();
         }
 
         return $this->asSuccess(t('Purchase order marked as ordered.', category: 'commerce'));

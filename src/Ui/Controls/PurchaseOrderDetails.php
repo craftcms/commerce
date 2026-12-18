@@ -7,13 +7,17 @@ namespace CraftCms\Commerce\Ui\Controls;
 use CraftCms\Cms\Ui\ControlPayload;
 use CraftCms\Cms\Ui\Controls\Control;
 use CraftCms\Cms\Ui\UiHtmlRenderer;
+use CraftCms\Commerce\Product\Variant\Elements\Variant;
 use Override;
 
 use function CraftCms\Cms\t;
 
 /**
  * Edits a draft purchase order's items: one row per inventory item with the supplier's SKU, the quantity and the
- * unit cost, plus an “Add an item” picker.
+ * unit cost, plus an “Add items” button that picks variants in the element selector modal.
+ *
+ * A line added in the editor posts the `variantId` picked for it, which the purchase order resolves to its
+ * inventory item.
  *
  * The value is keyed by detail UID — `{uid: {id, uid, inventoryItemId, supplierSku, quantity, unitCost}}` — the
  * shape {@see \CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder::setDetails()} takes.
@@ -23,8 +27,11 @@ class PurchaseOrderDetails extends Control
     /** @var array<int|string, string> */
     private array $itemsHtml = [];
 
-    /** @var list<array{label: string, value: string, disabled: bool}> */
-    private array $options = [];
+    /** @var array<int|string, string> */
+    private array $itemLabels = [];
+
+    /** @var list<int> */
+    private array $listedVariantIds = [];
 
     private string $currency = 'USD';
 
@@ -39,7 +46,7 @@ class PurchaseOrderDetails extends Control
     }
 
     /**
-     * @param array<int|string, string> $itemsHtml Each inventory item's chip HTML, keyed by inventory item ID.
+     * @param array<int|string, string> $itemsHtml Each line's item chip HTML, keyed by line UID.
      */
     public function itemsHtml(array $itemsHtml): static
     {
@@ -49,11 +56,21 @@ class PurchaseOrderDetails extends Control
     }
 
     /**
-     * @param list<array{label: string, value: string, disabled: bool}> $options The items that can be added.
+     * @param array<int|string, string> $itemLabels Each line's inventory item SKU, keyed by line UID, for the inputs' labels.
      */
-    public function options(array $options): static
+    public function itemLabels(array $itemLabels): static
     {
-        $this->options = $options;
+        $this->itemLabels = $itemLabels;
+
+        return $this;
+    }
+
+    /**
+     * @param list<int> $listedVariantIds The variants already listed, which can't be picked again.
+     */
+    public function listedVariantIds(array $listedVariantIds): static
+    {
+        $this->listedVariantIds = $listedVariantIds;
 
         return $this;
     }
@@ -76,7 +93,9 @@ class PurchaseOrderDetails extends Control
     {
         return [
             'itemsHtml' => $this->itemsHtml,
-            'options' => $this->options,
+            'itemLabels' => $this->itemLabels,
+            'listedVariantIds' => $this->listedVariantIds,
+            'variantType' => Variant::class,
             'currency' => $this->currency,
             'labels' => [
                 'item' => t('Inventory Item', category: 'commerce'),
@@ -85,8 +104,7 @@ class PurchaseOrderDetails extends Control
                 'unitCost' => t('Unit Cost', category: 'commerce'),
                 'lineTotal' => t('Total', category: 'commerce'),
                 'subtotal' => t('Subtotal', category: 'commerce'),
-                'add' => t('Add an item', category: 'commerce'),
-                'select' => t('Select an item', category: 'commerce'),
+                'add' => t('Add items', category: 'commerce'),
                 'remove' => t('Delete'),
             ],
         ];

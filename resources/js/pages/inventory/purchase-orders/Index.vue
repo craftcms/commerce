@@ -13,7 +13,7 @@
     indexUrl: string;
     newPurchaseOrderUrl: string | null;
     newPurchaseOrderLabel: string;
-    suppliersUrl: string;
+    suppliersUrl: string | null;
     suppliersLabel: string;
     sourceNavItems?: NavItem[];
     elementType?: string | null;
@@ -51,6 +51,7 @@
   <ElementIndexPage :route="route">
     <template #toolbar-actions>
       <CpButtonLink
+        v-if="suppliersUrl"
         :href="suppliersUrl"
         :inertia="false"
         variant="secondary"

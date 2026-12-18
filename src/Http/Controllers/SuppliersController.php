@@ -111,7 +111,7 @@ readonly class SuppliersController
                 ->options(app(Currencies::class)->getAllCurrenciesList())
                 ->placeholder(t('Store currency', category: 'commerce')))
                 ->width(FieldWidth::Quarter)
-                ->instructions(t('New purchase orders with this supplier use this currency.', category: 'commerce')),
+                ->instructions(t('The currency this supplier bills in.', category: 'commerce')),
             Field::make(t('Payment Terms', category: 'commerce'), Text::make('paymentTerms')->placeholder(t('e.g. Net 30', category: 'commerce')))
                 ->width(FieldWidth::Quarter),
             Field::make(t('Address', category: 'commerce'), Textarea::make('address')->rows(3)),

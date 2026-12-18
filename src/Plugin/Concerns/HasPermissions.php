@@ -61,13 +61,11 @@ trait HasPermissions
                 key: 'commerce-managePurchaseOrders',
                 label: t('Manage purchase orders', category: 'commerce'),
                 info: t('Allows creating, editing, ordering and closing purchase orders, and managing suppliers.', category: 'commerce'),
-                nested: new Collection([
-                    new Permission(
-                        key: 'commerce-receivePurchaseOrders',
-                        label: t('Receive purchase orders', category: 'commerce'),
-                        info: t('Allows accepting and rejecting delivered stock against a purchase order.', category: 'commerce'),
-                    ),
-                ]),
+            ),
+            new Permission(
+                key: 'commerce-receivePurchaseOrders',
+                label: t('Receive purchase orders', category: 'commerce'),
+                info: t('Allows accepting and rejecting delivered stock against a purchase order.', category: 'commerce'),
             ),
             new Permission(
                 key: 'commerce-manageStoreSettings',

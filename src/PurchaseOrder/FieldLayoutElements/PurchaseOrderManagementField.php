@@ -26,7 +26,6 @@ use CraftCms\Commerce\Helpers\Currency;
 use CraftCms\Commerce\Inventory\Data\InventoryLocation;
 use CraftCms\Commerce\Inventory\InventoryLocations;
 use CraftCms\Commerce\Payment\Currencies;
-use CraftCms\Commerce\Product\Variant\Elements\Variant;
 use CraftCms\Commerce\PurchaseOrder\Data\Supplier;
 use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use CraftCms\Commerce\PurchaseOrder\Suppliers;
@@ -108,6 +107,22 @@ class PurchaseOrderManagementField extends BaseNativeField
             );
         }
 
+        // The editor keeps the currency it shows when the supplier changes, so a mismatch is flagged instead
+        $currencyField = Field::make(
+            t('Currency', category: 'commerce'),
+            Choice::make('currency')
+                ->options(app(Currencies::class)->getAllCurrenciesList())
+                ->value($currency)
+                ->reactive(),
+        )->width(FieldWidth::Quarter)->required();
+
+        if ($supplier?->currency && $supplier->currency !== $purchaseOrder->currency) {
+            $currencyField->warning(t('{supplier} bills in {currency}.', [
+                'supplier' => $supplier->name,
+                'currency' => $supplier->currency,
+            ], category: 'commerce'));
+        }
+
         return Group::make($uid, [
             $supplierField,
             Field::make(
@@ -119,21 +134,15 @@ class PurchaseOrderManagementField extends BaseNativeField
                         ->all())
                     ->value($destinationLocationId !== null ? (string)$destinationLocationId : null),
             )->width(FieldWidth::Half)->required(),
-            Field::make(
-                t('Currency', category: 'commerce'),
-                Choice::make('currency')
-                    ->options(app(Currencies::class)->getAllCurrenciesList())
-                    ->value($currency)
-                    ->reactive(),
-            )->width(FieldWidth::Quarter)->required(),
+            $currencyField,
             Field::make(
                 t('Reference', category: 'commerce'),
                 Text::make('reference')->value($purchaseOrder->reference),
             )->width(FieldWidth::Quarter)->instructions(t('Your purchase order number.', category: 'commerce')),
             Field::make(
                 t('Payment Terms', category: 'commerce'),
-                Text::make('paymentTerms')->value($purchaseOrder->paymentTerms ?? $supplier?->paymentTerms)
-                    ->placeholder(t('e.g. Net 30', category: 'commerce')),
+                Text::make('paymentTerms')->value($purchaseOrder->paymentTerms)
+                    ->placeholder($supplier?->paymentTerms ?: t('e.g. Net 30', category: 'commerce')),
             )->width(FieldWidth::Half),
             ...$deliveryFields,
             Field::make(
@@ -141,7 +150,8 @@ class PurchaseOrderManagementField extends BaseNativeField
                 PurchaseOrderDetails::make('details')
                     ->value(self::detailsValue($purchaseOrder))
                     ->itemsHtml(self::detailsItemsHtml($purchaseOrder))
-                    ->options(self::inventoryItemOptions())
+                    ->itemLabels(self::detailsItemLabels($purchaseOrder))
+                    ->listedVariantIds(self::listedVariantIds($purchaseOrder))
                     ->currency($currency)
                     ->reactive(),
             )->required(),
@@ -216,7 +226,8 @@ class PurchaseOrderManagementField extends BaseNativeField
         $value = [];
 
         foreach ($purchaseOrder->getDetails() as $detail) {
-            $uid = $detail->uid ?? (string)Str::uuid();
+            // The chips and labels are keyed by UID too, so they follow a line the editor added
+            $uid = $detail->uid ??= (string)Str::uuid();
             $value[$uid] = [
                 'id' => $detail->id,
                 'uid' => $uid,
@@ -230,14 +241,14 @@ class PurchaseOrderManagementField extends BaseNativeField
         return $value;
     }
 
-    /** @return array<int, string> */
+    /** @return array<string, string> Each line's item chip HTML, keyed by line UID */
     private static function detailsItemsHtml(PurchaseOrder $purchaseOrder): array
     {
         $html = [];
 
         foreach ($purchaseOrder->getDetails() as $detail) {
             $purchasable = $detail->getInventoryItem()?->getPurchasable();
-            $html[$detail->inventoryItemId] = $purchasable
+            $html[(string)$detail->uid] = $purchasable
                 ? app(ElementHtml::class)->elementChipHtml($purchasable)
                 : e($detail->inventoryItemDescription);
         }
@@ -245,31 +256,30 @@ class PurchaseOrderManagementField extends BaseNativeField
         return $html;
     }
 
-    /**
-     * Every variant's inventory item, by SKU. Unlike a transfer, a purchase order brings in new stock, so
-     * items with none on hand can be ordered.
-     *
-     * @return list<array{label: string, value: string, disabled: bool}>
-     */
-    private static function inventoryItemOptions(): array
+    /** @return array<string, string> Each line's inventory item SKU, keyed by line UID */
+    private static function detailsItemLabels(PurchaseOrder $purchaseOrder): array
     {
-        $options = [];
+        $labels = [];
 
-        foreach (Variant::find()->status(null)->all() as $variant) {
-            if (!$variant->inventoryItemId) {
-                continue;
-            }
-
-            $options[] = [
-                'label' => $variant->getSku() . ($variant->title ? ' – ' . $variant->title : ''),
-                'value' => (string)$variant->inventoryItemId,
-                'disabled' => false,
-            ];
+        foreach ($purchaseOrder->getDetails() as $detail) {
+            $labels[(string)$detail->uid] = $detail->getInventoryItem()?->getSku() ?: $detail->inventoryItemDescription;
         }
 
-        usort($options, fn(array $a, array $b) => strnatcasecmp($a['label'], $b['label']));
+        return $labels;
+    }
 
-        return $options;
+    /** @return list<int> The variants already listed, which can't be added again */
+    private static function listedVariantIds(PurchaseOrder $purchaseOrder): array
+    {
+        $ids = [];
+
+        foreach ($purchaseOrder->getDetails() as $detail) {
+            if ($inventoryItem = $detail->getInventoryItem()) {
+                $ids[] = $inventoryItem->purchasableId;
+            }
+        }
+
+        return $ids;
     }
 
     public static function renderStaticFieldHtml(PurchaseOrder $purchaseOrder): string

@@ -207,8 +207,10 @@ Route::middleware(['auth', 'can:accessPlugin-commerce'])->group(function () {
     Route::middleware('can:commerce-manageInventoryTransfers')
         ->get('commerce/inventory/transfers', [TransfersController::class, 'index']);
 
+    // Open to users who manage or receive purchase orders; the policy decides what each can do
+    Route::get('commerce/inventory/purchase-orders', [PurchaseOrdersController::class, 'index']);
+
     Route::middleware('can:commerce-managePurchaseOrders')->group(function () {
-        Route::get('commerce/inventory/purchase-orders', [PurchaseOrdersController::class, 'index']);
         Route::get('commerce/inventory/purchase-orders/suppliers', [SuppliersController::class, 'index']);
         Route::get('commerce/inventory/purchase-orders/suppliers/new', [SuppliersController::class, 'create']);
         Route::get('commerce/inventory/purchase-orders/suppliers/{supplierId}', [SuppliersController::class, 'edit'])->whereNumber('supplierId');

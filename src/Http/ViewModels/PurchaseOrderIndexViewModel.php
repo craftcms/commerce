@@ -12,6 +12,7 @@ use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use Illuminate\Support\Facades\Gate;
 use Override;
 
+use function CraftCms\Cms\currentUserElement;
 use function CraftCms\Cms\t;
 
 /**
@@ -44,8 +45,12 @@ class PurchaseOrderIndexViewModel extends ContentIndexViewModel
         return t('New purchase order', category: 'commerce');
     }
 
-    public function suppliersUrl(): string
+    public function suppliersUrl(): ?string
     {
+        if (!currentUserElement()?->can('commerce-managePurchaseOrders')) {
+            return null;
+        }
+
         return Url::cpUrl('commerce/inventory/purchase-orders/suppliers');
     }
 

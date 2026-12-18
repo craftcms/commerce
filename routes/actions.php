@@ -270,11 +270,15 @@ Route::middleware(['auth', 'can:commerce-managePurchaseOrders'])->group(function
     Route::get('purchase-orders/create', [PurchaseOrdersController::class, 'create']);
     Route::post('purchase-orders/mark-as-ordered', [PurchaseOrdersController::class, 'markAsOrdered']);
     Route::post('purchase-orders/close', [PurchaseOrdersController::class, 'close']);
-    Route::get('purchase-orders/prepare-receive-modal', [PurchaseOrdersController::class, 'prepareReceiveModal']);
-    Route::post('purchase-orders/receive', [PurchaseOrdersController::class, 'receive']);
 
     Route::post('suppliers/save', [SuppliersController::class, 'store']);
     Route::match(['post', 'delete'], 'suppliers/delete', [SuppliersController::class, 'destroy']);
+});
+
+// Receiving has its own permission, which the purchase order policy checks
+Route::middleware(['auth', 'can:commerce-receivePurchaseOrders'])->group(function() {
+    Route::get('purchase-orders/prepare-receive-modal', [PurchaseOrdersController::class, 'prepareReceiveModal']);
+    Route::post('purchase-orders/receive', [PurchaseOrdersController::class, 'receive']);
 });
 
 Route::middleware(['auth', 'can:accessPlugin-commerce', RequireAdmin::class])->group(function() {

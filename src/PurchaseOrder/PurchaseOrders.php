@@ -125,6 +125,8 @@ class PurchaseOrders
 
         $purchaseOrder->setPurchaseOrderStatus(PurchaseOrderStatusType::ORDERED);
         $purchaseOrder->dateOrdered = now();
+        // The editor shows the supplier's terms when none were entered, so the order is sent with them
+        $purchaseOrder->paymentTerms = $purchaseOrder->paymentTerms ?: $purchaseOrder->getSupplier()?->paymentTerms;
 
         $saved = DB::transaction(function() use ($purchaseOrder): bool {
             // Validate as a complete order whatever scenario the element was last saved in, so a blank draft can't be sent
@@ -254,7 +256,7 @@ class PurchaseOrders
             }
         }
 
-        $purchaseOrder->setDetails($details);
+        // The counters were updated on the purchase order's own detail objects, which it saves as they are
         $purchaseOrder->updatePurchaseOrderStatus();
 
         DB::transaction(function() use ($purchaseOrder, $movements, $updates): void {
