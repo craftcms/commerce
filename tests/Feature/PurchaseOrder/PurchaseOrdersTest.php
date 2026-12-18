@@ -10,6 +10,7 @@ use CraftCms\Cms\Support\Facades\Elements;
 use CraftCms\Cms\Support\Url;
 use CraftCms\Cms\User\Elements\User;
 use CraftCms\Commerce\Database\Table;
+use CraftCms\Commerce\Inventory\Data\DeactivateInventoryLocation;
 use CraftCms\Commerce\Inventory\Data\InventoryLocation;
 use CraftCms\Commerce\Inventory\Inventory;
 use CraftCms\Commerce\Inventory\InventoryLocations;
@@ -695,4 +696,38 @@ test('ordering with a copy loaded before the order was sent does nothing', funct
 
     expect(app(PurchaseOrders::class)->markAsOrdered($stale))->toBeFalse()
         ->and(purchaseOrderStock($this->hoodieVariant, $this->warehouse, 'incoming'))->toBe(4);
+});
+
+test('ordering with a copy loaded before another edit sends the saved draft', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 4],
+    ]);
+    $stale = reloadPurchaseOrder($purchaseOrder);
+    $stale->getDetails();
+
+    $edited = reloadPurchaseOrder($purchaseOrder);
+    $detail = $edited->getDetails()[0];
+    $detail->quantity = 9;
+    $edited->setDetails([$detail]);
+    Elements::saveElement($edited);
+
+    expect(app(PurchaseOrders::class)->markAsOrdered($stale))->toBeTrue()
+        ->and(purchaseOrderStock($this->hoodieVariant, $this->warehouse, 'incoming'))->toBe(9)
+        ->and(reloadPurchaseOrder($purchaseOrder)->getDetails()[0]->quantity)->toBe(9);
+});
+
+test('a location with stock incoming for a trashed variant can’t be deactivated', function() {
+    $other = createPurchaseOrderLocation('overflow');
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $other, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 3],
+    ]);
+    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+    Elements::deleteElement($this->hoodieVariant);
+
+    $deactivate = new DeactivateInventoryLocation([
+        'inventoryLocation' => $other,
+        'destinationInventoryLocation' => $this->warehouse,
+    ]);
+
+    expect($deactivate->hasOutStandingIncomingStock())->toBeTrue();
 });

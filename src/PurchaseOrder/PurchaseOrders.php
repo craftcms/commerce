@@ -120,14 +120,27 @@ class PurchaseOrders
     public function markAsOrdered(PurchaseOrder $purchaseOrder): bool
     {
         return DB::transaction(function() use ($purchaseOrder): bool {
-            // The stored status decides, so a copy loaded before another request ordered it can't order it again
-            $stored = $this->lockStoredPurchaseOrder($purchaseOrder);
+            // Order the stored draft, so a copy loaded before another request ordered or edited it can't send
+            // stale values. Its outcome is copied back to the given copy.
+            $stored = $this->lockAndReload($purchaseOrder);
 
-            if (!$purchaseOrder->isDraft() || ($stored !== null && $stored->purchaseOrderStatus !== PurchaseOrderStatusType::DRAFT->value)) {
+            if (!$stored->isDraft()) {
                 return false;
             }
 
-            return $this->markLockedAsOrdered($purchaseOrder);
+            $ordered = $this->markLockedAsOrdered($stored);
+
+            if ($stored !== $purchaseOrder) {
+                $purchaseOrder->errors()->merge($stored->errors());
+
+                if ($ordered) {
+                    $purchaseOrder->setPurchaseOrderStatus($stored->getPurchaseOrderStatus());
+                    $purchaseOrder->dateOrdered = $stored->dateOrdered;
+                    $purchaseOrder->paymentTerms = $stored->paymentTerms;
+                }
+            }
+
+            return $ordered;
         });
     }
 
