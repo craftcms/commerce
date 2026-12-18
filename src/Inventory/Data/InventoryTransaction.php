@@ -29,6 +29,8 @@ class InventoryTransaction extends Component
 
     public ?int $transferId = null;
 
+    public ?int $purchaseOrderId = null;
+
     public string $movementHash = '';
 
     public string $note = '';

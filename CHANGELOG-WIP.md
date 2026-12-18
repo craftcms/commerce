@@ -1112,6 +1112,32 @@
 - Removed the `commerce/transfers/render-management` and `commerce/transfers/receive-transfer-screen` actions.
 - Removed the `commerce/transfers/save-settings` action. `commerce/settings/save-transfer-settings` should be used instead.
 
+### Purchase Orders
+
+- Added purchase orders, which order stock from a supplier and add received stock to an inventory location.
+- Added the Inventory → Purchase Orders and Suppliers screens.
+- Added the “Manage purchase orders” and “Receive purchase orders” permissions.
+- Added `CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder`.
+- Added `CraftCms\Commerce\PurchaseOrder\Queries\PurchaseOrderQuery`.
+- Added `CraftCms\Commerce\PurchaseOrder\Conditions\PurchaseOrderCondition`.
+- Added `CraftCms\Commerce\PurchaseOrder\FieldLayoutElements\PurchaseOrderManagementField`.
+- Added `CraftCms\Commerce\PurchaseOrder\PurchaseOrders`.
+- Added `CraftCms\Commerce\PurchaseOrder\Suppliers`.
+- Added `CraftCms\Commerce\PurchaseOrder\Data\PurchaseOrderDetail`.
+- Added `CraftCms\Commerce\PurchaseOrder\Data\Supplier`.
+- Added `CraftCms\Commerce\PurchaseOrder\Enums\PurchaseOrderStatusType`.
+- Added `CraftCms\Commerce\PurchaseOrder\Models\PurchaseOrder`.
+- Added `CraftCms\Commerce\PurchaseOrder\Models\PurchaseOrderDetail`.
+- Added `CraftCms\Commerce\PurchaseOrder\Models\Supplier`.
+- Added `CraftCms\Commerce\PurchaseOrder\Policies\PurchaseOrderPolicy`.
+- Added `CraftCms\Commerce\PurchaseOrder\Validation\PurchaseOrderRules`.
+- Added `CraftCms\Commerce\Ui\Controls\PurchaseOrderDetails`.
+
+#### Controllers
+
+- Added `CraftCms\Commerce\Http\Controllers\PurchaseOrdersController`.
+- Added `CraftCms\Commerce\Http\Controllers\SuppliersController`.
+
 ### Users
 
 - Removed `craft\commerce\controllers\UsersController`. `CraftCms\Commerce\Http\Controllers\Users\UsersController` should be used instead.

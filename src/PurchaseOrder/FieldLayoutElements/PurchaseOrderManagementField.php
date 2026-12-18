@@ -1,0 +1,344 @@
+<?php
+
+declare(strict_types=1);
+
+namespace CraftCms\Commerce\PurchaseOrder\FieldLayoutElements;
+
+use CraftCms\Cms\Cp\Html\ElementHtml;
+use CraftCms\Cms\Element\Contracts\ElementInterface;
+use CraftCms\Cms\FieldLayout\FieldLayoutElementContext;
+use CraftCms\Cms\FieldLayout\LayoutElements\BaseNativeField;
+use CraftCms\Cms\Support\Html;
+use CraftCms\Cms\Support\Str;
+use CraftCms\Cms\Support\Url;
+use CraftCms\Cms\Ui\Contracts\Node;
+use CraftCms\Cms\Ui\Controls\Choice;
+use CraftCms\Cms\Ui\Controls\DateTime;
+use CraftCms\Cms\Ui\Controls\Money;
+use CraftCms\Cms\Ui\Controls\Text;
+use CraftCms\Cms\Ui\Controls\Textarea;
+use CraftCms\Cms\Ui\Enums\ControlMode;
+use CraftCms\Cms\Ui\Enums\FieldWidth;
+use CraftCms\Cms\Ui\Nodes\Field;
+use CraftCms\Cms\Ui\Nodes\Group;
+use CraftCms\Cms\Ui\Nodes\TemplateContent;
+use CraftCms\Commerce\Helpers\Currency;
+use CraftCms\Commerce\Inventory\Data\InventoryLocation;
+use CraftCms\Commerce\Inventory\InventoryLocations;
+use CraftCms\Commerce\Payment\Currencies;
+use CraftCms\Commerce\Product\Variant\Elements\Variant;
+use CraftCms\Commerce\PurchaseOrder\Data\Supplier;
+use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
+use CraftCms\Commerce\PurchaseOrder\Suppliers;
+use CraftCms\Commerce\Store\Stores;
+use CraftCms\Commerce\Ui\Controls\PurchaseOrderDetails;
+use DateTimeInterface;
+use InvalidArgumentException;
+use Override;
+
+use function CraftCms\Cms\t;
+
+/**
+ * Manages a purchase order from its field layout: the supplier, destination, costs and items while it's a
+ * draft, and its delivery details and receiving progress once it's been ordered.
+ */
+class PurchaseOrderManagementField extends BaseNativeField
+{
+    #[Override]
+    public bool $mandatory = true;
+
+    #[Override]
+    public ?string $label = '__blank__';
+
+    #[Override]
+    public bool $required = true;
+
+    #[Override]
+    public string $attribute = 'purchase-order-management';
+
+    #[Override]
+    public function uiNode(FieldLayoutElementContext $context): ?Node
+    {
+        $purchaseOrder = $context->element;
+
+        if (!$purchaseOrder instanceof PurchaseOrder) {
+            throw new InvalidArgumentException('PurchaseOrderManagementField can only be used in purchase order field layouts.');
+        }
+
+        $uid = $this->uid ?? $this->attribute;
+        $editable = $context->mode === ControlMode::Editable;
+
+        if (!$editable) {
+            return TemplateContent::make($uid, self::renderStaticFieldHtml($purchaseOrder))->trusted();
+        }
+
+        $deliveryFields = self::deliveryFields($purchaseOrder);
+
+        if (!$purchaseOrder->isDraft()) {
+            // Once ordered, only the delivery details can change; the items and costs are what was agreed.
+            return Group::make($uid, [
+                ...$deliveryFields,
+                // Generated here with every value escaped, so it can keep the item chips and table styles
+                TemplateContent::make("$uid-summary", self::renderStaticFieldHtml($purchaseOrder))->trusted(),
+            ]);
+        }
+
+        $suppliers = app(Suppliers::class)->getAllSuppliers();
+        $locations = app(InventoryLocations::class)->getAllInventoryLocations();
+        $supplier = $purchaseOrder->getSupplier();
+        $currency = $purchaseOrder->currency
+            ?? $supplier->currency
+            ?? app(Stores::class)->getPrimaryStore()?->getCurrency()?->getCode()
+            ?? 'USD';
+        $destinationLocationId = $purchaseOrder->destinationLocationId ?? $locations->first()?->id;
+
+        $supplierField = Field::make(
+            t('Supplier', category: 'commerce'),
+            Choice::make('supplierId')
+                ->options($suppliers->map(fn(Supplier $s) => ['label' => $s->name, 'value' => (string)$s->id])->values()->all())
+                ->placeholder(t('Select a supplier', category: 'commerce'))
+                ->value($purchaseOrder->supplierId !== null ? (string)$purchaseOrder->supplierId : null)
+                ->reactive(),
+        )->width(FieldWidth::Half)->required();
+
+        if ($suppliers->isEmpty()) {
+            $supplierField->warning(
+                t('There aren’t any suppliers yet.', category: 'commerce') . ' ' .
+                Html::a(t('Add a supplier', category: 'commerce'), Url::cpUrl('commerce/inventory/purchase-orders/suppliers/new'), ['class' => 'go']),
+            );
+        }
+
+        return Group::make($uid, [
+            $supplierField,
+            Field::make(
+                t('Destination', category: 'commerce'),
+                Choice::make('destinationLocationId')
+                    ->options($locations
+                        ->map(fn(InventoryLocation $location) => ['label' => $location->getUiLabel(), 'value' => (string)$location->id])
+                        ->values()
+                        ->all())
+                    ->value($destinationLocationId !== null ? (string)$destinationLocationId : null),
+            )->width(FieldWidth::Half)->required(),
+            Field::make(
+                t('Currency', category: 'commerce'),
+                Choice::make('currency')
+                    ->options(app(Currencies::class)->getAllCurrenciesList())
+                    ->value($currency)
+                    ->reactive(),
+            )->width(FieldWidth::Quarter)->required(),
+            Field::make(
+                t('Reference', category: 'commerce'),
+                Text::make('reference')->value($purchaseOrder->reference),
+            )->width(FieldWidth::Quarter)->instructions(t('Your purchase order number.', category: 'commerce')),
+            Field::make(
+                t('Payment Terms', category: 'commerce'),
+                Text::make('paymentTerms')->value($purchaseOrder->paymentTerms ?? $supplier?->paymentTerms)
+                    ->placeholder(t('e.g. Net 30', category: 'commerce')),
+            )->width(FieldWidth::Half),
+            ...$deliveryFields,
+            Field::make(
+                t('Items', category: 'commerce'),
+                PurchaseOrderDetails::make('details')
+                    ->value(self::detailsValue($purchaseOrder))
+                    ->itemsHtml(self::detailsItemsHtml($purchaseOrder))
+                    ->options(self::inventoryItemOptions())
+                    ->currency($currency)
+                    ->reactive(),
+            )->required(),
+            Field::make(
+                t('Shipping Cost', category: 'commerce'),
+                Money::make('shippingCost')->currency($currency)->value($purchaseOrder->shippingCost),
+            )->width(FieldWidth::Half),
+            Field::make(
+                t('Tax', category: 'commerce'),
+                Money::make('taxTotal')->currency($currency)->value($purchaseOrder->taxTotal),
+            )->width(FieldWidth::Half),
+        ]);
+    }
+
+    protected function inputHtml(?ElementInterface $element = null, bool $static = false): ?string
+    {
+        if (!$element instanceof PurchaseOrder) {
+            throw new InvalidArgumentException('PurchaseOrderManagementField can only be used in purchase order field layouts.');
+        }
+
+        return self::renderStaticFieldHtml($element);
+    }
+
+    /**
+     * Fields that stay editable after the order has been sent, since they describe the delivery.
+     *
+     * @return list<Node>
+     */
+    private static function deliveryFields(PurchaseOrder $purchaseOrder): array
+    {
+        $expected = $purchaseOrder->expectedDeliveryDate;
+
+        return [
+            Field::make(
+                t('Expected Delivery', category: 'commerce'),
+                DateTime::make('expectedDeliveryDate')->value(self::dateValue($expected)),
+            )->width(FieldWidth::Third),
+            Field::make(
+                t('Shipping Carrier', category: 'commerce'),
+                Text::make('shippingCarrier')->value($purchaseOrder->shippingCarrier),
+            )->width(FieldWidth::Third),
+            Field::make(
+                t('Tracking Number', category: 'commerce'),
+                Text::make('trackingNumber')->value($purchaseOrder->trackingNumber),
+            )->width(FieldWidth::Third),
+            Field::make(
+                t('Note to Supplier', category: 'commerce'),
+                Textarea::make('supplierNote')->rows(2)->value($purchaseOrder->supplierNote),
+            ),
+        ];
+    }
+
+    /** @return array{date: string, time: string, timezone: string}|array{} */
+    private static function dateValue(?DateTimeInterface $date): array
+    {
+        if ($date === null) {
+            return [];
+        }
+
+        return [
+            'date' => $date->format('Y-m-d'),
+            'time' => '',
+            'timezone' => $date->getTimezone()->getName(),
+        ];
+    }
+
+    /**
+     * @return array<string, array{id: ?int, uid: string, inventoryItemId: ?int, supplierSku: ?string, quantity: int, unitCost: float}>
+     */
+    private static function detailsValue(PurchaseOrder $purchaseOrder): array
+    {
+        $value = [];
+
+        foreach ($purchaseOrder->getDetails() as $detail) {
+            $uid = $detail->uid ?? (string)Str::uuid();
+            $value[$uid] = [
+                'id' => $detail->id,
+                'uid' => $uid,
+                'inventoryItemId' => $detail->inventoryItemId,
+                'supplierSku' => $detail->supplierSku,
+                'quantity' => $detail->quantity,
+                'unitCost' => $detail->unitCost,
+            ];
+        }
+
+        return $value;
+    }
+
+    /** @return array<int, string> */
+    private static function detailsItemsHtml(PurchaseOrder $purchaseOrder): array
+    {
+        $html = [];
+
+        foreach ($purchaseOrder->getDetails() as $detail) {
+            $purchasable = $detail->getInventoryItem()?->getPurchasable();
+            $html[$detail->inventoryItemId] = $purchasable
+                ? app(ElementHtml::class)->elementChipHtml($purchasable)
+                : e($detail->inventoryItemDescription);
+        }
+
+        return $html;
+    }
+
+    /**
+     * Every variant's inventory item, by SKU. Unlike a transfer, a purchase order brings in new stock, so
+     * items with none on hand can be ordered.
+     *
+     * @return list<array{label: string, value: string, disabled: bool}>
+     */
+    private static function inventoryItemOptions(): array
+    {
+        $options = [];
+
+        foreach (Variant::find()->status(null)->all() as $variant) {
+            if (!$variant->inventoryItemId) {
+                continue;
+            }
+
+            $options[] = [
+                'label' => $variant->getSku() . ($variant->title ? ' – ' . $variant->title : ''),
+                'value' => (string)$variant->inventoryItemId,
+                'disabled' => false,
+            ];
+        }
+
+        usort($options, fn(array $a, array $b) => strnatcasecmp($a['label'], $b['label']));
+
+        return $options;
+    }
+
+    public static function renderStaticFieldHtml(PurchaseOrder $purchaseOrder): string
+    {
+        $currency = $purchaseOrder->currency;
+        $money = fn(float $amount) => $currency ? Currency::formatAsCurrency($amount, $currency) : (string)$amount;
+
+        $supplier = $purchaseOrder->getSupplier();
+        $destination = $purchaseOrder->getDestinationLocation();
+        $summary = Html::tag('table',
+            Html::tag('thead', Html::tag('tr',
+                Html::tag('th', t('Supplier', category: 'commerce')) .
+                Html::tag('th', t('Destination', category: 'commerce')) .
+                Html::tag('th', t('Currency', category: 'commerce')) .
+                Html::tag('th', t('Payment Terms', category: 'commerce'))
+            )) .
+            Html::tag('tbody', Html::tag('tr',
+                Html::tag('td', Html::encode($supplier->name ?? '')) .
+                Html::tag('td', Html::encode($destination?->getUiLabel() ?? '')) .
+                Html::tag('td', Html::encode($currency ?? '')) .
+                Html::tag('td', Html::encode($purchaseOrder->paymentTerms ?? ''))
+            )),
+            ['class' => 'data fullwidth'],
+        );
+
+        $rows = '';
+        foreach ($purchaseOrder->getDetails() as $detail) {
+            $purchasable = $detail->getInventoryItem()?->getPurchasable();
+            $itemHtml = $purchasable
+                ? app(ElementHtml::class)->elementChipHtml($purchasable)
+                : Html::tag('span', Html::encode($detail->inventoryItemDescription));
+
+            $rows .= Html::tag('tr',
+                Html::tag('td', $itemHtml) .
+                Html::tag('td', Html::encode($detail->supplierSku ?? '')) .
+                Html::tag('td', $money($detail->unitCost), ['class' => 'rightalign']) .
+                Html::tag('td', (string)$detail->quantityAccepted, ['class' => 'rightalign']) .
+                Html::tag('td', (string)$detail->quantityRejected, ['class' => 'rightalign']) .
+                Html::tag('td', $detail->getReceived() . '/' . $detail->quantity, ['class' => 'rightalign']) .
+                Html::tag('td', $money($detail->getLineTotal()), ['class' => 'rightalign'])
+            );
+        }
+
+        $totalRow = fn(string $label, string $value) => Html::tag('tr',
+            Html::tag('td', '', ['colspan' => 5]) .
+            Html::tag('th', $label, ['class' => 'rightalign']) .
+            Html::tag('td', $value, ['class' => 'rightalign'])
+        );
+
+        $table = Html::tag('table',
+            Html::tag('thead', Html::tag('tr',
+                Html::tag('th', t('Inventory Item', category: 'commerce')) .
+                Html::tag('th', t('Supplier SKU', category: 'commerce')) .
+                Html::tag('th', t('Unit Cost', category: 'commerce'), ['class' => 'rightalign']) .
+                Html::tag('th', t('Accepted', category: 'commerce'), ['class' => 'rightalign']) .
+                Html::tag('th', t('Rejected', category: 'commerce'), ['class' => 'rightalign']) .
+                Html::tag('th', t('Received', category: 'commerce'), ['class' => 'rightalign']) .
+                Html::tag('th', t('Total', category: 'commerce'), ['class' => 'rightalign'])
+            )) .
+            Html::tag('tbody',
+                $rows .
+                $totalRow(t('Subtotal', category: 'commerce'), $money($purchaseOrder->getSubtotal())) .
+                $totalRow(t('Shipping', category: 'commerce'), $money($purchaseOrder->shippingCost)) .
+                $totalRow(t('Tax', category: 'commerce'), $money($purchaseOrder->taxTotal)) .
+                $totalRow(t('Total', category: 'commerce'), Html::tag('strong', $money($purchaseOrder->getTotal())))
+            ),
+            ['class' => 'data fullwidth'],
+        );
+
+        return $summary . Html::tag('hr') . $table;
+    }
+}

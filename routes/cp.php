@@ -21,6 +21,8 @@ use CraftCms\Commerce\Http\Controllers\StoreManagement\PaymentCurrenciesControll
 use CraftCms\Commerce\Http\Controllers\Settings\PdfsController;
 use CraftCms\Commerce\Http\Controllers\CreateProductController;
 use CraftCms\Commerce\Http\Controllers\ProductsController;
+use CraftCms\Commerce\Http\Controllers\PurchaseOrdersController;
+use CraftCms\Commerce\Http\Controllers\SuppliersController;
 use CraftCms\Commerce\Http\Controllers\Settings\ProductTypesController;
 use CraftCms\Commerce\Http\Controllers\StoreManagement\SalesController;
 use CraftCms\Commerce\Http\Controllers\StoreManagement\ShippingCategoriesController;
@@ -104,6 +106,7 @@ Route::middleware(['auth', 'can:accessPlugin-commerce'])->group(function () {
     Route::get('commerce/products/{productTypeHandle}/{id}{slug?}', EditElementController::class)->where($idSlugParams);
     Route::get('commerce/variants/{id}{slug?}', EditElementController::class)->where($idSlugParams);
     Route::get('commerce/inventory/transfers/{id}{slug?}', EditElementController::class)->where($idSlugParams);
+    Route::get('commerce/inventory/purchase-orders/{id}{slug?}', EditElementController::class)->where($idSlugParams);
 
     Route::get('commerce/products/{productTypeHandle?}', [ProductsController::class, 'index']);
     Route::get('commerce/variants/{productTypeHandle?}', [VariantsController::class, 'index']);
@@ -203,6 +206,13 @@ Route::middleware(['auth', 'can:accessPlugin-commerce'])->group(function () {
 
     Route::middleware('can:commerce-manageInventoryTransfers')
         ->get('commerce/inventory/transfers', [TransfersController::class, 'index']);
+
+    Route::middleware('can:commerce-managePurchaseOrders')->group(function () {
+        Route::get('commerce/inventory/purchase-orders', [PurchaseOrdersController::class, 'index']);
+        Route::get('commerce/inventory/purchase-orders/suppliers', [SuppliersController::class, 'index']);
+        Route::get('commerce/inventory/purchase-orders/suppliers/new', [SuppliersController::class, 'create']);
+        Route::get('commerce/inventory/purchase-orders/suppliers/{supplierId}', [SuppliersController::class, 'edit'])->whereNumber('supplierId');
+    });
 });
 
 // The Commerce screen on the Edit User screen — permission is enforced inline via the

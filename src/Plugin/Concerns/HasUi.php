@@ -7,6 +7,7 @@ namespace CraftCms\Commerce\Plugin\Concerns;
 use CraftCms\Cms\Ui\UiControlTypes;
 use CraftCms\Cms\Ui\UiNodeTypes;
 use CraftCms\Commerce\Plugin;
+use CraftCms\Commerce\Ui\Controls\PurchaseOrderDetails;
 use CraftCms\Commerce\Ui\Controls\SiteStores;
 use CraftCms\Commerce\Ui\Controls\TransferDetails;
 use CraftCms\Commerce\Ui\Controls\TransferReceive;
@@ -27,5 +28,6 @@ trait HasUi
         app(UiControlTypes::class)->register(SiteStores::class);
         app(UiControlTypes::class)->register(TransferDetails::class);
         app(UiControlTypes::class)->register(TransferReceive::class);
+        app(UiControlTypes::class)->register(PurchaseOrderDetails::class);
     }
 }
