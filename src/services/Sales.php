@@ -864,7 +864,7 @@ class Sales extends Component
         // Sales that match the purchasable for any customer, in order. Copies are matched so group checks are skipped.
         $matchedSales = [];
         foreach ($this->_getAllEnabledSales() as $sale) {
-            if (!$sale->allCategories && !array_intersect_key($relatedIdsBySale[$sale->id], $relationSourceIds)) {
+            if (!$sale->allCategories && !array_intersect_key($relatedIdsBySale[$sale->id] ?? [], $relationSourceIds)) {
                 continue;
             }
 
@@ -889,7 +889,8 @@ class Sales extends Component
                     }
                 }
             }
-            $salePrice = $appliedSales ? $this->_getSalePriceFromSales($basePrice, $appliedSales) : $basePrice;
+            // Purchasables ignore a sale price above the base price
+            $salePrice = $appliedSales ? min($this->_getSalePriceFromSales($basePrice, $appliedSales), $basePrice) : $basePrice;
 
             $rulePrices = [$basePrice];
             if ($purchasable->basePromotionalPrice !== null) {
@@ -912,9 +913,10 @@ class Sales extends Component
                     $rulePrices[] = $rule->getRulePriceFromPrice($basePrice);
                 }
             }
-            $rulePrice = min($rulePrices);
+            // Sale prices are rounded to the store currency, so compare rule prices at the same precision
+            $rulePrice = CurrencyHelper::round(min($rulePrices));
 
-            if (abs($salePrice - $rulePrice) < 0.005) {
+            if ($salePrice == $rulePrice) {
                 continue;
             }
 

@@ -96,7 +96,13 @@ class SalesController extends Controller
         try {
             $sales->convertToCatalogPricingRules($conversions);
         } catch (\Throwable $e) {
-            $this->stderr('Nothing was converted: ' . $e->getMessage() . PHP_EOL, Console::FG_RED);
+            // The sales are only gone if the transaction committed and queuing the price rebuild failed afterward
+            if ($sales->getAllSales() === []) {
+                $this->stderr('Converted the sales, but couldn’t queue the catalog price rebuild: ' . $e->getMessage() . PHP_EOL, Console::FG_RED);
+                $this->stderr('Run `php craft commerce/pricing-catalog/generate` to rebuild the prices.' . PHP_EOL, Console::FG_RED);
+            } else {
+                $this->stderr('Nothing was converted: ' . $e->getMessage() . PHP_EOL, Console::FG_RED);
+            }
             return ExitCode::UNSPECIFIED_ERROR;
         }
 

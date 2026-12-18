@@ -286,6 +286,26 @@ class SaleConversionTest extends Unit
         self::assertEqualsCanonicalizing([$categorySale->id, $purchasableSale->id], $differences[0]['saleIds']);
     }
 
+    public function testReportSkipsCategorySalesWithNoCategories(): void
+    {
+        $radHood = Variant::find()->sku('rad-hood')->one();
+        $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.5, 'allPurchasables' => true, 'allCategories' => false]);
+        $this->_createSale(['apply' => SaleRecord::APPLY_BY_PERCENT, 'applyAmount' => -0.1, 'purchasableIds' => [$radHood->id]]);
+        $sales = Plugin::getInstance()->getSales();
+
+        self::assertSame([], $sales->getConversionPriceDifferences($sales->getCatalogPricingRuleConversions()));
+    }
+
+    public function testReportIgnoresSalePricesAboveTheBasePrice(): void
+    {
+        $radHood = Variant::find()->sku('rad-hood')->one();
+        $this->_createSale(['apply' => SaleRecord::APPLY_TO_FLAT, 'applyAmount' => -($radHood->basePrice + 10), 'purchasableIds' => [$radHood->id]]);
+        $sales = Plugin::getInstance()->getSales();
+
+        // Shoppers pay the base price before and after
+        self::assertSame([], $sales->getConversionPriceDifferences($sales->getCatalogPricingRuleConversions()));
+    }
+
     public function testReportComparesGroupSalesPerGroup(): void
     {
         $radHood = Variant::find()->sku('rad-hood')->one();
