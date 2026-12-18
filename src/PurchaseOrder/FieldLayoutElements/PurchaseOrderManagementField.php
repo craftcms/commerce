@@ -68,7 +68,7 @@ class PurchaseOrderManagementField extends BaseNativeField
         $editable = $context->mode === ControlMode::Editable;
 
         if (!$editable) {
-            return TemplateContent::make($uid, self::renderStaticFieldHtml($purchaseOrder))->trusted();
+            return TemplateContent::make($uid, self::renderStaticFieldHtml($purchaseOrder, includeDelivery: true))->trusted();
         }
 
         $deliveryFields = self::deliveryFields($purchaseOrder);
@@ -172,7 +172,7 @@ class PurchaseOrderManagementField extends BaseNativeField
             throw new InvalidArgumentException('PurchaseOrderManagementField can only be used in purchase order field layouts.');
         }
 
-        return self::renderStaticFieldHtml($element);
+        return self::renderStaticFieldHtml($element, includeDelivery: true);
     }
 
     /**
@@ -282,7 +282,10 @@ class PurchaseOrderManagementField extends BaseNativeField
         return $ids;
     }
 
-    public static function renderStaticFieldHtml(PurchaseOrder $purchaseOrder): string
+    /**
+     * @param bool $includeDelivery Whether to show the delivery details, for users who can't edit them, such as receivers.
+     */
+    public static function renderStaticFieldHtml(PurchaseOrder $purchaseOrder, bool $includeDelivery = false): string
     {
         $currency = $purchaseOrder->currency;
         $money = fn(float $amount) => $currency ? Currency::formatAsCurrency($amount, $currency) : (string)$amount;
@@ -349,6 +352,26 @@ class PurchaseOrderManagementField extends BaseNativeField
             ['class' => 'data fullwidth'],
         );
 
-        return $summary . Html::tag('hr') . $table;
+        $delivery = '';
+        if ($includeDelivery) {
+            $expected = $purchaseOrder->expectedDeliveryDate;
+            $delivery = Html::tag('table',
+                Html::tag('thead', Html::tag('tr',
+                    Html::tag('th', t('Expected Delivery', category: 'commerce')) .
+                    Html::tag('th', t('Shipping Carrier', category: 'commerce')) .
+                    Html::tag('th', t('Tracking Number', category: 'commerce')) .
+                    Html::tag('th', t('Note to Supplier', category: 'commerce'))
+                )) .
+                Html::tag('tbody', Html::tag('tr',
+                    Html::tag('td', Html::encode($expected?->format('Y-m-d') ?? '')) .
+                    Html::tag('td', Html::encode($purchaseOrder->shippingCarrier ?? '')) .
+                    Html::tag('td', Html::encode($purchaseOrder->trackingNumber ?? '')) .
+                    Html::tag('td', Html::encode($purchaseOrder->supplierNote ?? ''))
+                )),
+                ['class' => 'data fullwidth'],
+            ) . Html::tag('hr');
+        }
+
+        return $summary . Html::tag('hr') . $delivery . $table;
     }
 }

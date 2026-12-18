@@ -17,6 +17,7 @@ use CraftCms\Commerce\Product\Variant\Elements\Variant;
 use CraftCms\Commerce\PurchaseOrder\Data\Supplier;
 use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use CraftCms\Commerce\PurchaseOrder\Enums\PurchaseOrderStatusType;
+use CraftCms\Commerce\PurchaseOrder\FieldLayoutElements\PurchaseOrderManagementField;
 use CraftCms\Commerce\PurchaseOrder\PurchaseOrders;
 use CraftCms\Commerce\PurchaseOrder\Suppliers;
 use CraftCms\Commerce\Tests\Support\ProductConditionsFixture;
@@ -636,4 +637,31 @@ test('a destination’s deactivation keeps its purchase orders but stops new one
     expect($saved->getDestinationLocation()?->id)->toBe($other->id)
         ->and(Elements::saveElement($saved))->toBeTrue()
         ->and(app(PurchaseOrders::class)->markAsOrdered(reloadPurchaseOrder($draft)))->toBeFalse();
+});
+
+test('the read-only summary shows the delivery details', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 1],
+    ]);
+    $purchaseOrder->trackingNumber = '1Z999';
+    $purchaseOrder->shippingCarrier = 'DHL';
+
+    $html = PurchaseOrderManagementField::renderStaticFieldHtml($purchaseOrder, includeDelivery: true);
+
+    expect($html)->toContain('1Z999')->toContain('DHL')
+        ->and(PurchaseOrderManagementField::renderStaticFieldHtml($purchaseOrder))->not->toContain('1Z999');
+});
+
+test('suppliers with open purchase orders are found in one query', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 1],
+    ]);
+    $other = createSupplier('Other Supplier');
+
+    expect(app(Suppliers::class)->getSupplierIdsWithOpenPurchaseOrders())->toBe([]);
+
+    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+
+    expect(app(Suppliers::class)->getSupplierIdsWithOpenPurchaseOrders())->toBe([$this->supplier->id])
+        ->not->toContain($other->id);
 });

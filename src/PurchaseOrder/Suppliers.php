@@ -103,6 +103,22 @@ class Suppliers
     }
 
     /**
+     * The IDs of suppliers with purchase orders that are still waiting on a delivery, in one query.
+     *
+     * @return list<int>
+     */
+    public function getSupplierIdsWithOpenPurchaseOrders(): array
+    {
+        return DB::table(Table::PURCHASEORDERS)
+            ->whereIn('purchaseOrderStatus', [PurchaseOrderStatusType::ORDERED->value, PurchaseOrderStatusType::PARTIAL->value])
+            ->whereNotNull('supplierId')
+            ->distinct()
+            ->pluck('supplierId')
+            ->map(fn($id) => (int)$id)
+            ->all();
+    }
+
+    /**
      * Whether the supplier has purchase orders that are still waiting on a delivery.
      */
     public function hasOpenPurchaseOrders(int $supplierId): bool

@@ -40,12 +40,13 @@ readonly class SuppliersController
     public function index(): CpScreenResponse
     {
         $suppliers = app(Suppliers::class);
+        $withOpenOrders = array_flip($suppliers->getSupplierIdsWithOpenPurchaseOrders());
 
         $rows = $suppliers->getAllSuppliers()->map(fn(Supplier $supplier) => [
             'id' => $supplier->id,
             '_sort' => ['name' => $supplier->name],
             '_search' => implode(' ', array_filter([$supplier->name, $supplier->contactName, $supplier->email])),
-            '_deletable' => !$suppliers->hasOpenPurchaseOrders($supplier->id),
+            '_deletable' => !isset($withOpenOrders[$supplier->id]),
             'name' => ['html' => Html::a(Html::encode($supplier->name), $supplier->getCpEditUrl(), ['class' => 'cell-bold'])],
             'contactName' => $supplier->contactName ?? '',
             'email' => $supplier->email ?? '',
