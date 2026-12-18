@@ -400,7 +400,8 @@ class CartsTest extends Unit
 
     /**
      * A copy of the cart that another request loaded before the customer logged in must not put the old number back.
-     * Completing that copy, or recording its payment, keeps the new number, since the payment may already have been taken.
+     * Recording a payment on that copy keeps the new number, since the payment has already been taken. Completing it
+     * without a payment, as checkout without payment does, is rejected.
      *
      * @dataProvider staleCopyOfRestoredCartDataProvider
      */
@@ -432,8 +433,13 @@ class CartsTest extends Unit
             self::assertNotEquals($oldNumber, $newNumber);
 
             if ($action === 'complete') {
-                self::assertTrue($guestCopy->markAsComplete());
-                self::assertSame($newNumber, $guestCopy->number);
+                // Checkout without payment has no payment to keep, so it's rejected like any other stale save
+                try {
+                    $guestCopy->markAsComplete();
+                    self::fail('Expected an OrderCompletedException.');
+                } catch (OrderCompletedException) {
+                }
+                self::assertFalse(Order::find()->id($order->id)->status(null)->one()->isCompleted);
             } elseif ($action === 'pay') {
                 // Payments save the order before completing it
                 $guestCopy->updateOrderPaidInformation();
@@ -458,7 +464,7 @@ class CartsTest extends Unit
     {
         return [
             'saving' => ['save'],
-            'completing' => ['complete'],
+            'completing without payment' => ['complete'],
             'recording a payment' => ['pay'],
         ];
     }

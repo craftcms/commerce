@@ -2396,7 +2396,9 @@ class Order extends Element implements HasStoreInterface
 
             // Saving a copy that still has the old number would put it back, and with it the access of whoever knew it
             if (!$isNew && ($currentNumber = $this->_numberChangedByAnotherRequest()) !== null) {
-                if (!$this->isCompleted && !$this->_savingPayment) {
+                // Checkout without payment also completes orders, so completing only keeps the order when it has a payment
+                $hasPayment = $this->getTeller()->greaterThan($this->getTeller()->add($this->getTotalAuthorized(), $this->getTotalPaid()), 0);
+                if (!$this->_savingPayment && !($this->isCompleted && $hasPayment)) {
                     Craft::warning("Refusing to save a stale copy of order $this->number that was renumbered during the save.", __METHOD__);
                     throw new OrderCompletedException("Order $this->number was renumbered by another request.");
                 }
