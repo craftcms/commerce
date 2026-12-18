@@ -1114,7 +1114,7 @@
 
 ### Purchase Orders
 
-- Added purchase orders, which order stock from a supplier and add received stock to an inventory location.
+- Added purchase orders, which order stock from a supplier and add received stock to an inventory location. ([#4530](https://github.com/craftcms/commerce/pull/4530))
 - Added the Inventory → Purchase Orders and Suppliers screens.
 - Added the “Manage purchase orders” and “Receive purchase orders” permissions.
 - Added `CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder`.
