@@ -116,9 +116,9 @@ class PaymentsTest extends Unit
             'refundableAmountForTransaction' => 40.6,
         ]);
 
-        // _refund() rounds the amount with the transaction's currency, so 40.6 would become a 41 refund
+        // _refund() rounds the amount in the payment currency, so 40.6 would become a 41 refund
         $transaction = $this->_refundableTransaction();
-        $transaction->currency = 'JPY';
+        $transaction->paymentCurrency = 'JPY';
 
         try {
             Plugin::getInstance()->getPayments()->refundTransaction($transaction, 40.6);
@@ -141,6 +141,23 @@ class PaymentsTest extends Unit
         } catch (RefundException $exception) {
             // The test transaction has no gateway, so the refund fails after the remaining amount check passes
             self::assertNotSame(Craft::t('commerce', 'Can not refund amount greater than the remaining amount'), $exception->getMessage());
+        }
+
+        self::assertFalse(Craft::$app->getMutex()->isAcquired('commerceRefundTransaction:999999'));
+    }
+
+    public function testRefundTransactionRejectsAnAmountThatRoundsToZero(): void
+    {
+        $this->tester->mockMethods(Plugin::getInstance(), 'transactions', [
+            'refundableAmountForTransaction' => 100.0,
+        ]);
+
+        // _refund() treats zero as the full amount, so this would refund everything once rounded
+        try {
+            Plugin::getInstance()->getPayments()->refundTransaction($this->_refundableTransaction(), 0.004);
+            self::fail('Expected a RefundException.');
+        } catch (RefundException $exception) {
+            self::assertSame(Craft::t('commerce', 'Couldn’t refund transaction.'), $exception->getMessage());
         }
 
         self::assertFalse(Craft::$app->getMutex()->isAcquired('commerceRefundTransaction:999999'));
