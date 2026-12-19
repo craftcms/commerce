@@ -8,7 +8,6 @@
 namespace craftcommercetests\unit\mail;
 
 use Codeception\Test\Unit;
-use Craft;
 use craft\mail\Mailer;
 use craft\mail\Message;
 use UnitTester;
