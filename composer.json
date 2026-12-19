@@ -25,8 +25,9 @@
     "craftcms/cms": "^5.10.0",
     "dompdf/dompdf": "^2.0.2 || ^3.0",
     "ibericode/vat": "^2.0",
-    "iio/libmergepdf": "^4.0",
-    "moneyphp/money": "^4.2.0"
+    "moneyphp/money": "^4.2.0",
+    "setasign/fpdf": "^1.8",
+    "setasign/fpdi": "^2.6.7"
   },
   "require-dev": {
     "codeception/codeception": "^5.0.11",

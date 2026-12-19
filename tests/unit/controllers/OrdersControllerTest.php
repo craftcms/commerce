@@ -17,6 +17,7 @@ use craft\commerce\elements\Order;
 use craft\commerce\events\RegisterAvailableShippingMethodsEvent;
 use craft\commerce\helpers\Currency;
 use craft\commerce\models\InventoryFulfillmentLevel;
+use craft\commerce\models\Store;
 use craft\commerce\Plugin;
 use craft\commerce\services\Inventory;
 use craft\commerce\services\ShippingMethods;
@@ -26,6 +27,7 @@ use craft\helpers\Json;
 use craft\web\Request;
 use craftcommercetests\fixtures\CustomerFixture;
 use craftcommercetests\fixtures\OrdersFixture;
+use craftcommercetests\fixtures\PaymentCurrenciesFixture;
 use Illuminate\Support\Collection;
 use UnitTester;
 use yii\base\Event;
@@ -69,6 +71,9 @@ class OrdersControllerTest extends Unit
         return [
             'customer' => [
                 'class' => CustomerFixture::class,
+            ],
+            'payment-currencies' => [
+                'class' => PaymentCurrenciesFixture::class,
             ],
             'orders' => [
                 'class' => OrdersFixture::class,
@@ -228,6 +233,52 @@ class OrdersControllerTest extends Unit
         foreach ($keys as $key) {
             self::assertArrayHasKey($key, array_shift($response->data['counts']));
         }
+    }
+
+    /**
+     * @dataProvider paymentAmountDataUsesOrderStoreDataProvider
+     */
+    public function testPaymentAmountDataUsesOrderStore(string $paymentCurrency, string $paymentAmount, float $expected): void
+    {
+        $plugin = Plugin::getInstance();
+        $stores = $plugin->getStores();
+        $order = $this->tester->grabFixture('orders')->getElement('completed-new');
+
+        // The current site belongs to a JPY store without the order's payment currencies.
+        $currentStore = new Store();
+        $currentStore->id = 999;
+        $currentStore->setCurrency('JPY');
+
+        $this->request->getHeaders()->set('Accept', 'application/json');
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        Craft::$app->getRequest()->setBodyParams([
+            'orderId' => $order->id,
+            'paymentCurrency' => $paymentCurrency,
+            'paymentAmount' => $paymentAmount,
+            'locale' => 'en-US',
+        ]);
+
+        try {
+            $plugin->set('stores', $this->make(Stores::class, [
+                'getCurrentStore' => $currentStore,
+            ]));
+
+            $response = $this->controller->runAction('payment-amount-data');
+        } finally {
+            $plugin->set('stores', $stores);
+            unset($_SERVER['REQUEST_METHOD']);
+        }
+
+        self::assertSame(200, $response->statusCode);
+        self::assertSame($expected, $response->data['baseCurrencyPaymentAmount']);
+    }
+
+    public function paymentAmountDataUsesOrderStoreDataProvider(): array
+    {
+        return [
+            'other payment currency' => ['AUD', '13.00', 10.0],
+            'order currency' => ['USD', '7.50', 7.5],
+        ];
     }
 
     public function testUpdateOrderAddressRejectsInvalidAddressType(): void
@@ -444,6 +495,32 @@ class OrdersControllerTest extends Unit
 
         $this->expectException(BadRequestHttpException::class);
         $this->_runFulfill(-3);
+    }
+
+    public function testFulfillRejectsFulfillingMoreThanCommitted(): void
+    {
+        // 5 committed and 10 in stock, so only the line item's limit rejects this
+        $this->_mockInventory(fulfilledQuantity: 0, expectExecute: false);
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->_runFulfill(6);
+    }
+
+    public function testFulfillWaitsForTheOrderLock(): void
+    {
+        $this->_mockInventory(fulfilledQuantity: 0, expectExecute: false);
+        $this->_setOperator(['accessCp', 'commerce-manageOrders', 'commerce-editOrders']);
+        $lockName = 'commerceOrderFulfillment:' . $this->_fulfillmentLevelIds()['orderId'];
+        $mutex = Craft::$app->getMutex();
+        self::assertTrue($mutex->acquire($lockName));
+
+        try {
+            $response = $this->_runFulfill(1);
+        } finally {
+            $mutex->release($lockName);
+        }
+
+        self::assertNotSame(200, $response->statusCode);
     }
 
     public function testFulfillRejectsRepeatedFulfillmentLevel(): void

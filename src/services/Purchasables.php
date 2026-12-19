@@ -268,9 +268,10 @@ class Purchasables extends Component
         $siteId ??= Craft::$app->getSites()->getCurrentSite()->id;
         // `null` means the current user, who can change during a request, so resolve it before keying the cache
         $forCustomer ??= Craft::$app->getUser()->getIdentity()?->id ?? false;
-        // Prices depend on the site and customer, so they're part of the key
+        // Prices depend on the site and customer, and on whether the request is for that customer, so they're part of the key
         $cacheKey = sprintf('%d-%d-%s', $purchasableId, $siteId, match (true) {
             $forCustomer === false => 'false',
+            Plugin::getInstance()->getCustomers()->isCurrentRequestForCustomer($forCustomer) => "$forCustomer-own",
             default => (string)$forCustomer,
         });
 

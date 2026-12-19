@@ -19,6 +19,23 @@ class m240119_073924_content_refactor_elements extends BaseContentRefactorMigrat
      */
     public function safeUp(): bool
     {
+        // Orders don’t have titles, and most have no custom field values, so most order content rows have nothing
+        // to migrate. Delete those in one query, so updateElements() only goes row by row through the rest.
+        $contentTableSchema = $this->db->getTableSchema('{{%content}}');
+        if ($contentTableSchema) {
+            $emptyCondition = ['and', ['title' => null]];
+            foreach ($contentTableSchema->getColumnNames() as $column) {
+                if (str_starts_with($column, 'field_')) {
+                    $emptyCondition[] = [$column => null];
+                }
+            }
+            $this->delete('{{%content}}', [
+                'and',
+                ['elementId' => (new Query())->select('id')->from(Table::ORDERS)],
+                $emptyCondition,
+            ]);
+        }
+
         // Migrate order elements
         $this->updateElements(
             (new Query())->from(Table::ORDERS),
