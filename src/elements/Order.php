@@ -1139,6 +1139,16 @@ class Order extends Element implements HasStoreInterface
     private ?string $_recalculationMode = null;
 
     /**
+     * @var string|null The order number as it was last loaded or saved, to tell when another request has since changed it.
+     */
+    private ?string $_savedNumber = null;
+
+    /**
+     * @var int|null The gateway payment transaction this instance is recording, so a renumbered order can keep the payment
+     */
+    private ?int $_paymentTransactionId = null;
+
+    /**
      * @var AddressElement|null
      * @see Order::setShippingAddress() To set the current shipping address
      * @see Order::getShippingAddress() To get the current shipping address
@@ -1290,6 +1300,10 @@ class Order extends Element implements HasStoreInterface
      */
     public function init(): void
     {
+        if ($this->id) {
+            $this->_savedNumber = $this->number;
+        }
+
         if ($this->orderLanguage === null) {
             $this->orderLanguage = Craft::$app->language;
         }
@@ -1738,6 +1752,31 @@ class Order extends Element implements HasStoreInterface
         $this->shippingMethodHandle = ArrayHelper::firstKey($availableMethodOptions);
 
         return true;
+    }
+
+    /**
+     * Records a gateway payment transaction that was just saved for the order: updates its paid information for a
+     * successful payment, or marks it as complete for a processing one.
+     *
+     * While it does, a copy of the order whose number another request changed, such as a cart restored at login,
+     * keeps the payment and takes the new number, since the payment has already been taken.
+     *
+     * @param Transaction $transaction
+     * @return void
+     * @internal
+     */
+    public function recordPaymentTransaction(Transaction $transaction): void
+    {
+        $this->_paymentTransactionId = $transaction->id;
+        try {
+            if ($transaction->status === TransactionRecord::STATUS_SUCCESS) {
+                $this->updateOrderPaidInformation();
+            } elseif ($transaction->status === TransactionRecord::STATUS_PROCESSING) {
+                $this->markAsComplete();
+            }
+        } finally {
+            $this->_paymentTransactionId = null;
+        }
     }
 
     /**
@@ -2316,6 +2355,48 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
+     * Returns the order’s number in the database if another request has changed it since this instance was loaded,
+     * such as when a customer logging in restores the cart.
+     *
+     * Like `_isStaleIncompleteCopy()`, this must be a locking read inside the save transaction.
+     */
+    private function _numberChangedByAnotherRequest(): ?string
+    {
+        if (!$this->id || $this->number !== $this->_savedNumber) {
+            return null;
+        }
+
+        $db = Craft::$app->getDb();
+        $sql = $db->getQueryBuilder()->build(
+            (new Query())->select(['number'])->from([Table::ORDERS])->where(['id' => $this->id]),
+        );
+        $forUpdate = $db->getTransaction() !== null ? ' FOR UPDATE' : '';
+        $number = $db->createCommand($sql[0] . $forUpdate, $sql[1])->queryScalar();
+
+        return is_string($number) && $number !== $this->number ? $number : null;
+    }
+
+    /**
+     * Whether this instance is recording a purchase, authorization, or capture of the order that succeeded or is processing.
+     */
+    private function _isRecordingPaymentTransaction(): bool
+    {
+        if ($this->_paymentTransactionId === null) {
+            return false;
+        }
+
+        return (new Query())
+            ->from([Table::TRANSACTIONS])
+            ->where([
+                'id' => $this->_paymentTransactionId,
+                'orderId' => $this->id,
+                'type' => [TransactionRecord::TYPE_PURCHASE, TransactionRecord::TYPE_AUTHORIZE, TransactionRecord::TYPE_CAPTURE],
+                'status' => [TransactionRecord::STATUS_SUCCESS, TransactionRecord::STATUS_PROCESSING],
+            ])
+            ->exists();
+    }
+
+    /**
      * Whether a different order already has this order’s number.
      *
      * Must be a locking read when called inside the save transaction: a plain read would use the transaction’s snapshot,
@@ -2350,6 +2431,20 @@ class Order extends Element implements HasStoreInterface
             if (!$isNew && $this->_isStaleIncompleteCopy()) {
                 Craft::warning("Refusing to save a stale, incomplete copy of order $this->number that was completed during the save.", __METHOD__);
                 throw new OrderCompletedException("Order $this->number was completed by another request.");
+            }
+
+            // Saving a copy that still has the old number would put it back, and with it the access of whoever knew it
+            if (!$isNew && ($currentNumber = $this->_numberChangedByAnotherRequest()) !== null) {
+                // Only the instance recording a payment a gateway took or is processing keeps the order. Free orders,
+                // checkout without payment, and other requests' saves have nothing to keep, so they're rejected
+                // rather than learning the new number.
+                if (!$this->_isRecordingPaymentTransaction()) {
+                    Craft::warning("Refusing to save a stale copy of order $this->number that was renumbered during the save.", __METHOD__);
+                    throw new OrderCompletedException("Order $this->number was renumbered by another request.");
+                }
+
+                // The payment has already been taken or is processing, so keep it with the new number
+                $this->number = $currentNumber;
             }
 
             // Another request may have saved a new order with this number while this one waited for the lock.
@@ -2521,6 +2616,7 @@ class Order extends Element implements HasStoreInterface
             $this->_saveLineItems();
             $this->_saveNotices();
             $this->_deleteOrphanedOrderAddresses();
+            $this->_savedNumber = $this->number;
         } catch (Exception $exception) {
             $mutex->release($lockKey);
             throw $exception;

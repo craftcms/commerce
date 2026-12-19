@@ -265,6 +265,47 @@ class OrdersController extends Controller
         $this->requirePostRequest();
 
         $fulfillments = $this->request->getBodyParam('fulfillment');
+
+        // Serialize fulfillments of the same order, so concurrent requests can't each pass the line item limits below
+        // before either writes. The fulfillment levels are read while holding the locks, after the other request's
+        // ledger writes. Locks are taken in order ID order, so two requests can't each wait on the other's.
+        $lineItemIds = collect(is_array($fulfillments) ? $fulfillments : [])
+            ->filter(fn($fulfillment) => is_array($fulfillment) && (int)($fulfillment['quantity'] ?? 0) !== 0)
+            ->map(fn(array $fulfillment) => (int)($fulfillment['lineItemId'] ?? 0))
+            ->all();
+        $orderIds = (new Query())
+            ->select(['orderId'])
+            ->distinct()
+            ->from(Table::LINEITEMS)
+            ->where(['id' => $lineItemIds])
+            ->orderBy(['orderId' => SORT_ASC])
+            ->column();
+
+        $mutex = Craft::$app->getMutex();
+        $lockNames = [];
+
+        try {
+            foreach ($orderIds as $orderId) {
+                $lockName = "commerceOrderFulfillment:$orderId";
+                if (!$mutex->acquire($lockName, 15)) {
+                    return $this->asFailure(Craft::t('commerce', 'Invalid inventory movements.'));
+                }
+                $lockNames[] = $lockName;
+            }
+
+            return $this->_fulfill($fulfillments);
+        } finally {
+            foreach ($lockNames as $lockName) {
+                $mutex->release($lockName);
+            }
+        }
+    }
+
+    /**
+     * Fulfills the given movements while holding the order locks.
+     */
+    private function _fulfill(mixed $fulfillments): Response
+    {
         $movements = [];
         $fulfillmentLevelsByOrderId = [];
         $seenLevelKeys = [];
@@ -280,7 +321,7 @@ class OrdersController extends Controller
 
                 $this->enforceEditOrderPermissions($order);
 
-                // Only allow the order’s own fulfillment levels, and don’t unfulfill more than has been fulfilled
+                // Only allow the order’s own fulfillment levels, don’t fulfill more than is committed, and don’t unfulfill more than has been fulfilled
                 $fulfillmentLevelsByOrderId[$order->id] ??= Plugin::getInstance()->getInventory()->getInventoryFulfillmentLevels($order);
                 $fulfillmentLevel = $fulfillmentLevelsByOrderId[$order->id]->first(fn(InventoryFulfillmentLevel $level) =>
                     $level->lineItemId === $lineItem->id &&
@@ -291,7 +332,7 @@ class OrdersController extends Controller
                 // Each fulfillment level may only appear once, so the limit above can't be applied twice
                 $levelKey = $fulfillmentLevel ? "$fulfillmentLevel->lineItemId-$fulfillmentLevel->inventoryItemId-$fulfillmentLevel->inventoryLocationId" : null;
 
-                if (!$fulfillmentLevel || $qty < -$fulfillmentLevel->fulfilledQuantity || isset($seenLevelKeys[$levelKey])) {
+                if (!$fulfillmentLevel || $qty < -$fulfillmentLevel->fulfilledQuantity || $qty > $fulfillmentLevel->getMaxFulfillQuantity() || isset($seenLevelKeys[$levelKey])) {
                     throw new BadRequestHttpException('Invalid fulfillment.');
                 }
 
@@ -1436,7 +1477,15 @@ JS, []);
         $paymentAmount = MoneyHelper::toMoney(['value' => $paymentAmount, 'currency' => $baseCurrency, 'locale' => $locale]);
         $paymentAmount = MoneyHelper::toDecimal($paymentAmount);
 
-        $baseCurrencyPaymentAmount = $paymentCurrencies->convertCurrency((float)$paymentAmount, $paymentCurrency, $baseCurrency);
+        $baseCurrencyPaymentAmount = (float)$paymentAmount;
+
+        // Only convert if we have differing currencies
+        if ($paymentCurrency !== $baseCurrency) {
+            $paymentCurrencyTeller = Plugin::getInstance()->getCurrencies()->getTeller($paymentCurrency);
+            $baseCurrencyMoney = $paymentCurrencies->convertAmount($paymentCurrencyTeller->convertToMoney($paymentAmount), $baseCurrency, $order->getStore()->id);
+            $baseCurrencyPaymentAmount = (float)$order->getTeller()->convertToString($baseCurrencyMoney);
+        }
+
         $baseCurrencyPaymentAmountAsCurrency = Craft::t('commerce', 'Pay {amount} of {currency} on the order.', ['amount' => Currency::formatAsCurrency($baseCurrencyPaymentAmount, $baseCurrency), 'currency' => $baseCurrency]);
 
         $outstandingBalance = $order->outstandingBalance;

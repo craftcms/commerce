@@ -481,13 +481,7 @@ class Transactions extends Component
         $record->save(false);
         $model->id = $record->id;
 
-        if ($model->status === TransactionRecord::STATUS_SUCCESS) {
-            $model->order->updateOrderPaidInformation();
-        }
-
-        if ($model->status === TransactionRecord::STATUS_PROCESSING) {
-            $model->order->markAsComplete();
-        }
+        $model->order->recordPaymentTransaction($model);
 
         $model->getOrder()->setTransactions(null); // clear the local cache of transactions from the order.
 
