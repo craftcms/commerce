@@ -1567,6 +1567,9 @@ class Order extends Element implements HasStoreInterface
 
                 $this->addNotice($orderNotice);
                 $this->recalculate();
+            } elseif (!$this->shippingMethodHandle && $availableMethodOptions && !$this->isCompleted && $this->getStore()->getAutoSetCartShippingMethodOption()) {
+                // Selection ran on the previous adjustments, which can rule out a method the new ones allow.
+                $this->recalculate();
             }
         }
     }

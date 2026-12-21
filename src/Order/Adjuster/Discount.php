@@ -46,10 +46,18 @@ class Discount implements AdjusterInterface
 
     private array $_discountUnitPricesByLineItem = [];
 
+    /**
+     * The base discount adjustments {@see _getAdjustments()} created, before DiscountAdjustmentsCreated listeners ran.
+     *
+     * @var OrderAdjustment[]
+     */
+    private array $_baseDiscountAdjustments = [];
+
     #[\Override]
     public function adjust(Order $order): array
     {
         $this->_order = $order;
+        $this->_baseDiscountAdjustments = [];
         $teller = $this->_getTeller();
 
         $adjustments = [];
@@ -108,7 +116,8 @@ class Discount implements AdjusterInterface
             }
             $this->_order->setAdjustments($allAdjustments);
 
-            // Our adjustments. Our order-level ones are base discounts, entered in the same terms as prices.
+            // Our adjustments. Our base discounts are entered in the same terms as prices; order-level adjustments
+            // that DiscountAdjustmentsCreated listeners add were calculated from net prices.
             $enteredAmountAdjustments = [];
             foreach ($adjustments as $key => $adjustment) {
                 if ($adjustment->getLineItem()) {
@@ -118,7 +127,9 @@ class Discount implements AdjusterInterface
                 } else {
                     // If it's an order level adjustment lets track it, but remove it from the standard adjustments.
                     $orderLevelAdjustments[] = $adjustment;
-                    $enteredAmountAdjustments[] = $adjustment;
+                    if (in_array($adjustment, $this->_baseDiscountAdjustments, true)) {
+                        $enteredAmountAdjustments[] = $adjustment;
+                    }
                     unset($adjustments[$key]);
                 }
             }
@@ -161,15 +172,18 @@ class Discount implements AdjusterInterface
                         $rate = $isEnteredAmount ? $includedTaxRemoval->priceRate($lineItem) : 0;
                         $balance = $isEnteredAmount ? $enteredPriceByLineItem[$lineItemHashId] : $priceByLineItem[$lineItemHashId];
 
-                        if ($currentDiscountAmountRemaining >= $balance) {
+                        // Without the included tax its price had removed, rounded, the remainder can cover the net balance.
+                        $netRemaining = IncludedTaxRemoval::remove($currentDiscountAmountRemaining, $rate, $teller);
+
+                        if ($currentDiscountAmountRemaining >= $balance || $netRemaining >= $priceByLineItem[$lineItemHashId]) {
                             // Take the full price of the item off, and use up its balance.
                             $amount = (float)$teller->multiply($priceByLineItem[$lineItemHashId], -1);
-                            $currentDiscountAmountRemaining = (float)$teller->subtract($currentDiscountAmountRemaining, $balance);
+                            $currentDiscountAmountRemaining = max(0, (float)$teller->subtract($currentDiscountAmountRemaining, $balance));
                             $priceByLineItem[$lineItemHashId] = 0;
                             $enteredPriceByLineItem[$lineItemHashId] = 0;
                         } else {
                             // Take the whole discount remainder off the item, without the included tax its price had removed.
-                            $amount = -IncludedTaxRemoval::remove($currentDiscountAmountRemaining, $rate, $teller);
+                            $amount = -$netRemaining;
                             $priceByLineItem[$lineItemHashId] = (float)$teller->add($priceByLineItem[$lineItemHashId], $amount);
                             $enteredPriceByLineItem[$lineItemHashId] = (float)$teller->add(
                                 $enteredPriceByLineItem[$lineItemHashId],
@@ -210,6 +224,7 @@ class Discount implements AdjusterInterface
 
     /**
      * @return OrderAdjustment[]|false
+     * @phpstan-impure
      */
     private function _getAdjustments(DiscountModel $discount): array|false
     {
@@ -278,6 +293,7 @@ class Discount implements AdjusterInterface
             $baseDiscountAdjustment = $this->_createOrderAdjustment($discount);
             $baseDiscountAdjustment->amount = $discount->baseDiscount;
             $adjustments[] = $baseDiscountAdjustment;
+            $this->_baseDiscountAdjustments[] = $baseDiscountAdjustment;
         }
 
         // only display adjustment if an amount was calculated

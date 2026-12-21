@@ -8,7 +8,9 @@ use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Order\LineItem\Data\LineItem;
 use CraftCms\Commerce\Promotion\Data\Discount as DiscountModel;
 use CraftCms\Commerce\Promotion\Discounts;
+use CraftCms\Commerce\Promotion\Events\DiscountAdjustmentsCreated;
 use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
+use Illuminate\Support\Facades\Event;
 
 /**
  * Builds a bare in-memory line item (no persisted purchasable) with a manually-set
@@ -226,6 +228,24 @@ test('an order-level discount that covers a line item’s entered subtotal frees
     'the entered subtotal plus €1' => [-1300, [0.0, 9.0]],
 ]);
 
+test('an order-level discount whose net amount rounds up to the net balance frees the line item, not more', function() {
+    mockActiveDiscount(orderLevelDiscount(-1295.99));
+
+    $order = new Order();
+    $order->setLineItems([
+        $taxed = discountLineItem(price: 12.96, qty: 100, isPromotable: true),
+        discountLineItem(price: 10, qty: 1, isPromotable: true),
+    ]);
+    $removal = new IncludedTaxRemoval();
+    $removal->addPriceRate($taxed, 0.21);
+    $order->setIncludedTaxRemoval($removal);
+
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    // €1,295.99 is just under the €1,296 entered subtotal, but €1,071.07 net, more than the €1,071 net subtotal.
+    expect(array_map(fn(LineItem $item) => $item->getTotal(), $order->getLineItems()))->toEqual([0.0, 10.0]);
+});
+
 test('another plugin’s order-level discount is spread as calculated, without taking out included tax', function() {
     mockActiveDiscount(orderLevelDiscount(0));
 
@@ -245,4 +265,28 @@ test('another plugin’s order-level discount is spread as calculated, without t
     $order->setAdjustments(app(Discount::class)->adjust($order));
 
     expect($lineItem->getTotal())->toEqual(90.0);
+});
+
+test('an order-level discount a DiscountAdjustmentsCreated listener adds is spread as calculated', function() {
+    mockActiveDiscount($discount = orderLevelDiscount(-12.10));
+
+    // The listener takes 10% off the €100 net subtotal.
+    Event::listen(DiscountAdjustmentsCreated::class, function(DiscountAdjustmentsCreated $event) use ($discount) {
+        $listenerDiscount = new OrderAdjustment();
+        $listenerDiscount->type = 'discount';
+        $listenerDiscount->name = 'Listener';
+        $listenerDiscount->amount = -10;
+        $event->adjustments[] = $listenerDiscount;
+    });
+
+    $order = new Order();
+    $order->setLineItems([$lineItem = discountLineItem(price: 121, qty: 1, isPromotable: true)]);
+    $removal = new IncludedTaxRemoval();
+    $removal->addPriceRate($lineItem, 0.21);
+    $order->setIncludedTaxRemoval($removal);
+
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    // The €12.10 base discount is €10 net, and the listener's €10 stays €10.
+    expect($lineItem->getTotal())->toEqual(80.0);
 });

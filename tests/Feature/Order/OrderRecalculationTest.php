@@ -6,6 +6,7 @@ use CraftCms\Cms\Support\Facades\Elements;
 use CraftCms\Commerce\Order\Adjuster\AdjusterTypes;
 use CraftCms\Commerce\Order\Adjuster\Contracts\AdjusterInterface;
 use CraftCms\Commerce\Order\Adjuster\Contracts\RemovesIncludedTaxInterface;
+use CraftCms\Commerce\Order\Data\OrderAdjustment;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Order\LineItem\LineItems;
 use CraftCms\Commerce\Payment\Gateway\Gateways;
@@ -283,4 +284,28 @@ test('a price change notice reports the refreshed price with included tax taken 
     expect($lineItem->getSalePrice())->toEqual(33.04);
     $notice = collect($order->getNotices())->firstWhere('type', 'lineItemSalePriceChanged');
     expect($notice->message)->toContain('16.52')->toContain('33.04');
+});
+
+test('a cart auto-selects a shipping method that only the rebuilt adjustments make available', function() {
+    $fixture = OrdersFixture::seed();
+
+    registerDynamicShippingMethod(fn(Order $order) => $order->getTotal() >= 10);
+    Event::listen(ShippingMethodsResolving::class, function(ShippingMethodsResolving $event) {
+        $event->shippingMethods = $event->shippingMethods->filter(fn($method) => $method->getHandle() === 'dynamicFlatRate');
+    });
+
+    $order = cartWithLineItem($fixture);
+    $order->getStore()->setAutoSetCartShippingMethodOption(true);
+
+    // A discount left from an earlier recalculation brings the €19.99 cart under €10 while selection runs.
+    $staleDiscount = new OrderAdjustment();
+    $staleDiscount->type = 'discount';
+    $staleDiscount->name = 'Stale';
+    $staleDiscount->amount = -15;
+    $order->setAdjustments([$staleDiscount]);
+
+    $order->recalculate();
+
+    expect($order->shippingMethodHandle)->toBe('dynamicFlatRate');
+    expect($order->getTotalShippingCost())->toEqual(8.99);
 });
