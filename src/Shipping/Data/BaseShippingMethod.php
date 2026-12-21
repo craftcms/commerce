@@ -8,6 +8,7 @@ use CraftCms\Cms\Component\Component;
 use CraftCms\Cms\Support\Facades\Conditions;
 use CraftCms\Cms\Support\Json;
 use CraftCms\Commerce\Customer\Conditions\ShippingMethodCustomerCondition;
+use CraftCms\Commerce\Helpers\Currency;
 use CraftCms\Commerce\Order\Conditions\ShippingMethodOrderCondition;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Shipping\Contracts\ShippingMethodInterface;
@@ -218,9 +219,13 @@ abstract class BaseShippingMethod extends Component implements ShippingMethodInt
 
         // Rules are entered in the same terms as prices. Total them as entered for the minimum and maximum rates, and
         // take out removed included tax per line item and per order, the way the Shipping adjuster does.
+        // Round each amount the way the Shipping adjuster does, so the quote matches the charge.
         $removal = $order->getIncludedTaxRemoval();
         $teller = $order->getTeller();
-        $amount = $shippingRule->getBaseRate();
+        $currency = $order->getStore()->getCurrency();
+        $minRate = Currency::round($shippingRule->getMinRate(), $currency);
+        $maxRate = Currency::round($shippingRule->getMaxRate(), $currency);
+        $amount = Currency::round($shippingRule->getBaseRate(), $currency);
         $netAmount = IncludedTaxRemoval::remove($amount, $removal->orderShippingRate, $teller);
 
         foreach ($order->getLineItems() as $item) {
@@ -241,18 +246,18 @@ abstract class BaseShippingMethod extends Component implements ShippingMethodInt
             $perItemAmount = $item->qty * $perItemRate;
             $weightAmount = ($item->weight * $item->qty) * $weightRate;
 
-            $itemAmount = $percentageAmount + $perItemAmount + $weightAmount;
+            $itemAmount = Currency::round($percentageAmount + $perItemAmount + $weightAmount, $currency);
             $amount += $itemAmount;
             $netAmount += IncludedTaxRemoval::remove($itemAmount, $removal->shippingRate($item), $teller);
         }
 
-        if ($amount < $shippingRule->getMinRate()) {
-            $netAmount += IncludedTaxRemoval::remove($shippingRule->getMinRate() - $amount, $removal->orderShippingRate, $teller);
-            $amount = $shippingRule->getMinRate();
+        if ($amount < $minRate) {
+            $netAmount += IncludedTaxRemoval::remove($minRate - $amount, $removal->orderShippingRate, $teller);
+            $amount = $minRate;
         }
 
-        if ($shippingRule->getMaxRate() && $amount > $shippingRule->getMaxRate()) {
-            $netAmount += IncludedTaxRemoval::remove($shippingRule->getMaxRate() - $amount, $removal->orderShippingRate, $teller);
+        if ($maxRate && $amount > $maxRate) {
+            $netAmount += IncludedTaxRemoval::remove($maxRate - $amount, $removal->orderShippingRate, $teller);
         }
 
         return $netAmount;

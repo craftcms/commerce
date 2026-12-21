@@ -184,3 +184,22 @@ test('an order-level discount goes to the line item with the highest entered pri
     // The €110 discount goes to the €121 item first, as it would before removing tax: €11 gross is €9.09 without it.
     expect(array_map(fn(LineItem $item) => $item->getTotal(), $order->getLineItems()))->toEqual([9.09, 110.0]);
 });
+
+test('an order-level discount ranks line items by entered subtotal, not a net subtotal grossed back up', function() {
+    mockActiveDiscount(orderLevelDiscount(-1299.30));
+
+    $order = new Order();
+    $order->setLineItems([
+        $taxed = discountLineItem(price: 12.99, qty: 100, isPromotable: true),
+        discountLineItem(price: 1299.30, qty: 1, isPromotable: true),
+    ]);
+    $removal = new IncludedTaxRemoval();
+    $removal->addPriceRate($taxed, 0.21);
+    $order->setIncludedTaxRemoval($removal);
+
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    // 100 × €12.99 is €1,299 entered, less than €1,299.30, so the discount frees the second line item.
+    // Grossing up the rounded net subtotal (100 × €10.74 × 1.21 = €1,299.54) would discount the first instead.
+    expect(array_map(fn(LineItem $item) => $item->getTotal(), $order->getLineItems()))->toEqual([1074.0, 0.0]);
+});

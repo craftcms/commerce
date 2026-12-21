@@ -1463,6 +1463,10 @@ class Order extends Element implements HasStoreInterface
             $this->setLineItems($event->lineItems);
             $recalculateOrder = $event->recalculate;
 
+            // Set the included tax rates first, so refreshed prices have them taken out before price change notices
+            // and promotion matching. They depend on each line item's tax category, not its price.
+            $this->setIncludedTaxRemoval($this->_collectIncludedTaxRemoval($this->_getAdjusters()));
+
             foreach ($this->getLineItems() as $item) {
                 $originalSalePrice = $item->getSalePrice();
                 $originalSalePriceAsCurrency = $item->salePriceAsCurrency;
@@ -1518,8 +1522,7 @@ class Order extends Element implements HasStoreInterface
         }
 
         if ($this->getRecalculationMode() == self::RECALCULATION_MODE_ALL || $this->getRecalculationMode() == self::RECALCULATION_MODE_ADJUSTMENTS_ONLY) {
-            /** @var AdjusterInterface[] $adjusters */
-            $adjusters = array_map(fn(string $adjuster) => app($adjuster), app(OrderAdjustments::class)->getAdjusters());
+            $adjusters = $this->_getAdjusters();
 
             // Take included tax that doesn't apply to this order out of the prices before any adjuster sees them,
             // and before choosing a shipping method, since shipping rules match and price on the net amounts.
@@ -2618,11 +2621,18 @@ class Order extends Element implements HasStoreInterface
     public function getIncludedTaxRemoval(): IncludedTaxRemoval
     {
         if (!isset($this->_includedTaxRemoval)) {
-            $adjusters = array_map(fn(string $adjuster) => app($adjuster), app(OrderAdjustments::class)->getAdjusters());
-            $this->_includedTaxRemoval = $this->_collectIncludedTaxRemoval($adjusters);
+            $this->_includedTaxRemoval = $this->_collectIncludedTaxRemoval($this->_getAdjusters());
         }
 
         return $this->_includedTaxRemoval;
+    }
+
+    /**
+     * @return AdjusterInterface[]
+     */
+    private function _getAdjusters(): array
+    {
+        return array_map(fn(string $adjuster) => app($adjuster), app(OrderAdjustments::class)->getAdjusters());
     }
 
     /**

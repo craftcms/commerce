@@ -101,6 +101,12 @@ class LineItem extends Component implements HasStoreInterface
 
     private float $_includedTaxRemoved = 0;
 
+    /**
+     * The included tax rate taken out of the price, once {@see removeIncludedTax()} has set it. While it's set,
+     * changing the price takes the same rate out of the new price.
+     */
+    private ?float $_includedTaxRate = null;
+
     private ?array $_snapshot = null;
 
     private ?string $_sku = null;
@@ -257,6 +263,7 @@ class LineItem extends Component implements HasStoreInterface
         $this->_price = (float)$price;
         // clear sale price cache
         $this->_salePrice = null;
+        $this->_applyIncludedTaxRate();
     }
 
     public function getPromotionalPrice(): ?float
@@ -273,6 +280,7 @@ class LineItem extends Component implements HasStoreInterface
         $this->_promotionalPrice = $price !== null ? (float)$price : null;
         // clear sale price cache
         $this->_salePrice = null;
+        $this->_applyIncludedTaxRate();
     }
 
     /**
@@ -306,13 +314,29 @@ class LineItem extends Component implements HasStoreInterface
     }
 
     /**
-     * Takes the included tax at the given rate out of the sale price, replacing any removed before.
+     * Takes the included tax at the given rate out of the sale price, replacing any removed before. Later price
+     * changes, such as a refresh from the purchasable, take the same rate out of the new price.
      */
     public function removeIncludedTax(float $rate): void
     {
+        $this->_includedTaxRate = $rate;
+        $this->_applyIncludedTaxRate();
+    }
+
+    private function _applyIncludedTaxRate(): void
+    {
+        if ($this->_includedTaxRate === null) {
+            return;
+        }
+
         $this->setIncludedTaxRemoved(0);
+
+        if ($this->_includedTaxRate == 0) {
+            return;
+        }
+
         $price = $this->getSalePrice();
-        $netPrice = (float)$this->_getTeller()->divide($price, 1 + $rate);
+        $netPrice = (float)$this->_getTeller()->divide($price, 1 + $this->_includedTaxRate);
         $this->setIncludedTaxRemoved($this->roundAmount($price - $netPrice));
     }
 

@@ -266,3 +266,21 @@ test('a cart auto-selects a shipping method that only matches its prices after i
     expect($order->shippingMethodHandle)->toBe('dynamicFlatRate');
     expect($order->getTotalShippingCost())->toEqual(8.99);
 });
+
+test('a price change notice reports the refreshed price with included tax taken out', function() {
+    $fixture = OrdersFixture::seed();
+    app(AdjusterTypes::class)->register(RemovesTwentyOnePercentAdjuster::class);
+
+    $order = cartWithLineItem($fixture);
+    $order->recalculate();
+    expect($order->getItemSubtotal())->toEqual(16.52);
+
+    $lineItem = $order->getLineItems()[0];
+    $lineItem->getPurchasable()->setPrice(39.98);
+    $order->recalculate();
+
+    // €39.98 is €33.04 without 21% tax.
+    expect($lineItem->getSalePrice())->toEqual(33.04);
+    $notice = collect($order->getNotices())->firstWhere('type', 'lineItemSalePriceChanged');
+    expect($notice->message)->toContain('16.52')->toContain('33.04');
+});

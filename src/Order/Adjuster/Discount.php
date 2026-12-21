@@ -121,10 +121,15 @@ class Discount implements AdjusterInterface
                 }
             }
 
-            // Order-level discounts go to the most expensive line items first, by the price as entered, so removing
-            // included tax from some line items doesn't change which ones they discount.
+            // Order-level discounts go to the most expensive line items first, by the price as entered less the discounts
+            // so far, so removing included tax from some line items doesn't change which ones they discount.
             $includedTaxRemoval = $this->_order->getIncludedTaxRemoval();
-            $enteredPrice = static fn(LineItem $lineItem): float => $priceByLineItem[spl_object_hash($lineItem)] * (1 + $includedTaxRemoval->priceRate($lineItem));
+            $enteredPrice = static function(LineItem $lineItem) use ($priceByLineItem, $includedTaxRemoval): float {
+                $enteredSubtotal = $lineItem->qty * ($lineItem->getSalePrice() + $lineItem->getIncludedTaxRemoved());
+                $discountsSoFar = $priceByLineItem[spl_object_hash($lineItem)] - $lineItem->getSubtotal();
+
+                return $enteredSubtotal + $discountsSoFar * (1 + $includedTaxRemoval->priceRate($lineItem));
+            };
             $lineItemsByPrice = $this->_order->getLineItems();
             usort($lineItemsByPrice, static fn(LineItem $a, LineItem $b) => $enteredPrice($b) <=> $enteredPrice($a));
 
