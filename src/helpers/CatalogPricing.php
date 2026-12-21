@@ -83,6 +83,7 @@ class CatalogPricing
                 $value->orderBy,
                 $value->groupBy,
                 $value->having,
+                $value->union,
             ];
         } elseif ($value instanceof ConditionInterface) {
             // Condition objects keep their columns in private properties
