@@ -349,7 +349,8 @@ class CatalogPricing extends Component
     public function getCatalogPrice(int $purchasableId, ?int $storeId = null, ?int $userId = null, bool $isPromotionalPrice = false): ?float
     {
         $storeId ??= Plugin::getInstance()->getStores()->getCurrentStore()->id;
-        $userKey = $userId ?? 'all';
+        // Rules that require login only apply when the request is for that customer
+        $userKey = $userId === null ? 'all' : $userId . (Plugin::getInstance()->getCustomers()->isCurrentRequestForCustomer($userId) ? '-own' : '');
         $promoKey = $isPromotionalPrice ? 'promo' : 'standard';
         $key = 'catalog-price-' . implode('-', [$storeId, $userKey, $promoKey]);
 
