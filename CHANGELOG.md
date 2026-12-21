@@ -7,6 +7,8 @@
 - Fixed a bug where an order could be fulfilled beyond a line item’s committed quantity.
 - Fixed a bug where catalog pricing rules that require the customer to be logged in didn’t apply to prices fetched before the customer logged in during the same request.
 - Fixed a bug where a cart restored at login could get its previous number back.
+- Fixed a bug where sale prices were rounded using the current store’s currency instead of the purchasable’s store currency. ([#4503](https://github.com/craftcms/commerce/pull/4503))
+- Fixed a bug where control panel payments weren’t capped at the order’s outstanding balance if the current store’s currency had fewer decimals than the order’s currency. ([#4503](https://github.com/craftcms/commerce/pull/4503))
 
 ## 5.7.11 - 2026-12-16
 
