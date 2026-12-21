@@ -12,6 +12,7 @@ use craft\commerce\elements\Order;
 use craft\commerce\helpers\Locale;
 use craft\commerce\Plugin;
 use craft\filters\IpRateLimitIdentity;
+use craft\helpers\Template;
 use craft\helpers\UrlHelper;
 use craft\web\View;
 use Throwable;
@@ -283,7 +284,7 @@ class DownloadsController extends BaseFrontEndController
         $systemMessage = Craft::$app->getSystemMessages()->getMessage('commerce_pdf_download', $order->getOrderSite()->language);
 
         if (!Craft::$app->getMailer()->composeFromKey('commerce_pdf_download', [
-            'link' => $downloadUrl,
+            'link' => Template::raw($downloadUrl),
             'order' => $order,
         ])->setTo($order->email)->send()) {
             Craft::$app->getSession()->setError(Craft::t('commerce', 'Failed to send email. Please try again.'));

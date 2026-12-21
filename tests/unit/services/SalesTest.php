@@ -9,11 +9,15 @@ namespace craftcommercetests\unit\services;
 
 use Codeception\Test\Unit;
 use Craft;
+use craft\commerce\base\Purchasable;
 use craft\commerce\db\Table;
 use craft\commerce\elements\Variant;
 use craft\commerce\models\Sale;
+use craft\commerce\models\Store;
 use craft\commerce\Plugin;
+use craft\commerce\records\Sale as SaleRecord;
 use craft\commerce\services\Sales;
+use craft\commerce\services\Stores;
 use craft\db\Query;
 use craft\helpers\ArrayHelper;
 use craftcommercetests\fixtures\CustomerFixture;
@@ -166,6 +170,62 @@ class SalesTest extends Unit
         self::assertNotSame($variant->getPrice(), $salePrice);
         self::assertEquals(15.99, $salePrice);
         Craft::$app->getUser()->setIdentity($originalIdentity);
+    }
+
+    /**
+     * The sale price is rounded using the purchasable store’s currency, not the current store’s.
+     */
+    public function testGetSalePriceForPurchasableUsesPurchasableStoreCurrency(): void
+    {
+        $purchasableStore = new Store();
+        $purchasableStore->setCurrency('USD');
+
+        $currentStore = new Store();
+        $currentStore->setCurrency('JPY');
+
+        $purchasable = new class($purchasableStore) extends Purchasable {
+            public function __construct(private Store $_testStore)
+            {
+                parent::__construct();
+            }
+
+            public function getPrice(): float
+            {
+                return 10.40;
+            }
+
+            public function getStore(): Store
+            {
+                return $this->_testStore;
+            }
+
+            public function getSku(): string
+            {
+                return 'testing';
+            }
+        };
+
+        $sale = new Sale();
+        $sale->apply = SaleRecord::APPLY_BY_PERCENT;
+        $sale->applyAmount = -0.1;
+
+        $plugin = Plugin::getInstance();
+        $stores = $plugin->getStores();
+
+        try {
+            $plugin->set('stores', $this->make(Stores::class, [
+                'getCurrentStore' => $currentStore,
+            ]));
+            $sales = $this->make(Sales::class, [
+                'getSalesForPurchasable' => fn($p, $o = null) => [$sale],
+            ]);
+
+            $salePrice = $sales->getSalePriceForPurchasable($purchasable);
+        } finally {
+            $plugin->set('stores', $stores);
+        }
+
+        self::assertEqualsWithDelta(9.36, $salePrice, 0.00001);
     }
 
     /**
