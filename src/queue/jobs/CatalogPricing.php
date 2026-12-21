@@ -39,6 +39,22 @@ class CatalogPricing extends BaseJob implements RetryableJobInterface
      */
     public ?int $priority = null;
 
+    /**
+     * @var int|null The time to reserve the queue gave this job, set just before it runs
+     */
+    private ?int $_ttr = null;
+
+    /**
+     * Sets the time to reserve the queue gave this job, so its queue row stays reserved for that long.
+     *
+     * @param int $ttr
+     * @internal
+     */
+    public function setTtr(int $ttr): void
+    {
+        $this->_ttr = $ttr;
+    }
+
     public function execute($queue): void
     {
         $catalogPricingService = Plugin::getInstance()->getCatalogPricing();
@@ -51,7 +67,7 @@ class CatalogPricing extends BaseJob implements RetryableJobInterface
         }
 
         // New method of processing catalog pricing via queue table: reserve each pending row in turn and process based on its type and IDs
-        $reservedRecord = $catalogPricingService->reserveCatalogPricingQueueRow();
+        $reservedRecord = $catalogPricingService->reserveCatalogPricingQueueRow($this->_ttr);
 
         if ($reservedRecord) {
             $purchasableIds = null;
@@ -70,7 +86,9 @@ class CatalogPricing extends BaseJob implements RetryableJobInterface
             $this->_process($queue, $reservedRecord->storeId, $purchasableIds, $catalogPricingRuleIds, $reservedRecord->id);
         }
 
-        if ($catalogPricingService->hasUnreservedCatalogPricingQueueRows()) {
+        // Rows whose job died have no job of their own, so this chain picks them up too. It only continues after a
+        // row succeeds, so a row that keeps failing stops at the retry limit rather than queuing new jobs forever.
+        if ($catalogPricingService->hasPendingCatalogPricingQueueRows()) {
             try {
                 QueueHelper::push(Craft::createObject(self::class, [['priority' => $this->priority]]), $this->priority);
             } catch (\Throwable $e) {
@@ -83,25 +101,27 @@ class CatalogPricing extends BaseJob implements RetryableJobInterface
     private function _process($queue, ?int $storeId, ?array $purchasableIds, ?array $catalogPricingRuleIds, ?int $reservedRowId): void
     {
         $catalogPricingService = Plugin::getInstance()->getCatalogPricing();
-        Plugin::getInstance()->getCatalogPricingRules()->clearCaches();
-        $catalogPricingRules = null;
 
-        if (!empty($catalogPricingRuleIds)) {
-            $catalogPricingRules = Plugin::getInstance()->getCatalogPricingRules()
-                ->getAllCatalogPricingRules($storeId)
-                ->whereIn('id', $catalogPricingRuleIds)
-                ->all();
-
-            if (empty($catalogPricingRules)) {
-                if ($reservedRowId) {
-                    $catalogPricingService->deleteCatalogPricingQueueRowById($reservedRowId);
-                }
-
-                return;
-            }
-        }
-
+        // Anything that fails from here on must release the reserved row, so a later job can process it
         try {
+            Plugin::getInstance()->getCatalogPricingRules()->clearCaches();
+            $catalogPricingRules = null;
+
+            if (!empty($catalogPricingRuleIds)) {
+                $catalogPricingRules = Plugin::getInstance()->getCatalogPricingRules()
+                    ->getAllCatalogPricingRules($storeId)
+                    ->whereIn('id', $catalogPricingRuleIds)
+                    ->all();
+
+                if (empty($catalogPricingRules)) {
+                    if ($reservedRowId) {
+                        $catalogPricingService->deleteCatalogPricingQueueRowById($reservedRowId);
+                    }
+
+                    return;
+                }
+            }
+
             $catalogPricingService->generateCatalogPrices($purchasableIds, $catalogPricingRules, queue: $queue);
 
             if ($reservedRowId) {
