@@ -22,27 +22,21 @@ use yii\db\Query;
 class CatalogPricing
 {
     /**
-     * Returns whether a query’s columns, conditions, joins, or ordering mention any of the given column names.
+     * Returns whether any of the given queries or SQL expressions mention any of the given column names.
      *
+     * Queries are checked through their columns, tables, conditions, joins, and ordering, including any nested queries,
+     * as correlated subqueries can reference the outer query’s columns.
      * The check is loose: any mention of a name counts, so it can return `true` for a query that doesn’t need the column.
-     * Subqueries aren’t checked, as they can’t reference columns that aren’t joined to them.
      *
-     * @param Query $query
+     * @param array $values Queries, expressions, or SQL strings
      * @param string[] $columns
      * @return bool
      */
-    public static function queryReferencesColumns(Query $query, array $columns): bool
+    public static function referencesColumns(array $values, array $columns): bool
     {
         $pattern = '/\b(?:' . implode('|', array_map(fn(string $column) => preg_quote($column, '/'), $columns)) . ')\b/i';
 
-        return self::_references([
-            $query->select,
-            $query->where,
-            $query->join,
-            $query->orderBy,
-            $query->groupBy,
-            $query->having,
-        ], $pattern);
+        return self::_references($values, $pattern);
     }
 
     /**
@@ -80,7 +74,17 @@ class CatalogPricing
             return (bool)preg_match($pattern, $value->expression);
         }
 
-        if ($value instanceof ConditionInterface) {
+        if ($value instanceof Query) {
+            $value = [
+                $value->select,
+                $value->from,
+                $value->where,
+                $value->join,
+                $value->orderBy,
+                $value->groupBy,
+                $value->having,
+            ];
+        } elseif ($value instanceof ConditionInterface) {
             // Condition objects keep their columns in private properties
             $value = (array)$value;
         }

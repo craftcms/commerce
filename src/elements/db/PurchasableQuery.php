@@ -40,6 +40,11 @@ abstract class PurchasableQuery extends ElementQuery
      */
     private const CATALOG_PRICE_COLUMNS = ['catalogprices', 'price', 'promotionalPrice', 'salePrice'];
 
+    /**
+     * @var mixed The aggregate expression `queryScalar()` is preparing the query for, such as `MIN(price)`
+     */
+    private mixed $_scalarSelectExpression = null;
+
     protected array $defaultOrderBy = ['commerce_purchasables.sku' => SORT_ASC];
 
     /**
@@ -668,10 +673,7 @@ abstract class PurchasableQuery extends ElementQuery
         // Otherwise `populate()` loads the prices of the returned purchasables.
         if (
             Plugin::getInstance()->getCatalogPricingRules()->hasCatalogPricingRules() &&
-            (
-                CatalogPricingHelper::queryReferencesColumns($this->subQuery, self::CATALOG_PRICE_COLUMNS) ||
-                CatalogPricingHelper::queryReferencesColumns($this->query, self::CATALOG_PRICE_COLUMNS)
-            )
+            CatalogPricingHelper::referencesColumns([$this->query, $this->_scalarSelectExpression], self::CATALOG_PRICE_COLUMNS)
         ) {
             $catalogPricesQuery = Plugin::getInstance()
                 ->getCatalogPricing()
@@ -882,6 +884,21 @@ abstract class PurchasableQuery extends ElementQuery
         }
 
         return parent::beforePrepare();
+    }
+
+    /**
+     * @inheritdoc
+     */
+    protected function queryScalar($selectExpression, $db): bool|string|null
+    {
+        // Craft prepares the query before it swaps in the aggregate, so `afterPrepare()` needs it to know whether to join prices
+        $this->_scalarSelectExpression = $selectExpression;
+
+        try {
+            return parent::queryScalar($selectExpression, $db);
+        } finally {
+            $this->_scalarSelectExpression = null;
+        }
     }
 
     /**

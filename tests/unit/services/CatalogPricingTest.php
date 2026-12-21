@@ -447,6 +447,14 @@ class CatalogPricingTest extends Unit
         self::assertStringContainsString('catalogprices', $variantQuery->createCommand()->getRawSql());
         self::assertEquals($vipPrice, $variantQuery->asArray()->one()['price']);
 
+        self::assertEquals($vipPrice, Variant::find()->id($variant->id)->forCustomer($user->id)->min('price'));
+
+        $variantQuery = Variant::find()->id($variant->id)->andWhere(['exists', (new Query())
+            ->from(Table::PURCHASABLES_STORES . ' ps')
+            ->where('[[ps.purchasableId]] = [[elements.id]] AND [[ps.basePrice]] > [[catalogprices.price]]'),
+        ]);
+        self::assertSame(1, (int)$variantQuery->count());
+
         $product = $variant->getOwner();
         $defaultPrice = $rule->getRulePriceFromPrice($product->getDefaultVariant()->basePrice);
 

@@ -55,7 +55,12 @@ class ProductQuery extends ElementQuery
     /**
      * Names that make a query join catalog prices when it mentions them.
      */
-    private const CATALOG_PRICE_COLUMNS = ['catalogprices', 'defaultPrice'];
+    private const CATALOG_PRICE_COLUMNS = ['catalogprices', 'defaultPrice', 'price'];
+
+    /**
+     * @var mixed The aggregate expression `queryScalar()` is preparing the query for, such as `MIN(price)`
+     */
+    private mixed $_scalarSelectExpression = null;
 
     /**
      * @var bool|null Whether to only return products that the user has permission to view.
@@ -756,10 +761,7 @@ class ProductQuery extends ElementQuery
         if (Plugin::getInstance()->getCatalogPricingRules()->hasCatalogPricingRules()) {
             // Joining catalog prices aggregates the whole catalog pricing table, so only do it when the query filters, sorts, or selects by price.
             // Otherwise `populate()` loads the prices of the returned products’ default variants.
-            if (
-                CatalogPricingHelper::queryReferencesColumns($this->subQuery, self::CATALOG_PRICE_COLUMNS) ||
-                CatalogPricingHelper::queryReferencesColumns($this->query, self::CATALOG_PRICE_COLUMNS)
-            ) {
+            if (CatalogPricingHelper::referencesColumns([$this->query, $this->_scalarSelectExpression], self::CATALOG_PRICE_COLUMNS)) {
                 $catalogPricesQuery = Plugin::getInstance()
                     ->getCatalogPricing()
                     ->createCatalogPricesQuery(userId: $customerId)
@@ -1058,6 +1060,21 @@ class ProductQuery extends ElementQuery
     /**
      * @inheritdoc
      */
+    protected function queryScalar($selectExpression, $db): bool|string|null
+    {
+        // Craft prepares the query before it swaps in the aggregate, so `afterPrepare()` needs it to know whether to join prices
+        $this->_scalarSelectExpression = $selectExpression;
+
+        try {
+            return parent::queryScalar($selectExpression, $db);
+        } finally {
+            $this->_scalarSelectExpression = null;
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
     public function populate($rows): array
     {
         // Load the prices of the returned products’ default variants if `afterPrepare()` didn’t join them
@@ -1070,6 +1087,7 @@ class ProductQuery extends ElementQuery
             $customerId = Craft::$app->getUser()->getIdentity()?->id;
             $rowKeysByStoreId = [];
             foreach ($rows as $key => $row) {
+                $rows[$key]['defaultPrice'] = null;
                 if ($row['storeId'] !== null && $row['defaultVariantId'] !== null) {
                     $rowKeysByStoreId[$row['storeId']][] = $key;
                 }
