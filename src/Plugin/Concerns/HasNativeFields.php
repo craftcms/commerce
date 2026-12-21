@@ -22,6 +22,8 @@ use CraftCms\Commerce\Purchasable\FieldLayoutElements\PurchasablePromotableField
 use CraftCms\Commerce\Purchasable\FieldLayoutElements\PurchasableSkuField;
 use CraftCms\Commerce\Purchasable\FieldLayoutElements\PurchasableStockField;
 use CraftCms\Commerce\Purchasable\FieldLayoutElements\PurchasableWeightField;
+use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
+use CraftCms\Commerce\PurchaseOrder\FieldLayoutElements\PurchaseOrderManagementField;
 use CraftCms\Commerce\Transfer\Elements\Transfer;
 use CraftCms\Commerce\Transfer\FieldLayoutElements\TransferManagementField;
 use Override;
@@ -42,6 +44,9 @@ trait HasNativeFields
                     break;
                 case Transfer::class:
                     $fields[] = TransferManagementField::class;
+                    break;
+                case PurchaseOrder::class:
+                    $fields[] = PurchaseOrderManagementField::class;
                     break;
                 case Variant::class:
                     $fields[] = VariantTitleField::class;

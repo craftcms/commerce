@@ -49,6 +49,7 @@ const cpSharedModuleExports: Record<string, string[] | null> = {
     'showNotice',
     'showError',
     'showCopyTextPrompt',
+    'createElementSelectorModal',
     't',
   ],
 };

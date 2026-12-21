@@ -6,6 +6,7 @@ namespace CraftCms\Commerce\Inventory\Data;
 
 use CraftCms\Cms\Component\Component;
 use CraftCms\Commerce\Database\Table;
+use CraftCms\Commerce\Inventory\Enums\InventoryTransactionType;
 use CraftCms\Commerce\Inventory\Inventory;
 use CraftCms\Commerce\Store\Stores;
 use Illuminate\Support\Facades\DB;
@@ -67,8 +68,11 @@ class DeactivateInventoryLocation extends Component
 
     public function hasOutStandingIncomingStock(): bool
     {
-        $incomingTotal = app(Inventory::class)->getInventoryLocationLevels($this->inventoryLocation)
-            ->sum('incomingTotal');
+        // Read from the transactions, so stock incoming for trashed purchasables counts too
+        $incomingTotal = DB::table(Table::INVENTORYTRANSACTIONS)
+            ->where('inventoryLocationId', $this->inventoryLocation->id)
+            ->where('type', InventoryTransactionType::INCOMING->value)
+            ->sum('quantity');
 
         return $incomingTotal > 0;
     }

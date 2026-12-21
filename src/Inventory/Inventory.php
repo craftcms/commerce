@@ -440,6 +440,7 @@ class Inventory
             'dateCreated' => now()->toDateTimeString(),
             'userId' => request()->craftUser()?->getCraftUserId(),
             'transferId' => $updateInventoryLevel->transferId,
+            'purchaseOrderId' => $updateInventoryLevel->purchaseOrderId,
         ];
 
         DB::table($tableName)->insert($data);
@@ -465,6 +466,7 @@ class Inventory
             'dateCreated' => now()->toDateTimeString(),
             'note' => $updateInventoryLevel->note,
             'transferId' => $updateInventoryLevel->transferId,
+            'purchaseOrderId' => $updateInventoryLevel->purchaseOrderId,
             'lineItemId' => $updateInventoryLevel->lineItemId,
         ]);
 
@@ -494,6 +496,7 @@ class Inventory
                     'movementHash' => $inventoryMovement->getInventoryMovementHash(),
                     'dateCreated' => $movementDate,
                     'transferId' => $inventoryMovement->getTransferId(),
+                    'purchaseOrderId' => $inventoryMovement->getPurchaseOrderId(),
                     'lineItemId' => $inventoryMovement->getLineItemId(),
                     'userId' => $inventoryMovement->getUserId(),
                     'note' => $inventoryMovement->getNote(),
@@ -512,6 +515,7 @@ class Inventory
                     'movementHash' => $inventoryMovement->getInventoryMovementHash(),
                     'dateCreated' => $movementDate,
                     'transferId' => $inventoryMovement->getTransferId(),
+                    'purchaseOrderId' => $inventoryMovement->getPurchaseOrderId(),
                     'lineItemId' => $inventoryMovement->getLineItemId(),
                     'userId' => $inventoryMovement->getUserId(),
                     'note' => $inventoryMovement->getNote(),
@@ -595,6 +599,7 @@ class Inventory
                 'type',
                 'note',
                 'transferId',
+                'purchaseOrderId',
                 'lineItemId',
                 'userId',
                 'dateCreated',

@@ -16,6 +16,7 @@ use CraftCms\Commerce\Order\OrderStatuses;
 use CraftCms\Commerce\Payment\Gateway\Gateways;
 use CraftCms\Commerce\Pdf\Pdfs;
 use CraftCms\Commerce\Product\ProductType\ProductTypes;
+use CraftCms\Commerce\PurchaseOrder\PurchaseOrders;
 use CraftCms\Commerce\Store\Stores;
 use CraftCms\Commerce\Transfer\Transfers;
 use Illuminate\Support\Facades\Event;
@@ -53,6 +54,10 @@ trait HasProjectConfigListeners
         $projectConfig->onAdd(Transfers::CONFIG_FIELDLAYOUT_KEY, app(Transfers::class)->handleChangedFieldLayout(...))
             ->onUpdate(Transfers::CONFIG_FIELDLAYOUT_KEY, app(Transfers::class)->handleChangedFieldLayout(...))
             ->onRemove(Transfers::CONFIG_FIELDLAYOUT_KEY, app(Transfers::class)->handleDeletedFieldLayout(...));
+
+        $projectConfig->onAdd(PurchaseOrders::CONFIG_FIELDLAYOUT_KEY, app(PurchaseOrders::class)->handleChangedFieldLayout(...))
+            ->onUpdate(PurchaseOrders::CONFIG_FIELDLAYOUT_KEY, app(PurchaseOrders::class)->handleChangedFieldLayout(...))
+            ->onRemove(PurchaseOrders::CONFIG_FIELDLAYOUT_KEY, app(PurchaseOrders::class)->handleDeletedFieldLayout(...));
 
         $projectConfig->onAdd(OrderStatuses::CONFIG_STATUSES_KEY . '.{uid}', app(OrderStatuses::class)->handleChangedOrderStatus(...))
             ->onUpdate(OrderStatuses::CONFIG_STATUSES_KEY . '.{uid}', app(OrderStatuses::class)->handleChangedOrderStatus(...))

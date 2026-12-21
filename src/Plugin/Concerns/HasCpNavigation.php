@@ -81,6 +81,12 @@ trait HasCpNavigation
                 ->url('commerce/inventory/transfers');
         }
 
+        if (currentUser()?->can('commerce-managePurchaseOrders') || currentUser()?->can('commerce-receivePurchaseOrders')) {
+            $inventoryItems[] = new NavItem()
+                ->label(t('Purchase Orders', category: 'commerce'))
+                ->url('commerce/inventory/purchase-orders');
+        }
+
         if ($inventoryItems) {
             $item->add(new NavItem()->label(t('Inventory', category: 'commerce'))
                 ->icon('warehouse')
