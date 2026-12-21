@@ -138,7 +138,7 @@ class PurchaseOrderManagementField extends BaseNativeField
             Field::make(
                 t('Reference', category: 'commerce'),
                 Text::make('reference')->value($purchaseOrder->reference),
-            )->width(FieldWidth::Quarter)->instructions(t('Your purchase order number.', category: 'commerce')),
+            )->width(FieldWidth::Quarter)->tip(t('Your purchase order number.', category: 'commerce')),
             Field::make(
                 t('Payment Terms', category: 'commerce'),
                 Text::make('paymentTerms')->value($purchaseOrder->paymentTerms)
@@ -188,15 +188,15 @@ class PurchaseOrderManagementField extends BaseNativeField
             Field::make(
                 t('Expected Delivery', category: 'commerce'),
                 DateTime::make('expectedDeliveryDate')->value(self::dateValue($expected)),
-            )->width(FieldWidth::Third),
+            )->width(FieldWidth::Quarter),
             Field::make(
                 t('Shipping Carrier', category: 'commerce'),
                 Text::make('shippingCarrier')->value($purchaseOrder->shippingCarrier),
-            )->width(FieldWidth::Third),
+            )->width(FieldWidth::Quarter),
             Field::make(
                 t('Tracking Number', category: 'commerce'),
                 Text::make('trackingNumber')->value($purchaseOrder->trackingNumber),
-            )->width(FieldWidth::Third),
+            )->width(FieldWidth::Half),
             Field::make(
                 t('Note to Supplier', category: 'commerce'),
                 Textarea::make('supplierNote')->rows(2)->value($purchaseOrder->supplierNote),

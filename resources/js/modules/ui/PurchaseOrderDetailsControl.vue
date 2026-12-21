@@ -152,7 +152,7 @@
           <th class="purchase-order-details__number">
             {{ control.props.labels.unitCost }} ({{ control.props.currency }})
           </th>
-          <th class="rightalign">
+          <th class="rightalign purchase-order-details__total">
             {{ control.props.labels.lineTotal }}
           </th>
           <th v-if="editable" class="thin"></th>
@@ -213,7 +213,7 @@
             />
           </td>
         </tr>
-        <tr>
+        <tr class="purchase-order-details__subtotal">
           <td colspan="4" class="rightalign">
             <strong>{{ control.props.labels.subtotal }}</strong>
           </td>
@@ -239,12 +239,49 @@
 </template>
 
 <style scoped>
+  /* The CP only applies legacy table.data styles on legacy screens */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: var(--c-spacing-xs) var(--c-spacing-sm);
+    text-align: start;
+    vertical-align: middle;
+  }
+
+  th:first-child,
+  td:first-child {
+    padding-inline-start: 0;
+  }
+
+  thead th {
+    font-weight: 600;
+    white-space: nowrap;
+    border-block-end: 1px solid var(--c-color-neutral-border-quiet);
+  }
+
+  .rightalign {
+    text-align: end;
+    white-space: nowrap;
+  }
+
+  .purchase-order-details__subtotal td {
+    border-block-start: 1px solid var(--c-color-neutral-border-quiet);
+  }
+
   .purchase-order-details__sku {
-    width: 18%;
+    width: 20%;
   }
 
   .purchase-order-details__number {
     width: 14%;
+  }
+
+  .purchase-order-details__total {
+    width: 12%;
   }
 
   .purchase-order-details__add {
