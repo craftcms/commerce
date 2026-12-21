@@ -408,6 +408,24 @@ class CatalogPricingTest extends Unit
             ->exists());
     }
 
+    /**
+     * @see https://github.com/craftcms/commerce/issues/4507
+     */
+    public function testHasCatalogPricingRulesIgnoresDisabledRules(): void
+    {
+        $rulesService = Plugin::getInstance()->getCatalogPricingRules();
+        $rule = $this->_createRule(array_merge($this->_percentOffRuleConfig('Disabled'), [
+            'enabled' => false,
+        ]));
+
+        self::assertFalse($rulesService->hasCatalogPricingRules());
+
+        $rule->enabled = true;
+        $rulesService->saveCatalogPricingRule($rule);
+
+        self::assertTrue($rulesService->hasCatalogPricingRules());
+    }
+
     private function _vipRuleConfig(): array
     {
         return array_merge($this->_percentOffRuleConfig('VIP 10% off'), [

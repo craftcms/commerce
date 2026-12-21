@@ -52,7 +52,9 @@ class CatalogPricingRules extends Component
         }
 
         if ($this->_hasCatalogPricingRules === null) {
-            $this->_hasCatalogPricingRules = $this->_createCatalogPricingRuleQuery()->exists();
+            $this->_hasCatalogPricingRules = $this->_createCatalogPricingRuleQuery()
+                ->where(['enabled' => true])
+                ->exists();
         }
 
         return (bool)$this->_hasCatalogPricingRules;

@@ -7,6 +7,7 @@
 - Fixed a bug where an order could be fulfilled beyond a line item’s committed quantity.
 - Fixed a bug where catalog pricing rules that require the customer to be logged in didn’t apply to prices fetched before the customer logged in during the same request.
 - Fixed a bug where a cart restored at login could get its previous number back.
+- Fixed a bug where disabled catalog pricing rules slowed down product and variant queries. ([#4507](https://github.com/craftcms/commerce/issues/4507))
 
 ## 5.7.11 - 2026-12-16
 
