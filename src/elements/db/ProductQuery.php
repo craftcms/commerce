@@ -11,6 +11,7 @@ use Craft;
 use craft\commerce\db\Table;
 use craft\commerce\elements\Product;
 use craft\commerce\elements\Variant;
+use craft\commerce\helpers\CatalogPricing as CatalogPricingHelper;
 use craft\commerce\helpers\ProductQuery as ProductQueryHelper;
 use craft\commerce\models\ProductType;
 use craft\commerce\Plugin;
@@ -51,6 +52,16 @@ use yii\db\Expression;
  */
 class ProductQuery extends ElementQuery
 {
+    /**
+     * Names that make a query join catalog prices when it mentions them.
+     */
+    private const CATALOG_PRICE_COLUMNS = ['catalogprices', 'defaultPrice', 'price'];
+
+    /**
+     * @var mixed The aggregate expression `queryScalar()` is preparing the query for, such as `MIN(price)`
+     */
+    private mixed $_scalarSelectExpression = null;
+
     /**
      * @var bool|null Whether to only return products that the user has permission to view.
      * @used-by editable()
@@ -748,12 +759,21 @@ class ProductQuery extends ElementQuery
         $this->subQuery->leftJoin(['sitestores' => Table::SITESTORES], '[[elements_sites.siteId]] = [[sitestores.siteId]]');
 
         if (Plugin::getInstance()->getCatalogPricingRules()->hasCatalogPricingRules()) {
-            $catalogPricesQuery = Plugin::getInstance()
-                ->getCatalogPricing()
-                ->createCatalogPricesQuery(userId: $customerId)
-                ->addSelect(['cp.purchasableId', 'cp.storeId']);
+            // Joining catalog prices aggregates the whole catalog pricing table, so only do it when the query filters, sorts, or selects by price.
+            // Otherwise `populate()` loads the prices of the returned products’ default variants.
+            if (CatalogPricingHelper::referencesColumns([$this->query, $this->_scalarSelectExpression], self::CATALOG_PRICE_COLUMNS)) {
+                $catalogPricesQuery = Plugin::getInstance()
+                    ->getCatalogPricing()
+                    ->createCatalogPricesQuery(userId: $customerId)
+                    ->addSelect(['cp.purchasableId', 'cp.storeId']);
 
-            $this->subQuery->leftJoin(['catalogprices' => $catalogPricesQuery], '[[catalogprices.purchasableId]] = [[commerce_products.defaultVariantId]] AND [[catalogprices.storeId]] = [[sitestores.storeId]]');
+                $this->subQuery->leftJoin(['catalogprices' => $catalogPricesQuery], '[[catalogprices.purchasableId]] = [[commerce_products.defaultVariantId]] AND [[catalogprices.storeId]] = [[sitestores.storeId]]');
+                $this->subQuery->addSelect(['catalogprices.price']);
+
+                if ($this->_selectsDefaultColumns()) {
+                    $this->query->addSelect(['subquery.price as defaultPrice']);
+                }
+            }
         } else {
             // For speed in Postgres we only need this if the `defaultPrice` criteria is being used.
             if (isset($this->defaultPrice)) {
@@ -802,9 +822,7 @@ class ProductQuery extends ElementQuery
 
         // Tailor the query based on whether or not there is catalog pricing rules
         if (Plugin::getInstance()->getCatalogPricingRules()->hasCatalogPricingRules()) {
-            $this->query->addSelect(['subquery.price as defaultPrice']);
-            $this->subQuery->addSelect(['catalogprices.price']);
-
+            // This condition references `catalogprices`, so `afterPrepare()` joins it
             if (isset($this->defaultPrice)) {
                 $this->subQuery->andWhere(Db::parseParam('catalogprices.price', $this->defaultPrice));
             }
@@ -1041,6 +1059,58 @@ class ProductQuery extends ElementQuery
 
     /**
      * @inheritdoc
+     */
+    protected function queryScalar($selectExpression, $db): bool|string|null
+    {
+        // Craft prepares the query before it swaps in the aggregate, so `afterPrepare()` needs it to know whether to join prices
+        $this->_scalarSelectExpression = $selectExpression;
+
+        try {
+            return parent::queryScalar($selectExpression, $db);
+        } finally {
+            $this->_scalarSelectExpression = null;
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function populate($rows): array
+    {
+        // Load the prices of the returned products’ default variants if `afterPrepare()` didn’t join them
+        if (
+            !empty($rows) &&
+            $this->_selectsDefaultColumns() &&
+            !array_key_exists('defaultPrice', ArrayHelper::firstValue($rows)) &&
+            Plugin::getInstance()->getCatalogPricingRules()->hasCatalogPricingRules()
+        ) {
+            $customerId = Craft::$app->getUser()->getIdentity()?->id;
+            $rowKeysByStoreId = [];
+            foreach ($rows as $key => $row) {
+                $rows[$key]['defaultPrice'] = null;
+                if ($row['storeId'] !== null && $row['defaultVariantId'] !== null) {
+                    $rowKeysByStoreId[$row['storeId']][] = $key;
+                }
+            }
+
+            foreach ($rowKeysByStoreId as $storeId => $rowKeys) {
+                $prices = CatalogPricingHelper::getPricesByPurchasableId(
+                    array_map(fn($key) => $rows[$key]['defaultVariantId'], $rowKeys),
+                    $storeId,
+                    $customerId,
+                );
+
+                foreach ($rowKeys as $key) {
+                    $rows[$key]['defaultPrice'] = $prices[$rows[$key]['defaultVariantId']]['price'] ?? null;
+                }
+            }
+        }
+
+        return parent::populate($rows);
+    }
+
+    /**
+     * @inheritdoc
      * @since 3.5.0
      */
     protected function cacheTags(): array
@@ -1054,5 +1124,13 @@ class ProductQuery extends ElementQuery
         }
 
         return $tags;
+    }
+
+    /**
+     * Returns whether the query selects the default element columns, which include the default price.
+     */
+    private function _selectsDefaultColumns(): bool
+    {
+        return is_array($this->select) && isset($this->select['**']);
     }
 }

@@ -10,6 +10,7 @@ namespace craft\commerce\elements\db;
 use Craft;
 use craft\commerce\base\Purchasable;
 use craft\commerce\db\Table;
+use craft\commerce\helpers\CatalogPricing as CatalogPricingHelper;
 use craft\commerce\models\ShippingCategory;
 use craft\commerce\models\TaxCategory;
 use craft\commerce\Plugin;
@@ -34,6 +35,16 @@ use yii\db\Expression;
  */
 abstract class PurchasableQuery extends ElementQuery
 {
+    /**
+     * Names that make a query join catalog prices when it mentions them.
+     */
+    private const CATALOG_PRICE_COLUMNS = ['catalogprices', 'price', 'promotionalPrice', 'salePrice'];
+
+    /**
+     * @var mixed The aggregate expression `queryScalar()` is preparing the query for, such as `MIN(price)`
+     */
+    private mixed $_scalarSelectExpression = null;
+
     protected array $defaultOrderBy = ['commerce_purchasables.sku' => SORT_ASC];
 
     /**
@@ -658,21 +669,31 @@ abstract class PurchasableQuery extends ElementQuery
         $this->subQuery->leftJoin(['sitestores' => Table::SITESTORES], '[[elements_sites.siteId]] = [[sitestores.siteId]]');
         $this->subQuery->leftJoin(['purchasables_stores' => Table::PURCHASABLES_STORES], '[[purchasables_stores.storeId]] = [[sitestores.storeId]] AND [[purchasables_stores.purchasableId]] = [[commerce_purchasables.id]]');
 
-        // Only do the extra catalog pricing query join if we have catalog pricing rules.
-        if (Plugin::getInstance()->getCatalogPricingRules()->hasCatalogPricingRules()) {
-            $customerId = $this->forCustomer;
-            if ($customerId === null) {
-                $customerId = Craft::$app->getUser()->getIdentity()?->id;
-            } elseif ($customerId === false) {
-                $customerId = null;
-            }
-
+        // Joining catalog prices aggregates the whole catalog pricing table, so only do it when the query filters, sorts, or selects by price.
+        // Otherwise `populate()` loads the prices of the returned purchasables.
+        if (
+            Plugin::getInstance()->getCatalogPricingRules()->hasCatalogPricingRules() &&
+            CatalogPricingHelper::referencesColumns([$this->query, $this->_scalarSelectExpression], self::CATALOG_PRICE_COLUMNS)
+        ) {
             $catalogPricesQuery = Plugin::getInstance()
                 ->getCatalogPricing()
-                ->createCatalogPricesQuery(userId: $customerId)
+                ->createCatalogPricesQuery(userId: $this->_customerId())
                 ->addSelect(['cp.purchasableId', 'cp.storeId']);
 
             $this->subQuery->leftJoin(['catalogprices' => $catalogPricesQuery], '[[catalogprices.purchasableId]] = [[commerce_purchasables.id]] AND [[catalogprices.storeId]] = [[sitestores.storeId]]');
+            $this->subQuery->addSelect([
+                'catalogprices.price',
+                'catalogprices.promotionalPrice',
+                'catalogprices.salePrice',
+            ]);
+
+            if ($this->_selectsDefaultColumns()) {
+                $this->query->addSelect([
+                    'subquery.price',
+                    'subquery.promotionalPrice as promotionalPrice',
+                    'subquery.salePrice as salePrice',
+                ]);
+            }
         }
 
         $this->subQuery->leftJoin(['inventoryitems' => Table::INVENTORYITEMS], '[[inventoryitems.purchasableId]] = [[commerce_purchasables.id]]');
@@ -710,19 +731,9 @@ abstract class PurchasableQuery extends ElementQuery
         $this->query->leftJoin(Table::PURCHASABLES_STORES . ' purchasables_stores', '[[purchasables_stores.storeId]] = [[sitestores.storeId]] AND [[purchasables_stores.purchasableId]] = [[commerce_purchasables.id]]');
         $this->query->leftJoin(['inventoryitems' => Table::INVENTORYITEMS], '[[inventoryitems.purchasableId]] = [[commerce_purchasables.id]]');
 
-        // Only do the extra catalog pricing query join if we have catalog pricing rules.
+        // Tailor the query based on whether or not there are catalog pricing rules
         if (Plugin::getInstance()->getCatalogPricingRules()->hasCatalogPricingRules()) {
-            $this->query->addSelect([
-                'subquery.price',
-                'subquery.promotionalPrice as promotionalPrice',
-                'subquery.salePrice as salePrice',
-            ]);
-            $this->subQuery->addSelect([
-                'catalogprices.price',
-                'catalogprices.promotionalPrice',
-                'catalogprices.salePrice',
-            ]);
-
+            // These conditions reference `catalogprices`, so `afterPrepare()` joins it
             if (isset($this->price)) {
                 $this->subQuery->andWhere(Db::parseNumericParam('catalogprices.price', $this->price));
             }
@@ -878,18 +889,50 @@ abstract class PurchasableQuery extends ElementQuery
     /**
      * @inheritdoc
      */
+    protected function queryScalar($selectExpression, $db): bool|string|null
+    {
+        // Craft prepares the query before it swaps in the aggregate, so `afterPrepare()` needs it to know whether to join prices
+        $this->_scalarSelectExpression = $selectExpression;
+
+        try {
+            return parent::queryScalar($selectExpression, $db);
+        } finally {
+            $this->_scalarSelectExpression = null;
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
     public function populate($rows): array
     {
         if (!empty($rows) && Plugin::getInstance()->getCatalogPricingRules()->hasCatalogPricingRules()) {
             $row = ArrayHelper::firstValue($rows);
+            $customerId = $this->_customerId();
+
+            // Load the prices of the returned purchasables if `afterPrepare()` didn’t join them
+            if ($this->_selectsDefaultColumns() && !array_key_exists('price', $row)) {
+                $rowKeysByStoreId = [];
+                foreach ($rows as $key => $storeRow) {
+                    $rowKeysByStoreId[Plugin::getInstance()->getStores()->getStoreBySiteId($storeRow['siteId'])->id][] = $key;
+                }
+
+                foreach ($rowKeysByStoreId as $storeId => $rowKeys) {
+                    $prices = CatalogPricingHelper::getPricesByPurchasableId(
+                        array_map(fn($key) => $rows[$key]['id'], $rowKeys),
+                        $storeId,
+                        $customerId,
+                    );
+
+                    foreach ($rowKeys as $key) {
+                        $rows[$key]['price'] = $prices[$rows[$key]['id']]['price'] ?? null;
+                        $rows[$key]['promotionalPrice'] = $prices[$rows[$key]['id']]['promotionalPrice'] ?? null;
+                    }
+                }
+            }
+
             $store = Plugin::getInstance()->getStores()->getStoreBySiteId($row['siteId']);
             $purchasableIds = ArrayHelper::getColumn($rows, 'id');
-            $customerId = $this->forCustomer;
-            if ($customerId === null) {
-                $customerId = Craft::$app->getUser()->getIdentity()?->id;
-            } elseif ($customerId === false) {
-                $customerId = null;
-            }
             $cprIds = Plugin::getInstance()
                 ->getCatalogPricing()
                 ->createCatalogPricesQuery(userId: $customerId, storeId: $store->id)
@@ -919,5 +962,25 @@ abstract class PurchasableQuery extends ElementQuery
         }
 
         return parent::populate($rows);
+    }
+
+    /**
+     * Returns the ID of the customer whose catalog prices the query returns.
+     */
+    private function _customerId(): ?int
+    {
+        if ($this->forCustomer === false) {
+            return null;
+        }
+
+        return $this->forCustomer ?? Craft::$app->getUser()->getIdentity()?->id;
+    }
+
+    /**
+     * Returns whether the query selects the default element columns, which include the prices.
+     */
+    private function _selectsDefaultColumns(): bool
+    {
+        return is_array($this->select) && isset($this->select['**']);
     }
 }

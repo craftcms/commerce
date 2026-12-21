@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Improved the performance of product and variant queries when catalog pricing rules exist. ([#4507](https://github.com/craftcms/commerce/issues/4507), [#4532](https://github.com/craftcms/commerce/pull/4532))
 - Fixed a bug where refund amounts were rounded in the order’s currency rather than the payment currency.
 - Fixed a bug where refunding an amount smaller than the payment currency’s smallest unit refunded the full remaining amount.
 - Fixed a bug where an order could be fulfilled beyond a line item’s committed quantity.
@@ -10,6 +11,7 @@
 - Fixed a bug where sale prices were rounded using the current store’s currency instead of the purchasable’s store currency. ([#4503](https://github.com/craftcms/commerce/pull/4503))
 - Fixed a bug where control panel payments weren’t capped at the order’s outstanding balance if the current store’s currency had fewer decimals than the order’s currency. ([#4503](https://github.com/craftcms/commerce/pull/4503))
 - Fixed a bug where links in the HTML versions of the PDF download and cart recovery emails were double-encoded. ([#4506](https://github.com/craftcms/commerce/issues/4506), [#4531](https://github.com/craftcms/commerce/pull/4531))
+- Fixed a bug where disabled catalog pricing rules slowed down product and variant queries. ([#4507](https://github.com/craftcms/commerce/issues/4507), [#4532](https://github.com/craftcms/commerce/pull/4532))
 
 ## 5.7.11 - 2026-12-16
 

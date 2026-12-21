@@ -408,6 +408,65 @@ class CatalogPricingTest extends Unit
             ->exists());
     }
 
+    /**
+     * @see https://github.com/craftcms/commerce/issues/4507
+     */
+    public function testHasCatalogPricingRulesIgnoresDisabledRules(): void
+    {
+        $rulesService = Plugin::getInstance()->getCatalogPricingRules();
+        $rule = $this->_createRule(array_merge($this->_percentOffRuleConfig('Disabled'), [
+            'enabled' => false,
+        ]));
+
+        self::assertFalse($rulesService->hasCatalogPricingRules());
+
+        $rule->enabled = true;
+        $rulesService->saveCatalogPricingRule($rule);
+
+        self::assertTrue($rulesService->hasCatalogPricingRules());
+    }
+
+    /**
+     * @see https://github.com/craftcms/commerce/issues/4507
+     */
+    public function testQueriesOnlyJoinCatalogPricesToUsePrices(): void
+    {
+        $variant = $this->_getVariant();
+        $user = $this->_createUser('VIP');
+        $rule = $this->_createRule($this->_percentOffRuleConfig('10% off'));
+        $vipRule = $this->_createRule(array_merge($this->_vipRuleConfig(), ['applyAmount' => -0.2]));
+        Plugin::getInstance()->getCatalogPricing()->generateCatalogPrices();
+        $vipPrice = $vipRule->getRulePriceFromPrice($variant->basePrice);
+
+        $variantQuery = Variant::find()->id($variant->id)->forCustomer($user->id);
+        self::assertStringNotContainsString('catalogprices', $variantQuery->createCommand()->getRawSql());
+        self::assertEquals($vipPrice, $variantQuery->asArray()->one()['price']);
+        self::assertEquals($rule->getRulePriceFromPrice($variant->basePrice), Variant::find()->id($variant->id)->asArray()->one()['price']);
+
+        $variantQuery = Variant::find()->id($variant->id)->forCustomer($user->id)->orderBy(['price' => SORT_ASC]);
+        self::assertStringContainsString('catalogprices', $variantQuery->createCommand()->getRawSql());
+        self::assertEquals($vipPrice, $variantQuery->asArray()->one()['price']);
+
+        self::assertEquals($vipPrice, Variant::find()->id($variant->id)->forCustomer($user->id)->min('price'));
+
+        $variantQuery = Variant::find()->id($variant->id)->andWhere(['exists', (new Query())
+            ->from(Table::PURCHASABLES_STORES . ' ps')
+            ->where('[[ps.purchasableId]] = [[elements.id]] AND [[ps.basePrice]] > [[catalogprices.price]]'),
+        ]);
+        self::assertSame(1, (int)$variantQuery->count());
+
+        $product = $variant->getOwner();
+        $defaultPrice = $rule->getRulePriceFromPrice($product->getDefaultVariant()->basePrice);
+
+        $productQuery = Product::find()->id($product->id);
+        self::assertStringNotContainsString('catalogprices', $productQuery->createCommand()->getRawSql());
+        self::assertEquals($defaultPrice, $productQuery->asArray()->one()['defaultPrice']);
+
+        $productQuery = Product::find()->id($product->id)->orderBy(['defaultPrice' => SORT_ASC]);
+        self::assertStringContainsString('catalogprices', $productQuery->createCommand()->getRawSql());
+        self::assertEquals($defaultPrice, $productQuery->asArray()->one()['defaultPrice']);
+    }
+
     private function _vipRuleConfig(): array
     {
         return array_merge($this->_percentOffRuleConfig('VIP 10% off'), [
