@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed a bug where links in the HTML versions of the default PDF download and cart recovery emails were double-encoded. ([#4506](https://github.com/craftcms/commerce/issues/4506))
+- Fixed a bug where links in the HTML versions of the PDF download and cart recovery emails were double-encoded. ([#4506](https://github.com/craftcms/commerce/issues/4506), [#4531](https://github.com/craftcms/commerce/pull/4531))
 
 ## 5.7.11 - 2026-12-16
 
