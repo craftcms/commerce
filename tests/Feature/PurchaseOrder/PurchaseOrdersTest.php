@@ -248,6 +248,17 @@ test('receiving rejects invalid quantities without changing anything', function(
     'accept over outstanding' => [['accept' => '4'], 'Accepting more than the quantity outstanding on the purchase order requires the “Manage inventory stock levels” permission.'],
 ]);
 
+test('receiving nothing is rejected', function() {
+    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
+        ['variant' => $this->hoodieVariant, 'quantity' => 4],
+    ]);
+    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+
+    expect(fn() => app(PurchaseOrders::class)->receive($purchaseOrder, [
+        $purchaseOrder->getDetails()[0]->uid => ['accept' => '0', 'reject' => ''],
+    ]))->toThrow(InvalidArgumentException::class, 'Enter a quantity to accept or reject.');
+});
+
 test('a surplus goes straight to available stock when allowed', function() {
     $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
         ['variant' => $this->hoodieVariant, 'quantity' => 2],
@@ -478,14 +489,65 @@ test('receiving keeps lines whose inventory item was deleted', function() {
     expect(DB::table(Table::PURCHASEORDERDETAILS)->where('purchaseOrderId', $purchaseOrder->id)->count())->toBe(2);
 });
 
-test('ordering without payment terms uses the supplier’s', function() {
-    $purchaseOrder = createDraftPurchaseOrder($this->supplier, $this->warehouse, [
-        ['variant' => $this->hoodieVariant, 'quantity' => 1],
+test('ordering fills in what was left blank from the supplier and numbers the order', function() {
+    $this->supplier->shippingCarrier = 'DHL Express';
+    $this->supplier->leadTimeDays = 10;
+    app(Suppliers::class)->saveSupplier($this->supplier);
+
+    $blank = createDraftPurchaseOrder($this->supplier, $this->warehouse, [['variant' => $this->hoodieVariant, 'quantity' => 1]]);
+    $filled = createDraftPurchaseOrder($this->supplier, $this->warehouse, [['variant' => $this->hoodieVariant, 'quantity' => 1]]);
+    $filled->reference = 'ACME-7';
+    $filled->paymentTerms = 'Prepaid';
+    $filled->shippingCarrier = 'FedEx';
+    $filled->setExpectedDeliveryDate('2027-03-01');
+    Elements::saveElement($filled);
+    $incomplete = new PurchaseOrder();
+    $incomplete->ruleset->useScenario(ElementRules::SCENARIO_ESSENTIALS);
+    Elements::saveElement($incomplete);
+    $later = createDraftPurchaseOrder($this->supplier, $this->warehouse, [['variant' => $this->tShirtVariant, 'quantity' => 1]]);
+
+    expect(app(PurchaseOrders::class)->markAsOrdered($blank))->toBeTrue()
+        ->and(app(PurchaseOrders::class)->markAsOrdered($filled))->toBeTrue()
+        // A failed order doesn't use up a number
+        ->and(app(PurchaseOrders::class)->markAsOrdered($incomplete))->toBeFalse()
+        ->and($incomplete->reference)->toBeNull()
+        ->and(app(PurchaseOrders::class)->markAsOrdered($later))->toBeTrue();
+
+    expect(reloadPurchaseOrder($blank))
+        ->reference->toBe('PO-0001')
+        ->paymentTerms->toBe('Net 30')
+        ->shippingCarrier->toBe('DHL Express')
+        ->and(reloadPurchaseOrder($blank)->expectedDeliveryDate?->format('Y-m-d'))->toBe(now()->addDays(10)->format('Y-m-d'))
+        ->and(reloadPurchaseOrder($filled))
+        ->reference->toBe('ACME-7')
+        ->paymentTerms->toBe('Prepaid')
+        ->shippingCarrier->toBe('FedEx')
+        ->and(reloadPurchaseOrder($filled)->expectedDeliveryDate?->format('Y-m-d'))->toBe('2027-03-01')
+        ->and(reloadPurchaseOrder($later)->reference)->toBe('PO-0002');
+});
+
+test('the editor offers the supplier SKU and unit cost each item was last ordered at from the supplier', function() {
+    $order = function(Supplier $supplier, float $unitCost, string $supplierSku, bool $send = true) {
+        $purchaseOrder = createDraftPurchaseOrder($supplier, $this->warehouse, [
+            ['variant' => $this->hoodieVariant, 'quantity' => 1, 'unitCost' => $unitCost],
+        ]);
+        $purchaseOrder->getDetails()[0]->supplierSku = $supplierSku;
+        Elements::saveElement($purchaseOrder);
+
+        if ($send) {
+            app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
+        }
+    };
+
+    $order($this->supplier, 10, 'ACME-OLD');
+    $order($this->supplier, 12.5, 'ACME-NEW');
+    // Not agreed with the supplier yet
+    $order($this->supplier, 99, 'ACME-DRAFT', send: false);
+    $order(createSupplier('Other Supplier'), 50, 'OTHER');
+
+    expect(app(PurchaseOrders::class)->getLastOrderedTermsBySupplierId($this->supplier->id))->toBe([
+        $this->hoodieVariant->id => ['supplierSku' => 'ACME-NEW', 'unitCost' => 12.5],
     ]);
-
-    app(PurchaseOrders::class)->markAsOrdered($purchaseOrder);
-
-    expect(reloadPurchaseOrder($purchaseOrder)->paymentTerms)->toBe('Net 30');
 });
 
 test('lines added in the editor are resolved from their variant', function() {

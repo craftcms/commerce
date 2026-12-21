@@ -33,6 +33,9 @@ class PurchaseOrderDetails extends Control
     /** @var list<int> */
     private array $listedVariantIds = [];
 
+    /** @var array<int, array{supplierSku: ?string, unitCost: float}> */
+    private array $lastOrderedTerms = [];
+
     private string $currency = 'USD';
 
     public static function renderHtml(ControlPayload $control, mixed $value, array $attributes, UiHtmlRenderer $renderer): string
@@ -75,6 +78,18 @@ class PurchaseOrderDetails extends Control
         return $this;
     }
 
+    /**
+     * @param array<int, array{supplierSku: ?string, unitCost: float}> $lastOrderedTerms The supplier SKU and unit cost each
+     *     variant was last ordered at from the purchase order's supplier, keyed by variant ID. Lines added for those
+     *     variants start with them.
+     */
+    public function lastOrderedTerms(array $lastOrderedTerms): static
+    {
+        $this->lastOrderedTerms = $lastOrderedTerms;
+
+        return $this;
+    }
+
     public function currency(string $currency): static
     {
         $this->currency = $currency;
@@ -95,6 +110,11 @@ class PurchaseOrderDetails extends Control
             'itemsHtml' => $this->itemsHtml,
             'itemLabels' => $this->itemLabels,
             'listedVariantIds' => $this->listedVariantIds,
+            'lastOrderedTerms' => array_map(
+                fn(int $variantId, array $terms) => ['variantId' => $variantId] + $terms,
+                array_keys($this->lastOrderedTerms),
+                $this->lastOrderedTerms,
+            ),
             'variantType' => Variant::class,
             'currency' => $this->currency,
             'labels' => [

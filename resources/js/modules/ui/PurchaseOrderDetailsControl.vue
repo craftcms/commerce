@@ -26,6 +26,12 @@
     itemsHtml: Record<string, string>;
     itemLabels: Record<string, string>;
     listedVariantIds: number[];
+    /** What each variant was last ordered at from this supplier. */
+    lastOrderedTerms: {
+      variantId: number;
+      supplierSku: string | null;
+      unitCost: number;
+    }[];
     variantType: string;
     currency: string;
     labels: {
@@ -121,15 +127,18 @@
 
     for (const element of elements) {
       const uid = crypto.randomUUID();
+      const last = props.control.props.lastOrderedTerms.find(
+        (terms) => terms.variantId === element.id
+      );
       next[uid] = {
         id: null,
         uid,
         inventoryItemId: null,
         variantId: element.id,
         label: element.label,
-        supplierSku: '',
+        supplierSku: last?.supplierSku ?? '',
         quantity: '1',
-        unitCost: '0',
+        unitCost: last ? String(last.unitCost) : '0',
       };
     }
 

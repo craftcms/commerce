@@ -105,16 +105,22 @@ readonly class SuppliersController
         $nodes = [
             ...($supplier->id ? [HiddenField::make('supplierId')] : []),
             Field::make(t('Name', category: 'commerce'), Text::make('name')->autofocus())->required(),
-            Field::make(t('Contact Name', category: 'commerce'), Text::make('contactName'))->width(FieldWidth::Half),
-            Field::make(t('Email', category: 'commerce'), Text::make('email')->inputType('email'))->width(FieldWidth::Half),
-            Field::make(t('Phone', category: 'commerce'), Text::make('phone'))->width(FieldWidth::Half),
+            Field::make(t('Contact Name', category: 'commerce'), Text::make('contactName'))->width(FieldWidth::Third),
+            Field::make(t('Email', category: 'commerce'), Text::make('email')->inputType('email'))->width(FieldWidth::Third),
+            Field::make(t('Phone', category: 'commerce'), Text::make('phone'))->width(FieldWidth::Third),
             Field::make(t('Currency', category: 'commerce'), Choice::make('currency')
                 ->options(app(Currencies::class)->getAllCurrenciesList())
                 ->placeholder(t('Store currency', category: 'commerce')))
                 ->width(FieldWidth::Quarter)
-                ->instructions(t('The currency this supplier bills in.', category: 'commerce')),
+                ->tip(t('The currency this supplier bills in.', category: 'commerce')),
             Field::make(t('Payment Terms', category: 'commerce'), Text::make('paymentTerms')->placeholder(t('e.g. Net 30', category: 'commerce')))
                 ->width(FieldWidth::Quarter),
+            Field::make(t('Shipping Carrier', category: 'commerce'), Text::make('shippingCarrier')->placeholder(t('e.g. DHL Express', category: 'commerce')))
+                ->width(FieldWidth::Quarter)
+                ->tip(t('Used when a purchase order doesn’t name one.', category: 'commerce')),
+            Field::make(t('Lead Time', category: 'commerce'), Text::make('leadTimeDays')->inputType('number')->min(0)->max(365)->step(1)->suffix(t('days', category: 'commerce')))
+                ->width(FieldWidth::Quarter)
+                ->tip(t('Sets the expected delivery date when it’s left blank.', category: 'commerce')),
             Field::make(t('Address', category: 'commerce'), Textarea::make('address')->rows(3)),
             Field::make(t('Notes', category: 'commerce'), Textarea::make('notes')->rows(3)),
         ];
@@ -127,6 +133,8 @@ readonly class SuppliersController
             'phone' => $supplier->phone,
             'currency' => $supplier->currency,
             'paymentTerms' => $supplier->paymentTerms,
+            'shippingCarrier' => $supplier->shippingCarrier,
+            'leadTimeDays' => $supplier->leadTimeDays,
             'address' => $supplier->address,
             'notes' => $supplier->notes,
         ]));
@@ -151,11 +159,14 @@ readonly class SuppliersController
         $supplier = $supplierId ? app(Suppliers::class)->getSupplierById($supplierId) : new Supplier();
         abort_if($supplier === null || $supplier->dateDeleted !== null, 404);
 
-        foreach (['name', 'contactName', 'email', 'phone', 'currency', 'paymentTerms', 'address', 'notes'] as $attribute) {
+        foreach (['name', 'contactName', 'email', 'phone', 'currency', 'paymentTerms', 'shippingCarrier', 'address', 'notes'] as $attribute) {
             $value = $request->input($attribute);
             $value = is_string($value) ? trim($value) : null;
             $supplier->$attribute = $attribute === 'name' ? (string)$value : ($value ?: null);
         }
+
+        $leadTimeDays = filter_var($request->input('leadTimeDays'), FILTER_VALIDATE_INT);
+        $supplier->leadTimeDays = $leadTimeDays === false ? null : $leadTimeDays;
 
         if (!app(Suppliers::class)->saveSupplier($supplier)) {
             return $this->asModelFailure($supplier, t('Couldn’t save supplier.', category: 'commerce'), 'supplier');

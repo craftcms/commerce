@@ -143,7 +143,9 @@ readonly class PurchaseOrdersController
 
         $rows = array_map(fn(PurchaseOrderDetail $detail) => [
             'uid' => $detail->uid,
-            'label' => $detail->inventoryItemDescription . ($detail->supplierSku ? " ($detail->supplierSku)" : ''),
+            // The product's name and the supplier's SKU, which is what the delivery's packing slip shows
+            'label' => ($detail->getInventoryItem()?->getPurchasable()?->getDescription() ?: $detail->inventoryItemDescription)
+                . ($detail->supplierSku ? " ($detail->supplierSku)" : ''),
             'quantity' => $detail->quantity,
             'accepted' => $detail->quantityAccepted,
             'rejected' => $detail->quantityRejected,
@@ -153,7 +155,7 @@ readonly class PurchaseOrdersController
         ], $purchaseOrder->getDetails());
 
         $ui = Ui::make([
-            Field::make(null, TransferReceive::make('details')->rows($rows)),
+            Field::make(null, TransferReceive::make('details')->rows($rows)->showOutstanding()),
         ]);
 
         return new JsonResponse([

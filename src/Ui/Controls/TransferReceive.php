@@ -23,6 +23,8 @@ class TransferReceive extends Control
     /** @var list<array{uid: string, label: string, quantity: int, accepted: int, rejected: int, deletedMessage: ?string}> */
     private array $rows = [];
 
+    private bool $showOutstanding = false;
+
     public static function renderHtml(ControlPayload $control, mixed $value, array $attributes, UiHtmlRenderer $renderer): string
     {
         return '';
@@ -44,6 +46,17 @@ class TransferReceive extends Control
         return $this;
     }
 
+    /**
+     * Shows each row's outstanding quantity in place of what's been accepted and rejected so far, with a button that
+     * accepts everything outstanding.
+     */
+    public function showOutstanding(bool $showOutstanding = true): static
+    {
+        $this->showOutstanding = $showOutstanding;
+
+        return $this;
+    }
+
     #[Override]
     public function emptyValue(): mixed
     {
@@ -55,7 +68,10 @@ class TransferReceive extends Control
     {
         return [
             'rows' => $this->rows,
+            'showOutstanding' => $this->showOutstanding,
             'labels' => [
+                'outstanding' => t('Outstanding', category: 'commerce'),
+                'acceptAll' => t('Accept all outstanding', category: 'commerce'),
                 'item' => t('Item', category: 'commerce'),
                 'accepted' => t('Accepted', category: 'commerce'),
                 'accept' => t('Accept', category: 'commerce'),

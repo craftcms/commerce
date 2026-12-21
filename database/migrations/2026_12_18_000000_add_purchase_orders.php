@@ -24,6 +24,8 @@ return new class() extends Migration {
                 $table->text('address')->nullable();
                 $table->string('currency', 3)->nullable();
                 $table->string('paymentTerms')->nullable();
+                $table->string('shippingCarrier')->nullable();
+                $table->smallInteger('leadTimeDays')->unsigned()->nullable();
                 $table->text('notes')->nullable();
                 $table->dateTime('dateDeleted')->nullable();
                 $table->dateTime('dateCreated');

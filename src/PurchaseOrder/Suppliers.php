@@ -66,6 +66,8 @@ class Suppliers
         $record->address = $supplier->address ?: null;
         $record->currency = $supplier->currency ? strtoupper($supplier->currency) : null;
         $record->paymentTerms = $supplier->paymentTerms ?: null;
+        $record->shippingCarrier = $supplier->shippingCarrier ?: null;
+        $record->leadTimeDays = $supplier->leadTimeDays;
         $record->notes = $supplier->notes ?: null;
         $record->save();
 

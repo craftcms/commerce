@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace CraftCms\Commerce\PurchaseOrder;
 
+use CraftCms\Cms\Database\Table as CraftTable;
 use CraftCms\Cms\FieldLayout\FieldLayout;
 use CraftCms\Cms\FieldLayout\FieldLayoutTab;
 use CraftCms\Cms\ProjectConfig\Events\ConfigEvent;
@@ -36,6 +37,13 @@ use function CraftCms\Cms\t;
 class PurchaseOrders
 {
     public const string CONFIG_FIELDLAYOUT_KEY = 'commerce.purchaseOrders.fieldLayouts';
+
+    /**
+     * Purchase orders ordered without a reference are numbered from this sequence, such as “PO-0001”.
+     */
+    public const string REFERENCE_PREFIX = 'PO-';
+
+    private const string REFERENCE_SEQUENCE = 'commerce:purchaseOrderReference';
 
     /**
      * @throws \Exception
@@ -114,6 +122,36 @@ class PurchaseOrders
     }
 
     /**
+     * The supplier SKU and unit cost each item was last ordered at from a supplier, keyed by the item's variant ID,
+     * so the editor can fill them in when the item is ordered from that supplier again.
+     *
+     * @return array<int, array{supplierSku: ?string, unitCost: float}>
+     */
+    public function getLastOrderedTermsBySupplierId(int $supplierId): array
+    {
+        $rows = DB::table(Table::PURCHASEORDERDETAILS . ' as details')
+            ->join(Table::PURCHASEORDERS . ' as purchaseOrders', 'purchaseOrders.id', '=', 'details.purchaseOrderId')
+            ->join(Table::INVENTORYITEMS . ' as inventoryItems', 'inventoryItems.id', '=', 'details.inventoryItemId')
+            ->where('purchaseOrders.supplierId', $supplierId)
+            // Drafts haven't been agreed with the supplier yet
+            ->whereNotNull('purchaseOrders.dateOrdered')
+            ->orderByDesc('purchaseOrders.dateOrdered')
+            ->orderByDesc('details.id')
+            ->get(['inventoryItems.purchasableId', 'details.supplierSku', 'details.unitCost']);
+
+        $terms = [];
+
+        foreach ($rows as $row) {
+            $terms[(int)$row->purchasableId] ??= [
+                'supplierSku' => $row->supplierSku,
+                'unitCost' => (float)$row->unitCost,
+            ];
+        }
+
+        return $terms;
+    }
+
+    /**
      * Sends a draft purchase order: its items become incoming stock at the destination, and it can no
      * longer be edited beyond its delivery details.
      */
@@ -136,7 +174,10 @@ class PurchaseOrders
                 if ($ordered) {
                     $purchaseOrder->setPurchaseOrderStatus($stored->getPurchaseOrderStatus());
                     $purchaseOrder->dateOrdered = $stored->dateOrdered;
+                    $purchaseOrder->reference = $stored->reference;
                     $purchaseOrder->paymentTerms = $stored->paymentTerms;
+                    $purchaseOrder->shippingCarrier = $stored->shippingCarrier;
+                    $purchaseOrder->expectedDeliveryDate = $stored->expectedDeliveryDate;
                 }
             }
 
@@ -154,10 +195,25 @@ class PurchaseOrders
             }
         }
 
+        $original = [
+            'reference' => $purchaseOrder->reference,
+            'paymentTerms' => $purchaseOrder->paymentTerms,
+            'shippingCarrier' => $purchaseOrder->shippingCarrier,
+            'expectedDeliveryDate' => $purchaseOrder->expectedDeliveryDate,
+        ];
+
         $purchaseOrder->setPurchaseOrderStatus(PurchaseOrderStatusType::ORDERED);
         $purchaseOrder->dateOrdered = now();
-        // The editor shows the supplier's terms when none were entered, so the order is sent with them
-        $purchaseOrder->paymentTerms = $purchaseOrder->paymentTerms ?: $purchaseOrder->getSupplier()?->paymentTerms;
+
+        // The editor shows the supplier's defaults where nothing was entered, so the order is sent with them
+        $supplierDefaults = $purchaseOrder->getSupplier();
+        $purchaseOrder->paymentTerms = $purchaseOrder->paymentTerms ?: $supplierDefaults?->paymentTerms;
+        $purchaseOrder->shippingCarrier = $purchaseOrder->shippingCarrier ?: $supplierDefaults?->shippingCarrier;
+
+        if ($purchaseOrder->expectedDeliveryDate === null && $supplierDefaults?->leadTimeDays !== null) {
+            // A calendar day, kept as midnight UTC like a date picked in the editor
+            $purchaseOrder->setExpectedDeliveryDate(now()->addDays($supplierDefaults->leadTimeDays)->format('Y-m-d'));
+        }
 
         $saved = DB::transaction(function() use ($purchaseOrder): bool {
             // Lock the supplier's row, as deleting it does, so a supplier can't be deleted while its order is sent
@@ -180,11 +236,17 @@ class PurchaseOrders
                 return false;
             }
 
-            // Validate as a complete order whatever scenario the element was last saved in, so a blank draft can't be sent
-            $saved = $purchaseOrder->ruleset->withScenario(
-                PurchaseOrderRules::SCENARIO_LIVE,
-                fn(): bool => $this->saveWorkflowChange($purchaseOrder, true),
-            );
+            // Validate as a complete order whatever scenario the element was last saved in, so a blank draft can't be sent.
+            // It's validated before it's numbered, so a draft that can't be sent doesn't use up a number.
+            $saved = $purchaseOrder->ruleset->withScenario(PurchaseOrderRules::SCENARIO_LIVE, function() use ($purchaseOrder): bool {
+                if (!$purchaseOrder->validate()) {
+                    return false;
+                }
+
+                $purchaseOrder->reference = $purchaseOrder->reference ?: $this->nextReference();
+
+                return $this->saveWorkflowChange($purchaseOrder, true);
+            });
 
             if (!$saved) {
                 return false;
@@ -200,7 +262,7 @@ class PurchaseOrders
                     'inventoryLocationId' => $purchaseOrder->destinationLocationId,
                     'purchaseOrderId' => $purchaseOrder->id,
                     'quantity' => $detail->quantity,
-                    'note' => t('Incoming from Purchase Order ID: {id}', ['id' => $purchaseOrder->id], category: 'commerce'),
+                    'note' => t('Incoming from Purchase Order {reference}', ['reference' => $purchaseOrder->reference], category: 'commerce'),
                 ]));
             }
 
@@ -212,6 +274,10 @@ class PurchaseOrders
         if (!$saved) {
             $purchaseOrder->setPurchaseOrderStatus(PurchaseOrderStatusType::DRAFT);
             $purchaseOrder->dateOrdered = null;
+
+            foreach ($original as $attribute => $value) {
+                $purchaseOrder->$attribute = $value;
+            }
         }
 
         return $saved;
@@ -283,10 +349,14 @@ class PurchaseOrders
             $received[$detail->uid] = [$accept, $fromIncoming, $accept - $fromIncoming, $reject];
         }
 
+        if (array_sum(array_map(fn(array $quantities) => $quantities[0] + $quantities[3], $received)) === 0) {
+            throw new InvalidArgumentException(t('Enter a quantity to accept or reject.', category: 'commerce'));
+        }
+
         $movements = new InventoryMovementCollection();
         $updates = new UpdateInventoryLevelCollection();
         $userId = request()->craftUser()?->getCraftUserId();
-        $note = t('Received from Purchase Order ID: {id}', ['id' => $purchaseOrder->id], category: 'commerce');
+        $note = t('Received from Purchase Order {reference}', ['reference' => $purchaseOrder->reference], category: 'commerce');
 
         foreach ($details as $detail) {
             [$accepted, $fromIncoming, $surplus, $rejected] = $received[$detail->uid];
@@ -310,7 +380,7 @@ class PurchaseOrders
 
             if ($rejected > 0) {
                 $updates->push($this->incomingAdjustment($purchaseOrder, $detail, InventoryTransactionType::INCOMING, -$rejected,
-                    t('Rejected from Purchase Order ID: {id}', ['id' => $purchaseOrder->id], category: 'commerce')));
+                    t('Rejected from Purchase Order {reference}', ['reference' => $purchaseOrder->reference], category: 'commerce')));
             }
 
             if ($surplus > 0) {
@@ -354,7 +424,7 @@ class PurchaseOrders
         foreach ($purchaseOrder->getDetails() as $detail) {
             if ($detail->getOutstanding() > 0 && $detail->inventoryItemId !== null) {
                 $updates->push($this->incomingAdjustment($purchaseOrder, $detail, InventoryTransactionType::INCOMING, -$detail->getOutstanding(),
-                    t('Cancelled from closed Purchase Order ID: {id}', ['id' => $purchaseOrder->id], category: 'commerce')));
+                    t('Cancelled from closed Purchase Order {reference}', ['reference' => $purchaseOrder->reference], category: 'commerce')));
             }
         }
 
@@ -370,6 +440,19 @@ class PurchaseOrders
         });
 
         return true;
+    }
+
+    /**
+     * Takes the next reference from the sequence. The sequence row stays locked until the transaction ends, so
+     * purchase orders ordered at the same time can't get the same number.
+     */
+    private function nextReference(): string
+    {
+        DB::table(CraftTable::SEQUENCES)->insertOrIgnore(['name' => self::REFERENCE_SEQUENCE, 'next' => 1]);
+        $next = (int)DB::table(CraftTable::SEQUENCES)->where('name', self::REFERENCE_SEQUENCE)->lockForUpdate()->value('next');
+        DB::table(CraftTable::SEQUENCES)->where('name', self::REFERENCE_SEQUENCE)->update(['next' => $next + 1]);
+
+        return self::REFERENCE_PREFIX . str_pad((string)$next, 4, '0', STR_PAD_LEFT);
     }
 
     private function incomingAdjustment(PurchaseOrder $purchaseOrder, PurchaseOrderDetail $detail, InventoryTransactionType $type, int $quantity, string $note): UpdateInventoryLevelInTransfer

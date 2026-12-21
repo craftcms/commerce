@@ -82,20 +82,24 @@ it('creates a purchase order draft and opens its editor', function() {
 });
 
 it('saves and validates suppliers', function() {
-    postJson(Url::actionUrl('commerce/suppliers/save'), ['name' => '', 'email' => 'not-an-email'])
+    postJson(Url::actionUrl('commerce/suppliers/save'), ['name' => '', 'email' => 'not-an-email', 'leadTimeDays' => '400'])
         ->assertBadRequest()
-        ->assertJsonStructure(['errors' => ['name', 'email']]);
+        ->assertJsonStructure(['errors' => ['name', 'email', 'leadTimeDays']]);
 
     postJson(Url::actionUrl('commerce/suppliers/save'), [
         'name' => 'Acme Textiles',
         'email' => 'orders@acme.test',
         'currency' => 'aud',
+        'shippingCarrier' => ' DHL Express ',
+        'leadTimeDays' => '14',
     ])->assertOk();
 
     $supplier = app(Suppliers::class)->getAllSuppliers()->firstWhere('name', 'Acme Textiles');
 
     expect($supplier)->toBeInstanceOf(Supplier::class)
-        ->and($supplier->currency)->toBe('AUD');
+        ->and($supplier->currency)->toBe('AUD')
+        ->and($supplier->shippingCarrier)->toBe('DHL Express')
+        ->and($supplier->leadTimeDays)->toBe(14);
 
     get($this->cp . '/commerce/inventory/purchase-orders/suppliers')->assertOk();
     get($this->cp . '/commerce/inventory/purchase-orders/suppliers/' . $supplier->id)->assertOk();

@@ -28,6 +28,7 @@ use CraftCms\Commerce\Inventory\InventoryLocations;
 use CraftCms\Commerce\Payment\Currencies;
 use CraftCms\Commerce\PurchaseOrder\Data\Supplier;
 use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
+use CraftCms\Commerce\PurchaseOrder\PurchaseOrders;
 use CraftCms\Commerce\PurchaseOrder\Suppliers;
 use CraftCms\Commerce\Store\Stores;
 use CraftCms\Commerce\Ui\Controls\PurchaseOrderDetails;
@@ -71,7 +72,7 @@ class PurchaseOrderManagementField extends BaseNativeField
             return TemplateContent::make($uid, self::renderStaticFieldHtml($purchaseOrder, includeDelivery: true))->trusted();
         }
 
-        $deliveryFields = self::deliveryFields($purchaseOrder);
+        $deliveryFields = self::deliveryFields($purchaseOrder, $purchaseOrder->isDraft() ? $purchaseOrder->getSupplier() : null);
 
         if (!$purchaseOrder->isDraft()) {
             // Once ordered, only the delivery details can change; the items and costs are what was agreed.
@@ -137,8 +138,9 @@ class PurchaseOrderManagementField extends BaseNativeField
             $currencyField,
             Field::make(
                 t('Reference', category: 'commerce'),
-                Text::make('reference')->value($purchaseOrder->reference),
-            )->width(FieldWidth::Quarter)->tip(t('Your purchase order number.', category: 'commerce')),
+                Text::make('reference')->value($purchaseOrder->reference)
+                    ->placeholder(t('Numbered when ordered', category: 'commerce')),
+            )->width(FieldWidth::Quarter),
             Field::make(
                 t('Payment Terms', category: 'commerce'),
                 Text::make('paymentTerms')->value($purchaseOrder->paymentTerms)
@@ -152,6 +154,7 @@ class PurchaseOrderManagementField extends BaseNativeField
                     ->itemsHtml(self::detailsItemsHtml($purchaseOrder))
                     ->itemLabels(self::detailsItemLabels($purchaseOrder))
                     ->listedVariantIds(self::listedVariantIds($purchaseOrder))
+                    ->lastOrderedTerms($supplier ? app(PurchaseOrders::class)->getLastOrderedTermsBySupplierId($supplier->id) : [])
                     ->currency($currency)
                     ->reactive(),
             )->required(),
@@ -180,18 +183,25 @@ class PurchaseOrderManagementField extends BaseNativeField
      *
      * @return list<Node>
      */
-    private static function deliveryFields(PurchaseOrder $purchaseOrder): array
+    private static function deliveryFields(PurchaseOrder $purchaseOrder, ?Supplier $supplier): array
     {
         $expected = $purchaseOrder->expectedDeliveryDate;
 
+        $expectedField = Field::make(
+            t('Expected Delivery', category: 'commerce'),
+            DateTime::make('expectedDeliveryDate')->value(self::dateValue($expected)),
+        )->width(FieldWidth::Quarter);
+
+        if ($supplier?->leadTimeDays !== null) {
+            $expectedField->tip(t('Defaults to {num, plural, =1{1 day} other{# days}} after ordering.', ['num' => $supplier->leadTimeDays], category: 'commerce'));
+        }
+
         return [
-            Field::make(
-                t('Expected Delivery', category: 'commerce'),
-                DateTime::make('expectedDeliveryDate')->value(self::dateValue($expected)),
-            )->width(FieldWidth::Quarter),
+            $expectedField,
             Field::make(
                 t('Shipping Carrier', category: 'commerce'),
-                Text::make('shippingCarrier')->value($purchaseOrder->shippingCarrier),
+                Text::make('shippingCarrier')->value($purchaseOrder->shippingCarrier)
+                    ->placeholder($supplier?->shippingCarrier),
             )->width(FieldWidth::Quarter),
             Field::make(
                 t('Tracking Number', category: 'commerce'),

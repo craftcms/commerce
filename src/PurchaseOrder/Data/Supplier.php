@@ -37,6 +37,17 @@ class Supplier extends Component
      */
     public ?string $paymentTerms = null;
 
+    /**
+     * The carrier the supplier usually ships with. Purchase orders ordered without a carrier use it.
+     */
+    public ?string $shippingCarrier = null;
+
+    /**
+     * How many days the supplier usually takes to deliver. Purchase orders ordered without an expected delivery date
+     * are expected this many days later.
+     */
+    public ?int $leadTimeDays = null;
+
     public ?string $notes = null;
 
     public ?string $uid = null;
@@ -72,6 +83,8 @@ class Supplier extends Component
             'phone' => ['nullable', 'string', 'max:255'],
             'currency' => ['nullable', 'string', 'size:3'],
             'paymentTerms' => ['nullable', 'string', 'max:255'],
+            'shippingCarrier' => ['nullable', 'string', 'max:255'],
+            'leadTimeDays' => ['nullable', 'integer', 'min:0', 'max:365'],
         ];
     }
 }
