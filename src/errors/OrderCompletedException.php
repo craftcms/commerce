@@ -12,7 +12,8 @@ use yii\base\Exception;
 /**
  * Class OrderCompletedException
  *
- * Thrown when an incomplete copy of an order is saved after another request has already completed the order.
+ * Thrown when an incomplete copy of an order is saved after another request has already completed the order,
+ * or given it a new number.
  *
  * @author Pixel & Tonic, Inc. <support@pixelandtonic.com>
  * @since 5.7.9
