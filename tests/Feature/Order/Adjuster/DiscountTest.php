@@ -7,6 +7,7 @@ use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Order\LineItem\Data\LineItem;
 use CraftCms\Commerce\Promotion\Data\Discount as DiscountModel;
 use CraftCms\Commerce\Promotion\Discounts;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 
 /**
  * Builds a bare in-memory line item (no persisted purchasable) with a manually-set
@@ -118,4 +119,50 @@ test('a per-item discount rounds in the order’s currency, not the current stor
     $adjustments = app(Discount::class)->adjust($order);
 
     expect(collect($adjustments)->sum('amount'))->toEqualWithDelta(-2.468, 0.0001);
+});
+
+/**
+ * Takes included tax at the given rate out of every line item's price, as the Tax adjuster does for an export order.
+ */
+function removeIncludedTaxFromAllItems(Order $order, float $rate): void
+{
+    $removal = new IncludedTaxRemoval();
+    foreach ($order->getLineItems() as $lineItem) {
+        $removal->addPriceRate($lineItem, $rate);
+    }
+    $order->setIncludedTaxRemoval($removal);
+}
+
+test('an order-level discount takes out the same included tax as the prices it spreads over', function() {
+    mockActiveDiscount(orderLevelDiscount(-150));
+
+    $order = new Order();
+    $order->setLineItems([
+        discountLineItem(price: 121, qty: 1, isPromotable: true),
+        discountLineItem(price: 60.50, qty: 1, isPromotable: true),
+    ]);
+    removeIncludedTaxFromAllItems($order, 0.21);
+
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    // Gross, the €150 discount frees the €121 item and leaves €31.50 of the €60.50 one.
+    // Without the 21% tax that's €0 and €26.03, the same total as discounting first and removing tax after.
+    expect(array_map(fn(LineItem $item) => $item->getTotal(), $order->getLineItems()))->toEqual([0.0, 26.03]);
+});
+
+test('a per-item discount takes out the same included tax as the price', function() {
+    $discount = orderLevelDiscount(0);
+    $discount->perItemDiscount = -12.10;
+    mockActiveDiscount($discount);
+    app(Discounts::class)->shouldReceive('matchLineItem')->andReturn(true);
+
+    $order = new Order();
+    $order->setLineItems([discountLineItem(price: 121, qty: 2, isPromotable: true)]);
+    removeIncludedTaxFromAllItems($order, 0.21);
+
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    // €121 - €12.10 = €108.90 gross, which is €90 without the 21% tax.
+    expect($order->getTotalDiscount())->toEqual(-20.0);
+    expect($order->getTotalPrice())->toEqual(180.0);
 });

@@ -8,6 +8,7 @@ use CraftCms\Commerce\Address\Conditions\ZoneAddressCondition;
 use CraftCms\Commerce\Order\Adjuster\Tax;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Order\LineItem\Data\LineItem;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 use CraftCms\Commerce\Tax\Data\TaxAddressZone;
 use CraftCms\Commerce\Tax\Data\TaxRate;
 
@@ -42,7 +43,7 @@ function taxRate(array $item): TaxRate
     $rate->taxIdValidators = $item['taxIdValidators'] ?? [];
     $rate->removeVatIncluded = $item['removeVatIncluded'] ?? false;
     $rate->taxable = $item['taxable'];
-    $rate->taxCategoryId = $item['taxCategoryId'];
+    $rate->taxCategoryId = $item['taxCategoryId'] ?? 1;
     $rate->enabled = true;
 
     if (isset($item['zoneCountries'])) {
@@ -57,7 +58,8 @@ function taxRate(array $item): TaxRate
 }
 
 /**
- * Runs `Tax::adjust()` against an order built from the given address/line-item/tax-rate data.
+ * Runs the included tax removal step and then `Tax::adjust()`, the way {@see Order::recalculate()} does,
+ * against an order built from the given address/line-item/tax-rate data.
  * `getTaxRates()` and `validateTaxIdNumber()` are mocked (both protected) so the adjuster's own
  * tax-calculation logic is isolated from the tax-rate-lookup and VAT-ID-validation-service
  * concerns, which are covered elsewhere.
@@ -86,6 +88,10 @@ function adjustWithTaxRates(array $addressData, array $lineItemData, array $taxR
     $taxAdjuster->shouldReceive('getTaxRates')->andReturn(collect(array_map(taxRate(...), $taxRateData)));
     $taxAdjuster->shouldReceive('validateTaxIdNumber')->andReturn($addressData['_validateVat'] ?? false);
 
+    $removal = new IncludedTaxRemoval();
+    $taxAdjuster->removeIncludedTax($order, $removal);
+    $order->setIncludedTaxRemoval($removal);
+
     $adjustments = $taxAdjuster->adjust($order);
     $order->setAdjustments($adjustments);
 
@@ -108,6 +114,12 @@ test('tax adjustments', function(array $addressData, array $lineItemData, array 
     expect($order->getTotalPrice())->toEqual($expected['orderTotalPrice']);
     expect(round($order->getTotalTax(), 2))->toEqual($expected['orderTotalTax']);
     expect(round($order->getTotalTaxIncluded(), 2))->toEqual($expected['orderTotalTaxIncluded']);
+    // Removing included tax must never show up as a discount (#4522).
+    expect($order->getTotalDiscount())->toEqual(0);
+
+    if (isset($expected['salePrices'])) {
+        expect(array_map(fn($item) => $item->getSalePrice(), $order->getLineItems()))->toEqual($expected['salePrices']);
+    }
 })->with([
     'tax-10pct-included' => [
         ['countryCode' => 'AU'],
@@ -193,13 +205,12 @@ test('tax adjustments', function(array $addressData, array $lineItemData, array 
             'zoneCountries' => ['NL'], // does not match AU on purpose, to create a mismatch
         ]],
         [
-            'adjustments' => [
-                ['type' => 'discount', 'amount' => -9.09, 'included' => false, 'description' => '10%'],
-            ],
+            'adjustments' => [],
             'orderTotalPrice' => 90.91,
             'orderTotalQty' => 1,
             'orderTotalTax' => 0,
             'orderTotalTaxIncluded' => 0,
+            'salePrices' => [90.91],
         ],
     ],
 
@@ -212,13 +223,12 @@ test('tax adjustments', function(array $addressData, array $lineItemData, array 
             'removeVatIncluded' => true, 'taxable' => 'order_total_price', 'zoneCountries' => ['CZ'],
         ]],
         [
-            'adjustments' => [
-                ['type' => 'discount', 'amount' => -9.09, 'included' => false, 'description' => '10%'],
-            ],
+            'adjustments' => [],
             'orderTotalPrice' => 90.91,
             'orderTotalQty' => 1,
             'orderTotalTax' => 0,
             'orderTotalTaxIncluded' => 0,
+            'salePrices' => [90.91],
         ],
     ],
 
@@ -331,6 +341,198 @@ test('tax adjustments', function(array $addressData, array $lineItemData, array 
             'orderTotalQty' => 4,
             'orderTotalTax' => 39.32,
             'orderTotalTaxIncluded' => 0,
+        ],
+    ],
+
+    'included-tax-home-zone-price' => [
+        ['countryCode' => 'BE'],
+        [['price' => 121, 'qty' => 2]],
+        [[
+            'name' => 'Belgium', 'code' => 'BEVAT', 'rate' => 0.21, 'include' => true,
+            'removeIncluded' => true, 'taxable' => 'price', 'zoneCountries' => ['BE'],
+        ], [
+            'name' => 'Germany', 'code' => 'DEVAT', 'rate' => 0.19, 'include' => false,
+            'taxable' => 'price', 'zoneCountries' => ['DE'],
+        ]],
+        [
+            'adjustments' => [
+                ['type' => 'tax', 'amount' => 42, 'included' => true, 'description' => '21%'],
+            ],
+            'orderTotalPrice' => 242,
+            'orderTotalQty' => 2,
+            'orderTotalTax' => 0,
+            'orderTotalTaxIncluded' => 42,
+            'salePrices' => [121.0],
+        ],
+    ],
+
+    'included-tax-removed-for-export-price' => [
+        ['countryCode' => 'US'],
+        [['price' => 121, 'qty' => 2]],
+        [[
+            'name' => 'Belgium', 'code' => 'BEVAT', 'rate' => 0.21, 'include' => true,
+            'removeIncluded' => true, 'taxable' => 'price', 'zoneCountries' => ['BE'],
+        ], [
+            'name' => 'Germany', 'code' => 'DEVAT', 'rate' => 0.19, 'include' => false,
+            'taxable' => 'price', 'zoneCountries' => ['DE'],
+        ]],
+        [
+            'adjustments' => [],
+            'orderTotalPrice' => 200,
+            'orderTotalQty' => 2,
+            'orderTotalTax' => 0,
+            'orderTotalTaxIncluded' => 0,
+            'salePrices' => [100.0],
+        ],
+    ],
+
+    'included-tax-replaced-by-destination-tax-price' => [
+        ['countryCode' => 'DE'],
+        [['price' => 121, 'qty' => 2]],
+        [[
+            'name' => 'Belgium', 'code' => 'BEVAT', 'rate' => 0.21, 'include' => true,
+            'removeIncluded' => true, 'taxable' => 'price', 'zoneCountries' => ['BE'],
+        ], [
+            'name' => 'Germany', 'code' => 'DEVAT', 'rate' => 0.19, 'include' => false,
+            'taxable' => 'price', 'zoneCountries' => ['DE'],
+        ]],
+        [
+            'adjustments' => [
+                ['type' => 'tax', 'amount' => 38, 'included' => false, 'description' => '19%'],
+            ],
+            'orderTotalPrice' => 238,
+            'orderTotalQty' => 2,
+            'orderTotalTax' => 38,
+            'orderTotalTaxIncluded' => 0,
+            'salePrices' => [100.0],
+        ],
+    ],
+
+    'included-tax-home-zone-purchasable' => [
+        ['countryCode' => 'BE'],
+        [['price' => 121, 'qty' => 2]],
+        [[
+            'name' => 'Belgium', 'code' => 'BEVAT', 'rate' => 0.21, 'include' => true,
+            'removeIncluded' => true, 'taxable' => 'purchasable', 'zoneCountries' => ['BE'],
+        ], [
+            'name' => 'Germany', 'code' => 'DEVAT', 'rate' => 0.19, 'include' => false,
+            'taxable' => 'purchasable', 'zoneCountries' => ['DE'],
+        ]],
+        [
+            'adjustments' => [
+                ['type' => 'tax', 'amount' => 42, 'included' => true, 'description' => '21%'],
+            ],
+            'orderTotalPrice' => 242,
+            'orderTotalQty' => 2,
+            'orderTotalTax' => 0,
+            'orderTotalTaxIncluded' => 42,
+            'salePrices' => [121.0],
+        ],
+    ],
+
+    'included-tax-removed-for-export-purchasable' => [
+        ['countryCode' => 'US'],
+        [['price' => 121, 'qty' => 2]],
+        [[
+            'name' => 'Belgium', 'code' => 'BEVAT', 'rate' => 0.21, 'include' => true,
+            'removeIncluded' => true, 'taxable' => 'purchasable', 'zoneCountries' => ['BE'],
+        ], [
+            'name' => 'Germany', 'code' => 'DEVAT', 'rate' => 0.19, 'include' => false,
+            'taxable' => 'purchasable', 'zoneCountries' => ['DE'],
+        ]],
+        [
+            'adjustments' => [],
+            'orderTotalPrice' => 200,
+            'orderTotalQty' => 2,
+            'orderTotalTax' => 0,
+            'orderTotalTaxIncluded' => 0,
+            'salePrices' => [100.0],
+        ],
+    ],
+
+    'included-tax-replaced-by-destination-tax-purchasable' => [
+        ['countryCode' => 'DE'],
+        [['price' => 121, 'qty' => 2]],
+        [[
+            'name' => 'Belgium', 'code' => 'BEVAT', 'rate' => 0.21, 'include' => true,
+            'removeIncluded' => true, 'taxable' => 'purchasable', 'zoneCountries' => ['BE'],
+        ], [
+            'name' => 'Germany', 'code' => 'DEVAT', 'rate' => 0.19, 'include' => false,
+            'taxable' => 'purchasable', 'zoneCountries' => ['DE'],
+        ]],
+        [
+            'adjustments' => [
+                ['type' => 'tax', 'amount' => 38, 'included' => false, 'description' => '19%'],
+            ],
+            'orderTotalPrice' => 238,
+            'orderTotalQty' => 2,
+            'orderTotalTax' => 38,
+            'orderTotalTaxIncluded' => 0,
+            'salePrices' => [100.0],
+        ],
+    ],
+
+    'included-tax-home-zone-price_shipping' => [
+        ['countryCode' => 'BE'],
+        [['price' => 121, 'qty' => 2]],
+        [[
+            'name' => 'Belgium', 'code' => 'BEVAT', 'rate' => 0.21, 'include' => true,
+            'removeIncluded' => true, 'taxable' => 'price_shipping', 'zoneCountries' => ['BE'],
+        ], [
+            'name' => 'Germany', 'code' => 'DEVAT', 'rate' => 0.19, 'include' => false,
+            'taxable' => 'price_shipping', 'zoneCountries' => ['DE'],
+        ]],
+        [
+            'adjustments' => [
+                ['type' => 'tax', 'amount' => 42, 'included' => true, 'description' => '21%'],
+            ],
+            'orderTotalPrice' => 242,
+            'orderTotalQty' => 2,
+            'orderTotalTax' => 0,
+            'orderTotalTaxIncluded' => 42,
+            'salePrices' => [121.0],
+        ],
+    ],
+
+    'included-tax-removed-for-export-price_shipping' => [
+        ['countryCode' => 'US'],
+        [['price' => 121, 'qty' => 2]],
+        [[
+            'name' => 'Belgium', 'code' => 'BEVAT', 'rate' => 0.21, 'include' => true,
+            'removeIncluded' => true, 'taxable' => 'price_shipping', 'zoneCountries' => ['BE'],
+        ], [
+            'name' => 'Germany', 'code' => 'DEVAT', 'rate' => 0.19, 'include' => false,
+            'taxable' => 'price_shipping', 'zoneCountries' => ['DE'],
+        ]],
+        [
+            'adjustments' => [],
+            'orderTotalPrice' => 200,
+            'orderTotalQty' => 2,
+            'orderTotalTax' => 0,
+            'orderTotalTaxIncluded' => 0,
+            'salePrices' => [100.0],
+        ],
+    ],
+
+    'included-tax-replaced-by-destination-tax-price_shipping' => [
+        ['countryCode' => 'DE'],
+        [['price' => 121, 'qty' => 2]],
+        [[
+            'name' => 'Belgium', 'code' => 'BEVAT', 'rate' => 0.21, 'include' => true,
+            'removeIncluded' => true, 'taxable' => 'price_shipping', 'zoneCountries' => ['BE'],
+        ], [
+            'name' => 'Germany', 'code' => 'DEVAT', 'rate' => 0.19, 'include' => false,
+            'taxable' => 'price_shipping', 'zoneCountries' => ['DE'],
+        ]],
+        [
+            'adjustments' => [
+                ['type' => 'tax', 'amount' => 38, 'included' => false, 'description' => '19%'],
+            ],
+            'orderTotalPrice' => 238,
+            'orderTotalQty' => 2,
+            'orderTotalTax' => 38,
+            'orderTotalTaxIncluded' => 0,
+            'salePrices' => [100.0],
         ],
     ],
 ]);

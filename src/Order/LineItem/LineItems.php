@@ -329,6 +329,7 @@ class LineItems
         $lineItem->setSnapshot($record->snapshot ?? []);
         $lineItem->setPrice($record->price ?? 0);
         $lineItem->setPromotionalPrice($record->promotionalPrice);
+        $lineItem->setIncludedTaxRemoved($record->includedTaxRemoved ?? 0);
         $lineItem->setSku($record->sku);
         $lineItem->setDescription($record->description);
         $lineItem->setHasFreeShipping($record->hasFreeShipping);
@@ -364,6 +365,7 @@ class LineItems
         $record->width = $lineItem->width;
         $record->price = $lineItem->getPrice();
         $record->promotionalPrice = $lineItem->getPromotionalPrice();
+        $record->includedTaxRemoved = $lineItem->getIncludedTaxRemoved();
         $record->options = $lineItem->getOptions();
         $record->snapshot = $lineItem->getSnapshot();
 

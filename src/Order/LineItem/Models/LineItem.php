@@ -43,6 +43,7 @@ class LineItem extends BaseModel
         'price' => 'float',
         'promotionalPrice' => 'float',
         'promotionalAmount' => 'float',
+        'includedTaxRemoved' => 'float',
         'salePrice' => 'float',
         'subtotal' => 'float',
         'total' => 'float',

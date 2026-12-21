@@ -15,6 +15,7 @@ use CraftCms\Commerce\Promotion\Data\Discount as DiscountModel;
 use CraftCms\Commerce\Promotion\Discounts;
 use CraftCms\Commerce\Promotion\Events\DiscountAdjustmentsCreated;
 use CraftCms\Commerce\Promotion\Models\Discount as DiscountRecord;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 use Money\Teller;
 
 /**
@@ -142,21 +143,22 @@ class Discount implements AdjusterInterface
                     // Do we have any discount left to use, and can the line item still be discounted?
                     if ($currentDiscountAmountRemaining > 0 && $priceByLineItem[$lineItemHashId] > 0) {
 
-                        // The amount of the adjustment for this line item.
-                        $amount = 0;
+                        // Order-level discounts are entered in the same terms as prices, so take out the
+                        // included tax this line item's price had removed.
+                        $rate = $this->_order->getIncludedTaxRemoval()->priceRate($lineItem);
+                        $discountRemainingForItem = IncludedTaxRemoval::remove($currentDiscountAmountRemaining, $rate, $teller);
 
-                        // Is the amount of discount greater than the price of the item
-                        if ($currentDiscountAmountRemaining >= $priceByLineItem[$lineItemHashId]) {
-                            $amount = (float)$teller->multiply($priceByLineItem[$lineItemHashId], -1); // Take the full price of the item off
-                            $priceByLineItem[$lineItemHashId] = 0; // Price is now free
-                            $currentDiscountAmountRemaining = (float)$teller->add($currentDiscountAmountRemaining, $amount); // Reduce the price of the discount remaining so it can still be used
+                        if ($discountRemainingForItem >= $priceByLineItem[$lineItemHashId]) {
+                            // Take the full price of the item off, and use up the matching amount of the discount.
+                            $amount = (float)$teller->multiply($priceByLineItem[$lineItemHashId], -1);
+                            $usedDiscount = (float)$teller->multiply($priceByLineItem[$lineItemHashId], 1 + $rate);
+                            $priceByLineItem[$lineItemHashId] = 0;
+                            $currentDiscountAmountRemaining = max(0, (float)$teller->subtract($currentDiscountAmountRemaining, $usedDiscount));
                         } else {
-                            // Is the current amount of discount remaining less than the current price of the item? Take the whole discount remainder off the item.
-                            if ($currentDiscountAmountRemaining < $priceByLineItem[$lineItemHashId]) {
-                                $amount = (float)$teller->multiply($currentDiscountAmountRemaining, -1); // The adjustment amount is always a negative number
-                                $currentDiscountAmountRemaining = 0; // Reduce the amount of discount to zero since there is none left
-                                $priceByLineItem[$lineItemHashId] = (float)$teller->add($priceByLineItem[$lineItemHashId], $amount); // Reduce the price of the item that we are tracking
-                            }
+                            // Take the whole discount remainder off the item.
+                            $amount = (float)$teller->multiply($discountRemainingForItem, -1); // The adjustment amount is always a negative number
+                            $currentDiscountAmountRemaining = 0;
+                            $priceByLineItem[$lineItemHashId] = (float)$teller->add($priceByLineItem[$lineItemHashId], $amount);
                         }
 
                         if ($amount) {
@@ -212,7 +214,12 @@ class Discount implements AdjusterInterface
                 $adjustment = $this->_createOrderAdjustment($discount);
                 $adjustment->setLineItem($item);
                 $discountAmountPerItemPreDiscounts = 0;
-                $amountPerItem = Currency::round($discount->perItemDiscount, $this->_order->currency);
+                // Flat amounts are entered in the same terms as prices, so take out the included tax the price had removed.
+                $amountPerItem = IncludedTaxRemoval::remove(
+                    Currency::round($discount->perItemDiscount, $this->_order->currency),
+                    $this->_order->getIncludedTaxRemoval()->priceRate($item),
+                    $teller,
+                );
 
                 if ($discount->percentageOffSubject == DiscountRecord::TYPE_ORIGINAL_SALEPRICE) {
                     $discountAmountPerItemPreDiscounts = (float)$teller->multiply($item->salePrice, $discount->percentDiscount);

@@ -378,6 +378,7 @@ class Install extends Migration
             $table->decimal('price', 14, 4)->unsigned();
             $table->decimal('promotionalPrice', 14, 4)->unsigned()->nullable();
             $table->decimal('promotionalAmount', 14, 4)->default(0);
+            $table->decimal('includedTaxRemoved', 14, 4)->default(0);
             $table->decimal('salePrice', 14, 4)->default(0);
             $table->string('sku')->nullable();
             $table->decimal('weight', 14, 4)->default(0)->unsigned();

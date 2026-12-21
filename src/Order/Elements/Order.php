@@ -47,6 +47,8 @@ use CraftCms\Commerce\Inventory\Inventory;
 use CraftCms\Commerce\Order\Actions\CopyLoadCartUrl;
 use CraftCms\Commerce\Order\Actions\DownloadOrderPdfAction;
 use CraftCms\Commerce\Order\Actions\UpdateOrderStatus;
+use CraftCms\Commerce\Order\Adjuster\Contracts\AdjusterInterface;
+use CraftCms\Commerce\Order\Adjuster\Contracts\RemovesIncludedTaxInterface;
 use CraftCms\Commerce\Order\Carts;
 use CraftCms\Commerce\Order\Conditions\OrderCondition;
 use CraftCms\Commerce\Order\Conditions\OrderStatusConditionRule;
@@ -107,6 +109,7 @@ use CraftCms\Commerce\Store\Concerns\StoreTrait;
 use CraftCms\Commerce\Store\Contracts\HasStoreInterface;
 use CraftCms\Commerce\Store\Data\Store;
 use CraftCms\Commerce\Store\Stores;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 use CraftCms\Commerce\Tax\Vat;
 use CraftCms\RulesetValidation\Attributes\Ruleset;
 use DateTime;
@@ -552,6 +555,12 @@ class Order extends Element implements HasStoreInterface
      * @see Order::getAdjustments() To get the order adjustments
      */
     private ?array $_orderAdjustments = null;
+
+    /**
+     * @see Order::setIncludedTaxRemoval() To set the included tax removal
+     * @see Order::getIncludedTaxRemoval() To get the included tax removal
+     */
+    private ?IncludedTaxRemoval $_includedTaxRemoval = null;
 
     /**
      * @see Order::setPaymentCurrency() To set the payment currency
@@ -1529,9 +1538,19 @@ class Order extends Element implements HasStoreInterface
             //clear adjustments
             $this->setAdjustments([]);
 
-            foreach (app(OrderAdjustments::class)->getAdjusters() as $adjuster) {
-                /** @var string|\CraftCms\Commerce\Order\Adjuster\Contracts\AdjusterInterface $adjuster */
-                $adjuster = app($adjuster);
+            /** @var AdjusterInterface[] $adjusters */
+            $adjusters = array_map(fn(string $adjuster) => app($adjuster), app(OrderAdjustments::class)->getAdjusters());
+
+            // Take included tax that doesn't apply to this order out of the prices before any adjuster sees them.
+            $includedTaxRemoval = new IncludedTaxRemoval();
+            foreach ($adjusters as $adjuster) {
+                if ($adjuster instanceof RemovesIncludedTaxInterface) {
+                    $adjuster->removeIncludedTax($this, $includedTaxRemoval);
+                }
+            }
+            $this->setIncludedTaxRemoval($includedTaxRemoval);
+
+            foreach ($adjusters as $adjuster) {
                 $adjustments = $adjuster->adjust($this);
                 $this->setAdjustments(array_merge($this->getAdjustments(), $adjustments));
             }
@@ -2607,6 +2626,26 @@ class Order extends Element implements HasStoreInterface
         }
 
         return $orderAdjustments;
+    }
+
+    /**
+     * The included tax rates in this order's prices that don't apply to it, as of the last recalculation.
+     */
+    public function getIncludedTaxRemoval(): IncludedTaxRemoval
+    {
+        return $this->_includedTaxRemoval ??= new IncludedTaxRemoval();
+    }
+
+    /**
+     * Sets the included tax rates that don't apply to this order, and takes them out of each line item's sale price.
+     */
+    public function setIncludedTaxRemoval(IncludedTaxRemoval $removal): void
+    {
+        $this->_includedTaxRemoval = $removal;
+
+        foreach ($this->getLineItems() as $lineItem) {
+            $lineItem->removeIncludedTax($removal->priceRate($lineItem));
+        }
     }
 
     /**

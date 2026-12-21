@@ -99,6 +99,8 @@ class LineItem extends Component implements HasStoreInterface
 
     private ?float $_salePrice = null;
 
+    private float $_includedTaxRemoved = 0;
+
     private ?array $_snapshot = null;
 
     private ?string $_sku = null;
@@ -273,13 +275,45 @@ class LineItem extends Component implements HasStoreInterface
         $this->_salePrice = null;
     }
 
+    /**
+     * The price per unit this order pays before adjustments: the promotional price when on promotion,
+     * otherwise the price, minus any included tax that doesn't apply to the order.
+     */
     public function getSalePrice(): float
     {
         if ($this->_salePrice === null) {
-            $this->_salePrice = $this->getOnPromotion() ? $this->getPromotionalPrice() : $this->getPrice();
+            $price = $this->getOnPromotion() ? $this->getPromotionalPrice() : $this->getPrice();
+            $this->_salePrice = $this->roundAmount($price - $this->_includedTaxRemoved);
         }
 
         return $this->_salePrice;
+    }
+
+    /**
+     * The included tax per unit taken out of the price because it doesn't apply to the order, such as
+     * home-country VAT on an export order. {@see Order::recalculate()} sets it before adjusters run.
+     */
+    public function getIncludedTaxRemoved(): float
+    {
+        return $this->_includedTaxRemoved;
+    }
+
+    public function setIncludedTaxRemoved(float|int $amount): void
+    {
+        $this->_includedTaxRemoved = (float)$amount;
+        // clear sale price cache
+        $this->_salePrice = null;
+    }
+
+    /**
+     * Takes the included tax at the given rate out of the sale price, replacing any removed before.
+     */
+    public function removeIncludedTax(float $rate): void
+    {
+        $this->setIncludedTaxRemoved(0);
+        $price = $this->getSalePrice();
+        $netPrice = (float)$this->_getTeller()->divide($price, 1 + $rate);
+        $this->setIncludedTaxRemoved($this->roundAmount($price - $netPrice));
     }
 
     public function getPromotionalAmount(): float
@@ -358,6 +392,7 @@ class LineItem extends Component implements HasStoreInterface
             'shippingCost',
             'tax',
             'taxIncluded',
+            'includedTaxRemoved',
             'adjustmentsTotal',
         ];
     }
@@ -420,6 +455,11 @@ class LineItem extends Component implements HasStoreInterface
     public function getTaxIncludedAsCurrency(): string
     {
         return $this->_currencyAttributeAsCurrency($this->getTaxIncluded());
+    }
+
+    public function getIncludedTaxRemovedAsCurrency(): string
+    {
+        return $this->_currencyAttributeAsCurrency($this->getIncludedTaxRemoved());
     }
 
     public function getAdjustmentsTotalAsCurrency(): string
