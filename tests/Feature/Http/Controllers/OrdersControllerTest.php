@@ -168,6 +168,7 @@ it('includes a custom runtime shipping method registered via the shipping method
     $customMethod->shouldReceive('getHandle')->andReturn('myCustomCarrier');
     $customMethod->shouldReceive('getIsEnabled')->andReturn(true);
     $customMethod->shouldReceive('getPriceForOrder')->andReturn(0.0);
+    $customMethod->shouldReceive('getMatchingShippingRule')->andReturn(null);
     $customMethod->shouldReceive('matchOrder')->andReturn(true);
 
     Event::listen(ShippingMethodsResolving::class, function(ShippingMethodsResolving $event) use ($customMethod) {

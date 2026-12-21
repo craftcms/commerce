@@ -6,11 +6,13 @@ namespace CraftCms\Commerce\Order\Adjuster;
 
 use CraftCms\Cms\Address\Elements\Address;
 use CraftCms\Commerce\Order\Adjuster\Contracts\AdjusterInterface;
+use CraftCms\Commerce\Order\Adjuster\Contracts\RemovesIncludedTaxInterface;
 use CraftCms\Commerce\Order\Data\OrderAdjustment;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Payment\Currencies;
 use CraftCms\Commerce\Store\Exceptions\StoreNotFoundException;
 use CraftCms\Commerce\Tax\Contracts\TaxIdValidatorInterface;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 use CraftCms\Commerce\Tax\Data\TaxAddressZone;
 use CraftCms\Commerce\Tax\Data\TaxRate;
 use CraftCms\Commerce\Tax\Models\TaxRate as TaxRateRecord;
@@ -28,7 +30,7 @@ use function in_array;
 /**
  * Tax Adjustments
  */
-class Tax implements AdjusterInterface
+class Tax implements AdjusterInterface, RemovesIncludedTaxInterface
 {
     public const ADJUSTMENT_TYPE = 'tax';
 
@@ -44,50 +46,11 @@ class Tax implements AdjusterInterface
     private bool $_isEstimated = false;
 
     /**
-     * Track the additional discounts created inside the tax adjuster per line item
-     */
-    private array $_costRemovedByLineItem = [];
-
-    /**
-     * Track the additional discounts created inside the tax adjuster for order shipping costs
-     */
-    private float $_costRemovedForOrderShipping = 0;
-
-    /**
-     * Track the additional discounts created inside the tax adjuster for total price
+     * Tax ID validation results by tax ID and validators, so a recalculation checks each ID once.
      *
-     * @internal This should not be modified directly, use _addAmountRemovedForOrderShipping() instead
-     * @see _addAmountRemovedForOrderTotalPrice()
+     * @var array<string, bool>
      */
-    private float $_costRemovedForOrderTotalPrice = 0;
-
-    /**
-     * The way to internally interact with the _costRemovedForOrderShipping property
-     *
-     * @throws Exception
-     */
-    private function _addAmountRemovedForOrderShipping(float $amount): void
-    {
-        if ($amount > 0) {
-            throw new Exception('Amount added to the total removed shipping must be a negative number');
-        }
-
-        $this->_costRemovedForOrderShipping = (float)$this->_getTeller()->add($this->_costRemovedForOrderShipping, $amount);
-    }
-
-    /**
-     * The way to interact with the _costRemovedForOrderTotalPrice property
-     *
-     * @throws Exception
-     */
-    private function _addAmountRemovedForOrderTotalPrice(float $amount): void
-    {
-        if ($amount > 0) {
-            throw new Exception('Amount added to the total removed price must be a negative number');
-        }
-
-        $this->_costRemovedForOrderTotalPrice = (float)$this->_getTeller()->add($this->_costRemovedForOrderTotalPrice, $amount);
-    }
+    private array $_validTaxIds = [];
 
     #[\Override]
     public function adjust(Order $order): array
@@ -97,6 +60,54 @@ class Tax implements AdjusterInterface
         $this->_taxRates = $this->getTaxRates($order->storeId);
 
         return $this->_adjustInternal();
+    }
+
+    #[\Override]
+    public function removeIncludedTax(Order $order, IncludedTaxRemoval $removal): void
+    {
+        $this->_order = $order;
+        $this->_address = $this->_getTaxAddress();
+
+        foreach ($this->getTaxRates($order->storeId) as $taxRate) {
+            if (!$taxRate->enabled || !$taxRate->include) {
+                continue;
+            }
+
+            $zoneMatches = $this->_zoneMatches($taxRate);
+            $removeIncluded = !$zoneMatches && $taxRate->removeIncluded;
+            $removeDueToTaxId = $zoneMatches && $taxRate->removeVatIncluded && $this->_hasValidTaxId($taxRate);
+
+            if (!$removeIncluded && !$removeDueToTaxId) {
+                continue;
+            }
+
+            if (in_array($taxRate->taxable, TaxRateRecord::ORDER_TAXABALES, false)) {
+                // Order-level rates tax every line item, whatever its tax category.
+                foreach ($order->getLineItems() as $item) {
+                    if ($taxRate->taxable === TaxRateRecord::TAXABLE_ORDER_TOTAL_PRICE) {
+                        $removal->addPriceRate($item, $taxRate->rate);
+                    }
+                    $removal->addShippingRate($item, $taxRate->rate);
+                }
+                $removal->orderShippingRate += $taxRate->rate;
+
+                continue;
+            }
+
+            foreach ($order->getLineItems() as $item) {
+                if ($item->taxCategoryId != $taxRate->taxCategoryId) {
+                    continue;
+                }
+
+                if ($taxRate->taxable !== TaxRateRecord::TAXABLE_SHIPPING) {
+                    $removal->addPriceRate($item, $taxRate->rate);
+                }
+
+                if (in_array($taxRate->taxable, [TaxRateRecord::TAXABLE_SHIPPING, TaxRateRecord::TAXABLE_PRICE_SHIPPING], true)) {
+                    $removal->addShippingRate($item, $taxRate->rate);
+                }
+            }
+        }
     }
 
     private function _adjustInternal(): array
@@ -126,111 +137,10 @@ class Tax implements AdjusterInterface
     private function _getAdjustments(TaxRate $taxRate): array
     {
         $adjustments = [];
-        $teller = $this->_getTeller();
-        $hasValidTaxId = false;
+        $zoneMatches = $this->_zoneMatches($taxRate);
 
-        $zoneMatches = $taxRate->getIsEverywhere() || ($taxRate->getTaxZone() && $this->_matchAddress($taxRate->getTaxZone()));
-
-        if ($zoneMatches && $taxRate->hasTaxIdValidators()) {
-            $hasValidTaxId = $this->organizationTaxIdIsValidTaxId($taxRate->getSelectedEnabledTaxIdValidators());
-        }
-
-        $removeIncluded = (!$zoneMatches && $taxRate->removeIncluded);
-        $removeDueToVatId = ($zoneMatches && $hasValidTaxId && $taxRate->removeVatIncluded);
-        if ($removeIncluded || $removeDueToVatId) {
-
-            // Remove included tax for order level taxable.
-            if (in_array($taxRate->taxable, TaxRateRecord::ORDER_TAXABALES, false)) {
-                $orderTaxableAmount = 0;
-
-                if ($taxRate->taxable === TaxRateRecord::TAXABLE_ORDER_TOTAL_PRICE) {
-                    $orderTaxableAmount = $this->_getOrderTotalTaxablePrice($this->_order);
-                } elseif ($taxRate->taxable === TaxRateRecord::TAXABLE_ORDER_TOTAL_SHIPPING) {
-                    $orderTaxableAmount = $this->_order->getTotalShippingCost();
-                }
-
-                $orderLevelAmountToBeRemovedByDiscount = -$this->_getTaxAmount($orderTaxableAmount, $taxRate->rate, $taxRate->include);
-
-                if ($taxRate->taxable === TaxRateRecord::TAXABLE_ORDER_TOTAL_PRICE) {
-                    $this->_addAmountRemovedForOrderTotalPrice($orderLevelAmountToBeRemovedByDiscount);
-                } elseif ($taxRate->taxable === TaxRateRecord::TAXABLE_ORDER_TOTAL_SHIPPING) {
-                    $this->_addAmountRemovedForOrderShipping($orderLevelAmountToBeRemovedByDiscount);
-                }
-
-                $adjustment = $this->_createAdjustment($taxRate);
-                // We need to display the adjustment that removed the included tax
-                $adjustment->name = t('{name} Removed', ['name' => $taxRate->getUiLabel()], category: 'commerce');
-                $adjustment->amount = $orderLevelAmountToBeRemovedByDiscount;
-                $adjustment->type = 'discount'; // @TODO Stop using a discount adjustment for removed included tax and instead modify the item price directly #COM-26
-                $adjustment->included = false;
-
-                $adjustments[] = $adjustment;
-            }
-
-            // Not an order level taxable, add tax adjustments to the line items.
-            if (!in_array($taxRate->taxable, TaxRateRecord::ORDER_TAXABALES, false)) {
-                // Not an order level taxable, add tax adjustments to the line items.
-                foreach ($this->_order->getLineItems() as $item) {
-                    if ($item->taxCategoryId == $taxRate->taxCategoryId) {
-                        if ($taxRate->taxable == TaxRateRecord::TAXABLE_PURCHASABLE) {
-                            // taxableAmount = salePrice - (discount / qty)
-                            $taxableAmount = $teller->subtract(
-                                $item->salePrice,
-                                $teller->divide(
-                                    $item->getDiscount(), // float amount of discount
-                                    $item->qty
-                                )
-                            );
-
-                            // amount = taxableAmount - (taxableAmount / (1 + taxRate))
-                            $amount = $teller->subtract(
-                                $taxableAmount,
-                                $teller->divide(
-                                    $taxableAmount,
-                                    (1 + $taxRate->rate)
-                                )
-                            );
-
-                            $amount = -(float)$teller->multiply($amount, $item->qty);
-                        } else {
-                            $taxableAmount = $item->getTaxableSubtotal($taxRate->taxable);
-                            // amount = taxableAmount - (taxableAmount / (1 + taxRate))
-                            $amount = $teller->subtract(
-                                $taxableAmount,
-                                $teller->divide(
-                                    $taxableAmount,
-                                    (1 + $taxRate->rate)
-                                )
-                            );
-
-                            $amount = -(float)$amount;
-                        }
-                        $adjustment = $this->_createAdjustment($taxRate);
-                        // We need to display the adjustment that removed the included tax
-                        $adjustment->name = t('{name} Removed', ['name' => $taxRate->getUiLabel()], category: 'commerce');
-                        $adjustment->amount = $amount;
-                        $adjustment->setLineItem($item);
-                        $adjustment->type = 'discount';
-                        $adjustment->included = false;
-
-                        $objectId = spl_object_hash($item); // We use this ID since some line items are not saved in the DB yet and have no ID.
-
-                        if (isset($this->_costRemovedByLineItem[$objectId])) {
-                            $this->_costRemovedByLineItem[$objectId] = (float)$this->_getTeller()->add($this->_costRemovedByLineItem[$objectId], $amount);
-                        } else {
-                            $this->_costRemovedByLineItem[$objectId] = $amount;
-                        }
-
-                        $adjustments[] = $adjustment;
-                    }
-                }
-            }
-
-            // Return the removed included taxes as discounts.
-            return $adjustments;
-        }
-
-        if (!$zoneMatches || ($taxRate->hasTaxIdValidators() && $hasValidTaxId)) {
+        // Included tax that doesn't apply was already taken out of the prices by removeIncludedTax().
+        if (!$zoneMatches || $this->_hasValidTaxId($taxRate)) {
             return [];
         }
 
@@ -254,18 +164,15 @@ class Tax implements AdjusterInterface
 
             if ($taxRate->taxable === TaxRateRecord::TAXABLE_ORDER_TOTAL_PRICE) {
                 $orderTaxableAmount = $this->_getOrderTotalTaxablePrice($this->_order);
-                $orderTaxableAmount = (float)$this->_getTeller()->add($orderTaxableAmount, $this->_costRemovedForOrderTotalPrice);
             }
 
             if ($taxRate->taxable === TaxRateRecord::TAXABLE_ORDER_TOTAL_SHIPPING) {
                 $orderTaxableAmount = $this->_order->getTotalShippingCost();
-                $orderTaxableAmount = (float)$this->_getTeller()->add($orderTaxableAmount, $this->_costRemovedForOrderShipping);
             }
 
             $orderTax = $this->_getTaxAmount($orderTaxableAmount, $taxRate->rate, $taxRate->include);
 
             $adjustment = $this->_createAdjustment($taxRate);
-            // We need to display the adjustment that removed the included tax
             $adjustment->amount = $orderTax;
 
             if ($taxRate->include) {
@@ -278,12 +185,6 @@ class Tax implements AdjusterInterface
         // not an order level tax rate, create line item adjustments.
         foreach ($this->_order->getLineItems() as $item) {
             if ($item->taxCategoryId == $taxRate->taxCategoryId && $item->getIsTaxable()) {
-                // We use this ID since some line items are not saved in the DB yet and have no ID.
-                $objectId = spl_object_hash($item);
-                /**
-                 * Any reduction in price to the line item we have added while inside this adjuster needs to be deducted,
-                 * since the discount adjustments we just added won't be picked up in getTaxableSubtotal()
-                 */
                 if ($taxRate->taxable == TaxRateRecord::TAXABLE_PURCHASABLE) {
                     $purchasableAmount = $this->_getTeller()->subtract(
                         $item->salePrice,
@@ -292,27 +193,14 @@ class Tax implements AdjusterInterface
                             $item->qty
                         )
                     );
-
-                    $purchasableAmount = $this->_getTeller()->add(
-                        $purchasableAmount,
-                        $this->_getTeller()->divide(
-                            ($this->_costRemovedByLineItem[$objectId] ?? 0),
-                            $item->qty
-                        )
-                    );
                     $purchasableTax = $this->_getTaxAmount((float)$purchasableAmount, $taxRate->rate, $taxRate->include);
                     $itemTax = (float)$this->_getTeller()->multiply($purchasableTax, $item->qty); //already rounded
                 } else {
                     $taxableAmount = $item->getTaxableSubtotal($taxRate->taxable);
-                    $taxableAmount = (float)$this->_getTeller()->add(
-                        $taxableAmount,
-                        $this->_costRemovedByLineItem[$objectId] ?? 0
-                    );
                     $itemTax = $this->_getTaxAmount($taxableAmount, $taxRate->rate, $taxRate->include);
                 }
 
                 $adjustment = $this->_createAdjustment($taxRate);
-                // We need to display the adjustment that removed the included tax
                 $adjustment->amount = $itemTax;
                 $adjustment->setLineItem($item);
 
@@ -348,6 +236,26 @@ class Tax implements AdjusterInterface
         }
 
         return (float)$tax;
+    }
+
+    private function _zoneMatches(TaxRate $taxRate): bool
+    {
+        return $taxRate->getIsEverywhere() || ($taxRate->getTaxZone() && $this->_matchAddress($taxRate->getTaxZone()));
+    }
+
+    /**
+     * Whether the rate's zone matches and its tax ID validators accept the tax address's organization tax ID.
+     */
+    private function _hasValidTaxId(TaxRate $taxRate): bool
+    {
+        if (!$taxRate->hasTaxIdValidators() || !$this->_zoneMatches($taxRate)) {
+            return false;
+        }
+
+        $validators = $taxRate->getSelectedEnabledTaxIdValidators();
+        $key = ($this->_address->organizationTaxId ?? '') . ':' . implode(',', array_map(fn($validator) => $validator::class, $validators));
+
+        return $this->_validTaxIds[$key] ??= $this->organizationTaxIdIsValidTaxId($validators);
     }
 
     private function _matchAddress(TaxAddressZone $zone): bool
