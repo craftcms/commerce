@@ -1457,23 +1457,6 @@ class Order extends Element implements HasStoreInterface
         }
 
         if ($this->getRecalculationMode() == self::RECALCULATION_MODE_ALL) {
-            // Make sure we set a default shipping method option
-            if (!$this->isCompleted && $this->getStore()->getAutoSetCartShippingMethodOption()) {
-                $availableMethodOptions = $this->getAvailableShippingMethodOptions();
-                if (!$this->shippingMethodHandle || !isset($availableMethodOptions[$this->shippingMethodHandle])) {
-                    $this->shippingMethodHandle = array_key_first($availableMethodOptions);
-                }
-            }
-
-            if (!$this->shippingMethodHandle) {
-                $this->shippingMethodName = null;
-            } else {
-                $shippingMethod = Arr::first($this->getAvailableShippingMethodOptions(), fn($option) => $option->handle == $this->shippingMethodHandle);
-                if ($shippingMethod) {
-                    $this->shippingMethodName = $shippingMethod->getName();
-                }
-            }
-
             $recalculateOrder = false;
             event($event = new LineItemsRefreshing($this, $this->getLineItems(), $recalculateOrder));
 
@@ -1535,20 +1518,19 @@ class Order extends Element implements HasStoreInterface
         }
 
         if ($this->getRecalculationMode() == self::RECALCULATION_MODE_ALL || $this->getRecalculationMode() == self::RECALCULATION_MODE_ADJUSTMENTS_ONLY) {
-            //clear adjustments
-            $this->setAdjustments([]);
-
             /** @var AdjusterInterface[] $adjusters */
             $adjusters = array_map(fn(string $adjuster) => app($adjuster), app(OrderAdjustments::class)->getAdjusters());
 
-            // Take included tax that doesn't apply to this order out of the prices before any adjuster sees them.
-            $includedTaxRemoval = new IncludedTaxRemoval();
-            foreach ($adjusters as $adjuster) {
-                if ($adjuster instanceof RemovesIncludedTaxInterface) {
-                    $adjuster->removeIncludedTax($this, $includedTaxRemoval);
-                }
+            // Take included tax that doesn't apply to this order out of the prices before any adjuster sees them,
+            // and before choosing a shipping method, since shipping rules match and price on the net amounts.
+            $this->setIncludedTaxRemoval($this->_collectIncludedTaxRemoval($adjusters));
+
+            if ($this->getRecalculationMode() == self::RECALCULATION_MODE_ALL) {
+                $this->_selectShippingMethod();
             }
-            $this->setIncludedTaxRemoval($includedTaxRemoval);
+
+            //clear adjustments
+            $this->setAdjustments([]);
 
             foreach ($adjusters as $adjuster) {
                 $adjustments = $adjuster->adjust($this);
@@ -1612,7 +1594,7 @@ class Order extends Element implements HasStoreInterface
             $option->name = $method->getName();
             $option->handle = $method->getHandle();
             $option->matchesOrder = $matchesOrder;
-            $option->price = $matchesOrder ? $method->getPriceForOrder($this) : 0;
+            $option->price = $matchesOrder ? app(ShippingMethods::class)->getPriceForOrder($method, $this) : 0;
             $option->shippingMethod = $method;
             $option->storeId = $storeId;
 
@@ -2630,10 +2612,54 @@ class Order extends Element implements HasStoreInterface
 
     /**
      * The included tax rates in this order's prices that don't apply to it, as of the last recalculation.
+     *
+     * Before the order recalculates, they're collected from the current tax rates without changing any line item.
      */
     public function getIncludedTaxRemoval(): IncludedTaxRemoval
     {
-        return $this->_includedTaxRemoval ??= new IncludedTaxRemoval();
+        if (!isset($this->_includedTaxRemoval)) {
+            $adjusters = array_map(fn(string $adjuster) => app($adjuster), app(OrderAdjustments::class)->getAdjusters());
+            $this->_includedTaxRemoval = $this->_collectIncludedTaxRemoval($adjusters);
+        }
+
+        return $this->_includedTaxRemoval;
+    }
+
+    /**
+     * @param AdjusterInterface[] $adjusters
+     */
+    private function _collectIncludedTaxRemoval(array $adjusters): IncludedTaxRemoval
+    {
+        $removal = new IncludedTaxRemoval();
+        foreach ($adjusters as $adjuster) {
+            if ($adjuster instanceof RemovesIncludedTaxInterface) {
+                $adjuster->removeIncludedTax($this, $removal);
+            }
+        }
+
+        return $removal;
+    }
+
+    /**
+     * Sets a default shipping method when the store auto-sets one, and the selected method's name.
+     */
+    private function _selectShippingMethod(): void
+    {
+        if (!$this->isCompleted && $this->getStore()->getAutoSetCartShippingMethodOption()) {
+            $availableMethodOptions = $this->getAvailableShippingMethodOptions();
+            if (!$this->shippingMethodHandle || !isset($availableMethodOptions[$this->shippingMethodHandle])) {
+                $this->shippingMethodHandle = array_key_first($availableMethodOptions);
+            }
+        }
+
+        if (!$this->shippingMethodHandle) {
+            $this->shippingMethodName = null;
+        } else {
+            $shippingMethod = Arr::first($this->getAvailableShippingMethodOptions(), fn($option) => $option->handle == $this->shippingMethodHandle);
+            if ($shippingMethod) {
+                $this->shippingMethodName = $shippingMethod->getName();
+            }
+        }
     }
 
     /**

@@ -1065,7 +1065,9 @@
 - Removed `craft\commerce\records\TaxRate`. `CraftCms\Commerce\Tax\Records\TaxRate` should be used instead.
 - Removed `craft\commerce\records\TaxCategory`. `CraftCms\Commerce\Tax\Records\TaxCategory` should be used instead.
 - Included tax that doesn't apply to an order, such as home-country VAT on an export order or VAT for a customer with a valid tax ID, is now taken out of line item sale prices before any adjuster runs, instead of being added as a "{rate} Removed" discount adjustment. Order discount totals no longer include it. ([#4522](https://github.com/craftcms/commerce/issues/4522))
-- When included tax is taken out of an order's prices, flat discount amounts and shipping costs have the same tax taken out, so order totals match Commerce 5.
+- When included tax is taken out of an order's prices, flat discount amounts and shipping costs have the same tax taken out, so order totals match Commerce 5. Shipping method prices shown to customers match what the order is charged.
+- Carts now choose a default shipping method after included tax is taken out of their prices.
+- Added `CraftCms\Commerce\Shipping\ShippingMethods::getPriceForOrder()`.
 - Added `CraftCms\Commerce\Tax\Data\IncludedTaxRemoval`.
 - Added `CraftCms\Commerce\Order\Adjuster\Contracts\RemovesIncludedTaxInterface`. `Order::recalculate()` calls adjusters that implement it before any adjuster's `adjust()`.
 - Added `CraftCms\Commerce\Order\Elements\Order::getIncludedTaxRemoval()` and `setIncludedTaxRemoval()`.

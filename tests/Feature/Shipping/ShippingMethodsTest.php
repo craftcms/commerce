@@ -14,6 +14,7 @@ function mockShippingMethod(string $name, string $handle, float $price): Shippin
     $method->shouldReceive('getHandle')->andReturn($handle);
     $method->shouldReceive('getName')->andReturn($name);
     $method->shouldReceive('getPriceForOrder')->andReturn($price);
+    $method->shouldReceive('getMatchingShippingRule')->andReturn(null);
     $method->shouldReceive('getIsEnabled')->andReturn(true);
     $method->shouldReceive('matchOrder')->andReturn(true);
 

@@ -166,3 +166,21 @@ test('a per-item discount takes out the same included tax as the price', functio
     expect($order->getTotalDiscount())->toEqual(-20.0);
     expect($order->getTotalPrice())->toEqual(180.0);
 });
+
+test('an order-level discount goes to the line item with the highest entered price, not net price', function() {
+    mockActiveDiscount(orderLevelDiscount(-110));
+
+    $order = new Order();
+    $order->setLineItems([
+        $taxed = discountLineItem(price: 121, qty: 1, isPromotable: true),
+        discountLineItem(price: 110, qty: 1, isPromotable: true),
+    ]);
+    $removal = new IncludedTaxRemoval();
+    $removal->addPriceRate($taxed, 0.21);
+    $order->setIncludedTaxRemoval($removal);
+
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    // The €110 discount goes to the €121 item first, as it would before removing tax: €11 gross is €9.09 without it.
+    expect(array_map(fn(LineItem $item) => $item->getTotal(), $order->getLineItems()))->toEqual([9.09, 110.0]);
+});

@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use CraftCms\Cms\Support\Facades\Elements;
+use CraftCms\Commerce\Order\Adjuster\AdjusterTypes;
+use CraftCms\Commerce\Order\Adjuster\Contracts\AdjusterInterface;
+use CraftCms\Commerce\Order\Adjuster\Contracts\RemovesIncludedTaxInterface;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Order\LineItem\LineItems;
 use CraftCms\Commerce\Payment\Gateway\Gateways;
@@ -11,6 +14,7 @@ use CraftCms\Commerce\Payment\Models\Transaction as TransactionRecord;
 use CraftCms\Commerce\Payment\Transactions;
 use CraftCms\Commerce\Shipping\Contracts\ShippingMethodInterface;
 use CraftCms\Commerce\Shipping\Events\ShippingMethodsResolving;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 use CraftCms\Commerce\Tests\Support\OrdersFixture;
 use Illuminate\Support\Facades\Event;
 
@@ -224,4 +228,41 @@ test('saving an already-completed, already-paid order again has no adverse effec
     expect($order->getTotalPrice())->toBe($totalCollected);
     expect($order->getTotalPaid())->toBe($totalCollected);
     expect($order->hasOutstandingBalance())->toBeFalse();
+});
+
+/**
+ * Removes 21% included tax from every line item's price, as the Tax adjuster does for an export order.
+ */
+class RemovesTwentyOnePercentAdjuster implements AdjusterInterface, RemovesIncludedTaxInterface
+{
+    public function adjust(Order $order): array
+    {
+        return [];
+    }
+
+    public function removeIncludedTax(Order $order, IncludedTaxRemoval $removal): void
+    {
+        foreach ($order->getLineItems() as $lineItem) {
+            $removal->addPriceRate($lineItem, 0.21);
+        }
+    }
+}
+
+test('a cart auto-selects a shipping method that only matches its prices after included tax is removed', function() {
+    $fixture = OrdersFixture::seed();
+    app(AdjusterTypes::class)->register(RemovesTwentyOnePercentAdjuster::class);
+
+    // The €19.99 item is €16.52 without 21% tax.
+    registerDynamicShippingMethod(fn(Order $order) => $order->getItemSubtotal() < 19);
+    Event::listen(ShippingMethodsResolving::class, function(ShippingMethodsResolving $event) {
+        $event->shippingMethods = $event->shippingMethods->filter(fn($method) => $method->getHandle() === 'dynamicFlatRate');
+    });
+
+    $order = cartWithLineItem($fixture);
+    $order->getStore()->setAutoSetCartShippingMethodOption(true);
+    $order->recalculate();
+
+    expect($order->getItemSubtotal())->toEqual(16.52);
+    expect($order->shippingMethodHandle)->toBe('dynamicFlatRate');
+    expect($order->getTotalShippingCost())->toEqual(8.99);
 });
