@@ -389,7 +389,7 @@ class Sales extends Component
             $salePrice = 0;
         }
 
-        return CurrencyHelper::round($salePrice);
+        return CurrencyHelper::round($salePrice, $purchasable->getStore()->getCurrency());
     }
 
     /**
