@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Improved the performance of product and variant queries when catalog pricing rules exist. ([#4507](https://github.com/craftcms/commerce/issues/4507), [#4532](https://github.com/craftcms/commerce/pull/4532))
 - Fixed a bug where refund amounts were rounded in the order’s currency rather than the payment currency.
 - Fixed a bug where refunding an amount smaller than the payment currency’s smallest unit refunded the full remaining amount.
 - Fixed a bug where an order could be fulfilled beyond a line item’s committed quantity.
