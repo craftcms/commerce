@@ -108,7 +108,8 @@ class Discount implements AdjusterInterface
             }
             $this->_order->setAdjustments($allAdjustments);
 
-            // Our adjustments
+            // Our adjustments. Our order-level ones are base discounts, entered in the same terms as prices.
+            $enteredAmountAdjustments = [];
             foreach ($adjustments as $key => $adjustment) {
                 if ($adjustment->getLineItem()) {
                     $lineItemHashId = spl_object_hash($adjustment->getLineItem());
@@ -117,27 +118,35 @@ class Discount implements AdjusterInterface
                 } else {
                     // If it's an order level adjustment lets track it, but remove it from the standard adjustments.
                     $orderLevelAdjustments[] = $adjustment;
+                    $enteredAmountAdjustments[] = $adjustment;
                     unset($adjustments[$key]);
                 }
             }
 
-            // Order-level discounts go to the most expensive line items first, by the price as entered less the discounts
-            // so far, so removing included tax from some line items doesn't change which ones they discount.
+            // Base discounts are entered in the same terms as prices, so they're spent against each line item's balance
+            // at its entered price, which includes any included tax taken out of it. Other plugins' order-level
+            // adjustments were calculated from the net prices, so they're spent against the net balance.
             $includedTaxRemoval = $this->_order->getIncludedTaxRemoval();
-            $enteredPrice = static function(LineItem $lineItem) use ($priceByLineItem, $includedTaxRemoval): float {
+            $enteredPriceByLineItem = [];
+            foreach ($this->_order->getLineItems() as $lineItem) {
+                $lineItemHashId = spl_object_hash($lineItem);
                 $enteredSubtotal = $lineItem->qty * ($lineItem->getSalePrice() + $lineItem->getIncludedTaxRemoved());
-                $discountsSoFar = $priceByLineItem[spl_object_hash($lineItem)] - $lineItem->getSubtotal();
+                $discountsSoFar = $priceByLineItem[$lineItemHashId] - $lineItem->getSubtotal();
+                $enteredPriceByLineItem[$lineItemHashId] = (float)$teller->add($enteredSubtotal, $teller->multiply($discountsSoFar, 1 + $includedTaxRemoval->priceRate($lineItem)));
+            }
 
-                return $enteredSubtotal + $discountsSoFar * (1 + $includedTaxRemoval->priceRate($lineItem));
-            };
+            // Order-level discounts go to the line items with the highest entered price first, as they did before
+            // included tax was taken out of prices.
             $lineItemsByPrice = $this->_order->getLineItems();
-            usort($lineItemsByPrice, static fn(LineItem $a, LineItem $b) => $enteredPrice($b) <=> $enteredPrice($a));
+            usort($lineItemsByPrice, static fn(LineItem $a, LineItem $b) => $enteredPriceByLineItem[spl_object_hash($b)] <=> $enteredPriceByLineItem[spl_object_hash($a)]);
 
             // Remove non-promotable line items
             $lineItemsByPrice = Arr::where($lineItemsByPrice, fn(LineItem $lineItem) => $lineItem->getIsPromotable());
 
             // Loop over each order level adjustment and add an adjustment to each line item until it runs out.
             foreach ($orderLevelAdjustments as $orderLevelAdjustment) {
+                $isEnteredAmount = in_array($orderLevelAdjustment, $enteredAmountAdjustments, true);
+
                 // Track the amount of discount (as a positive number), as we are going to deduct it as we use it up on line items.
                 $currentDiscountAmountRemaining = -$orderLevelAdjustment->amount;
 
@@ -149,23 +158,24 @@ class Discount implements AdjusterInterface
 
                     // Do we have any discount left to use, and can the line item still be discounted?
                     if ($currentDiscountAmountRemaining > 0 && $priceByLineItem[$lineItemHashId] > 0) {
+                        $rate = $isEnteredAmount ? $includedTaxRemoval->priceRate($lineItem) : 0;
+                        $balance = $isEnteredAmount ? $enteredPriceByLineItem[$lineItemHashId] : $priceByLineItem[$lineItemHashId];
 
-                        // Order-level discounts are entered in the same terms as prices, so take out the
-                        // included tax this line item's price had removed.
-                        $rate = $this->_order->getIncludedTaxRemoval()->priceRate($lineItem);
-                        $discountRemainingForItem = IncludedTaxRemoval::remove($currentDiscountAmountRemaining, $rate, $teller);
-
-                        if ($discountRemainingForItem >= $priceByLineItem[$lineItemHashId]) {
-                            // Take the full price of the item off, and use up the matching amount of the discount.
+                        if ($currentDiscountAmountRemaining >= $balance) {
+                            // Take the full price of the item off, and use up its balance.
                             $amount = (float)$teller->multiply($priceByLineItem[$lineItemHashId], -1);
-                            $usedDiscount = (float)$teller->multiply($priceByLineItem[$lineItemHashId], 1 + $rate);
+                            $currentDiscountAmountRemaining = (float)$teller->subtract($currentDiscountAmountRemaining, $balance);
                             $priceByLineItem[$lineItemHashId] = 0;
-                            $currentDiscountAmountRemaining = max(0, (float)$teller->subtract($currentDiscountAmountRemaining, $usedDiscount));
+                            $enteredPriceByLineItem[$lineItemHashId] = 0;
                         } else {
-                            // Take the whole discount remainder off the item.
-                            $amount = (float)$teller->multiply($discountRemainingForItem, -1); // The adjustment amount is always a negative number
-                            $currentDiscountAmountRemaining = 0;
+                            // Take the whole discount remainder off the item, without the included tax its price had removed.
+                            $amount = -IncludedTaxRemoval::remove($currentDiscountAmountRemaining, $rate, $teller);
                             $priceByLineItem[$lineItemHashId] = (float)$teller->add($priceByLineItem[$lineItemHashId], $amount);
+                            $enteredPriceByLineItem[$lineItemHashId] = (float)$teller->add(
+                                $enteredPriceByLineItem[$lineItemHashId],
+                                $isEnteredAmount ? -$currentDiscountAmountRemaining : $teller->multiply($amount, 1 + $includedTaxRemoval->priceRate($lineItem)),
+                            );
+                            $currentDiscountAmountRemaining = 0;
                         }
 
                         if ($amount) {

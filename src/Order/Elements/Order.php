@@ -1456,6 +1456,9 @@ class Order extends Element implements HasStoreInterface
             return;
         }
 
+        // One set of adjusters for the whole pass, so the Tax adjuster validates each tax ID once.
+        $adjusters = $this->_getAdjusters();
+
         if ($this->getRecalculationMode() == self::RECALCULATION_MODE_ALL) {
             $recalculateOrder = false;
             event($event = new LineItemsRefreshing($this, $this->getLineItems(), $recalculateOrder));
@@ -1465,7 +1468,8 @@ class Order extends Element implements HasStoreInterface
 
             // Set the included tax rates first, so refreshed prices have them taken out before price change notices
             // and promotion matching. They depend on each line item's tax category, not its price.
-            $this->setIncludedTaxRemoval($this->_collectIncludedTaxRemoval($this->_getAdjusters()));
+            $includedTaxRemoval = $this->_collectIncludedTaxRemoval($adjusters);
+            $this->setIncludedTaxRemoval($includedTaxRemoval);
 
             foreach ($this->getLineItems() as $item) {
                 $originalSalePrice = $item->getSalePrice();
@@ -1504,6 +1508,15 @@ class Order extends Element implements HasStoreInterface
                 }
             }
 
+            // A refresh can change a line item's tax category, and so its rate. Recalculate so promotion matching
+            // sees the new rate.
+            $refreshedRemoval = $this->_collectIncludedTaxRemoval($adjusters);
+            foreach ($this->getLineItems() as $item) {
+                if ($refreshedRemoval->priceRate($item) != $includedTaxRemoval->priceRate($item)) {
+                    $recalculateOrder = true;
+                }
+            }
+
             // This is run in a validation, but need to run again incase the options
             // data was changed on population of the line item by a plugin.
             if (OrderHelper::mergeDuplicateLineItems($this)) {
@@ -1522,8 +1535,6 @@ class Order extends Element implements HasStoreInterface
         }
 
         if ($this->getRecalculationMode() == self::RECALCULATION_MODE_ALL || $this->getRecalculationMode() == self::RECALCULATION_MODE_ADJUSTMENTS_ONLY) {
-            $adjusters = $this->_getAdjusters();
-
             // Take included tax that doesn't apply to this order out of the prices before any adjuster sees them,
             // and before choosing a shipping method, since shipping rules match and price on the net amounts.
             $this->setIncludedTaxRemoval($this->_collectIncludedTaxRemoval($adjusters));

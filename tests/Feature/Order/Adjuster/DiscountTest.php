@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use CraftCms\Commerce\Order\Adjuster\Discount;
+use CraftCms\Commerce\Order\Data\OrderAdjustment;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Order\LineItem\Data\LineItem;
 use CraftCms\Commerce\Promotion\Data\Discount as DiscountModel;
@@ -202,4 +203,46 @@ test('an order-level discount ranks line items by entered subtotal, not a net su
     // 100 × €12.99 is €1,299 entered, less than €1,299.30, so the discount frees the second line item.
     // Grossing up the rounded net subtotal (100 × €10.74 × 1.21 = €1,299.54) would discount the first instead.
     expect(array_map(fn(LineItem $item) => $item->getTotal(), $order->getLineItems()))->toEqual([1074.0, 0.0]);
+});
+
+test('an order-level discount that covers a line item’s entered subtotal frees it and passes on the rest', function(float $baseDiscount, array $expectedTotals) {
+    mockActiveDiscount(orderLevelDiscount($baseDiscount));
+
+    $order = new Order();
+    $order->setLineItems([
+        $taxed = discountLineItem(price: 12.99, qty: 100, isPromotable: true),
+        discountLineItem(price: 10, qty: 1, isPromotable: true),
+    ]);
+    $removal = new IncludedTaxRemoval();
+    $removal->addPriceRate($taxed, 0.21);
+    $order->setIncludedTaxRemoval($removal);
+
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    expect(array_map(fn(LineItem $item) => $item->getTotal(), $order->getLineItems()))->toEqual($expectedTotals);
+})->with([
+    // 100 × €12.99 = €1,299 entered, which is €1,074 net after per-unit rounding.
+    'exactly the entered subtotal' => [-1299, [0.0, 10.0]],
+    'the entered subtotal plus €1' => [-1300, [0.0, 9.0]],
+]);
+
+test('another plugin’s order-level discount is spread as calculated, without taking out included tax', function() {
+    mockActiveDiscount(orderLevelDiscount(0));
+
+    $order = new Order();
+    $order->setLineItems([$lineItem = discountLineItem(price: 121, qty: 1, isPromotable: true)]);
+    $removal = new IncludedTaxRemoval();
+    $removal->addPriceRate($lineItem, 0.21);
+    $order->setIncludedTaxRemoval($removal);
+
+    // A plugin's adjuster ran first and took 10% off the €100 net subtotal.
+    $pluginDiscount = new OrderAdjustment();
+    $pluginDiscount->type = 'discount';
+    $pluginDiscount->name = 'Plugin';
+    $pluginDiscount->amount = -10;
+    $order->setAdjustments([$pluginDiscount]);
+
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    expect($lineItem->getTotal())->toEqual(90.0);
 });
