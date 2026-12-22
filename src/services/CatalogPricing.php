@@ -24,6 +24,7 @@ use craft\errors\SiteNotFoundException;
 use craft\events\ModelEvent;
 use craft\helpers\ArrayHelper;
 use craft\helpers\Console;
+use craft\helpers\DateTimeHelper;
 use craft\helpers\Db;
 use craft\helpers\Queue as QueueHelper;
 use craft\queue\QueueInterface;
@@ -63,6 +64,11 @@ class CatalogPricing extends Component
     private bool $_flushHooked = false;
 
     /**
+     * @var array{id: int, ttr: int}|null The queue row this process reserved and is working on
+     */
+    private ?array $_reservation = null;
+
+    /**
      * @param Queue|QueueInterface|null $queue
      * @param float $progress
      * @param string|null $label
@@ -72,6 +78,13 @@ class CatalogPricing extends Component
     {
         if ($queue instanceof QueueInterface) {
             $queue->setProgress((int)$progress, $label);
+
+            // Craft's queue keeps a job alive for another TTR each time it reports progress, so keep its row reserved too
+            if ($this->_reservation) {
+                Db::update(Table::CATALOG_PRICING_QUEUE, [
+                    'reservedUntil' => Db::prepareDateForDb(DateTimeHelper::currentUTCDateTime()->modify(sprintf('+%d seconds', $this->_reservation['ttr']))),
+                ], ['id' => $this->_reservation['id'], 'reserved' => true], updateTimestamp: false);
+            }
         }
     }
 
@@ -210,7 +223,9 @@ class CatalogPricing extends Component
         $transaction = null;
 
         try {
-            $this->setQueueProgress($queue, 40, 'Clearing existing catalog prices');
+            // Report progress outside the transaction: queue writes and reservation renewals made inside it would
+            // hold locks until it commits, and a failure in them would leave a half-run transaction behind
+            $this->setQueueProgress($queue, 40, 'Updating catalog prices');
             $transaction = Craft::$app->getDb()->beginTransaction();
             // Truncate the catalog pricing table
             if (!$isAllPurchasables || !empty($catalogPricingRules)) {
@@ -234,7 +249,6 @@ class CatalogPricing extends Component
 
             // If there are no specific catalog pricing rules passed in then copy the base prices into the catalog pricing table
             if (empty($catalogPricingRules)) {
-                $this->setQueueProgress($queue, 60, 'Copying base prices to catalog pricing');
                 $total = count($purchasableIds);
                 $baseStateTime = microtime(true);
                 $count = 1;
@@ -278,7 +292,6 @@ class CatalogPricing extends Component
                 }
             }
 
-            $this->setQueueProgress($queue, 80, 'Inserting catalog pricing');
             // Batch through `$catalogPricing` and insert into the catalog pricing table
             if (!empty($catalogPricing)) {
                 $count = 1;
@@ -777,12 +790,29 @@ class CatalogPricing extends Component
     }
 
     /**
+     * Returns whether any queue rows are waiting to be reserved, including rows whose job died without releasing them.
+     *
+     * @return bool
+     * @internal
+     */
+    public function hasPendingCatalogPricingQueueRows(): bool
+    {
+        return (new Query())
+            ->from(Table::CATALOG_PRICING_QUEUE)
+            ->where(['or', ['reserved' => false], $this->_staleCatalogPricingQueueRowCondition()])
+            ->exists();
+    }
+
+    /**
      * Reserves one pending queue row for processing.
      *
+     * A row whose job died without releasing it counts as pending once its reservation expires.
+     *
+     * @param int|null $ttr The time to reserve the queue gave the calling job, in seconds. Defaults to the queue’s `ttr`.
      * @return CatalogPricingQueueRecord|null
      * @since 5.7.0
      */
-    public function reserveCatalogPricingQueueRow(): ?CatalogPricingQueueRecord
+    public function reserveCatalogPricingQueueRow(?int $ttr = null): ?CatalogPricingQueueRecord
     {
         $mutex = Craft::$app->getMutex();
 
@@ -793,32 +823,69 @@ class CatalogPricing extends Component
             return null;
         }
 
+        $record = null;
+
         try {
+            $pendingCondition = ['or', ['reserved' => false], $this->_staleCatalogPricingQueueRowCondition()];
+
             $pendingId = (new Query())
                 ->select(['id'])
                 ->from(Table::CATALOG_PRICING_QUEUE)
-                ->where(['reserved' => false])
-                ->orderBy(['id' => SORT_ASC])
+                ->where($pendingCondition)
+                // Unreserved rows first: newly queued work shouldn't wait behind rows whose job died
+                ->orderBy(['reserved' => SORT_ASC, 'id' => SORT_ASC])
                 ->scalar();
 
-            if (!$pendingId) {
-                return null;
+            if ($pendingId) {
+                // Queue workers stop a job once it passes its TTR, so the row is free again after that
+                $ttr ??= Craft::$app->getQueue()->ttr;
+
+                // Claim the row only if it's still pending. The job that owns a stale row can renew it
+                // without this mutex, and if it did, the row is still its own. Unreserved rows were picked
+                // first, so there's nothing else here for this job to take.
+                $claimed = Db::update(Table::CATALOG_PRICING_QUEUE, [
+                    'reserved' => true,
+                    // UTC, so adding seconds across a daylight saving change doesn't shorten the reservation
+                    'reservedUntil' => Db::prepareDateForDb(DateTimeHelper::currentUTCDateTime()->modify(sprintf('+%d seconds', $ttr))),
+                ], ['and', ['id' => (int)$pendingId], $pendingCondition]);
+
+                if ($claimed) {
+                    $record = CatalogPricingQueueRecord::findOne((int)$pendingId);
+                }
             }
 
-            /** @var CatalogPricingQueueRecord|null $record */
-            $record = CatalogPricingQueueRecord::findOne(['id' => (int)$pendingId, 'reserved' => false]);
-
-            if (!$record) {
-                return null;
+            if ($record) {
+                $this->_reservation = ['id' => $record->id, 'ttr' => $ttr];
             }
-
-            $record->reserved = true;
-            $record->save(false);
-
-            return $record;
         } finally {
             $mutex->release('catalogpricingqueue');
         }
+
+        return $record;
+    }
+
+    /**
+     * Returns the condition for rows whose job died without releasing them.
+     *
+     * Rows reserved before `reservedUntil` existed fall back to the queue’s `ttr`. Reserving a row saved it,
+     * and merges only touch unreserved rows, so their `dateUpdated` is when they were reserved.
+     *
+     * @see https://github.com/craftcms/commerce/issues/4505
+     */
+    private function _staleCatalogPricingQueueRowCondition(): array
+    {
+        $now = DateTimeHelper::currentUTCDateTime();
+        $legacyCutoff = (clone $now)->modify(sprintf('-%d seconds', Craft::$app->getQueue()->ttr * 2));
+
+        return [
+            'and',
+            ['reserved' => true],
+            [
+                'or',
+                ['<', 'reservedUntil', Db::prepareDateForDb($now)],
+                ['and', ['reservedUntil' => null], ['<', 'dateUpdated', Db::prepareDateForDb($legacyCutoff)]],
+            ],
+        ];
     }
 
     /**
@@ -829,9 +896,11 @@ class CatalogPricing extends Component
      */
     public function releaseCatalogPricingQueueRowById(int $id): void
     {
+        $this->_forgetReservation($id);
         $record = CatalogPricingQueueRecord::findOne($id);
         if ($record) {
             $record->reserved = false;
+            $record->reservedUntil = null;
             $record->save(false);
         }
     }
@@ -843,7 +912,15 @@ class CatalogPricing extends Component
      */
     public function deleteCatalogPricingQueueRowById(int $id): void
     {
+        $this->_forgetReservation($id);
         CatalogPricingQueueRecord::deleteAll(['id' => $id]);
+    }
+
+    private function _forgetReservation(int $id): void
+    {
+        if ($this->_reservation && $this->_reservation['id'] === $id) {
+            $this->_reservation = null;
+        }
     }
 
     /**

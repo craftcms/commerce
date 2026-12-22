@@ -21,6 +21,7 @@ use craft\errors\ElementNotFoundException;
 use craft\errors\MissingComponentException;
 use craft\filters\IpRateLimitIdentity;
 use craft\helpers\StringHelper;
+use craft\helpers\Template;
 use craft\helpers\UrlHelper;
 use craft\web\View;
 use Illuminate\Support\Collection;
@@ -982,7 +983,7 @@ class CartController extends BaseFrontEndController
         $loadCartUrl = Plugin::getInstance()->getCarts()->getLoadCartUrl($cart);
 
         if (!Craft::$app->getMailer()->composeFromKey('commerce_cart_recovery', [
-            'link' => $loadCartUrl,
+            'link' => Template::raw($loadCartUrl),
             'cart' => $cart,
         ])->setTo($cart->email)->send()) {
             Craft::$app->getSession()->setError(Craft::t('commerce', 'Failed to send email. Please try again.'));
