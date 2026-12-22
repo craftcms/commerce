@@ -121,6 +121,37 @@ class LineItemTest extends Unit
     }
 
     /**
+     * The shipping category of a line item belongs to the order's store, which
+     * isn't necessarily the store for the current site.
+     */
+    public function testShippingCategoryUsesOrderStore(): void
+    {
+        $plugin = Plugin::getInstance();
+        $stores = $plugin->getStores();
+
+        $order = new Order();
+        $order->storeId = $stores->getPrimaryStore()->id;
+        $category = $plugin->getShippingCategories()->getDefaultShippingCategory($order->storeId);
+
+        $lineItem = new LineItem();
+        $lineItem->setOrder($order);
+        $lineItem->shippingCategoryId = $category->id;
+
+        $currentStore = new Store();
+        $currentStore->id = 999;
+
+        try {
+            $plugin->set('stores', $this->make(Stores::class, [
+                'getCurrentStore' => $currentStore,
+            ]));
+
+            self::assertSame($category->id, $lineItem->getShippingCategory()->id);
+        } finally {
+            $plugin->set('stores', $stores);
+        }
+    }
+
+    /**
      *
      */
     public function testPopulateFromPurchasable(): void

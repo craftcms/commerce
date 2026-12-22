@@ -11,6 +11,7 @@ use Craft;
 use craft\commerce\helpers\DebugPanel;
 use craft\commerce\models\ShippingAddressZone;
 use craft\commerce\Plugin;
+use craft\commerce\records\ShippingZone as ShippingZoneRecord;
 use craft\helpers\Cp;
 use craft\helpers\Html;
 use craft\helpers\Json;
@@ -194,7 +195,10 @@ JS;
 
         $id = $this->request->getRequiredBodyParam('id');
 
-        $shippingZone = Plugin::getInstance()->getShippingZones()->getShippingZoneById($id);
+        // The request doesn't say which store the zone belongs to, so read its record directly.
+        // Cast the ID so an array can't turn findOne() into a column condition.
+        $id = (int)$id;
+        $shippingZone = ShippingZoneRecord::findOne($id);
         if ($shippingZone) {
             $this->requireStoreAccess($shippingZone->storeId);
         }

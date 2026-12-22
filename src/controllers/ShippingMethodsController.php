@@ -259,7 +259,10 @@ JS;
 
         $failedIds = [];
         foreach ($ids as $id) {
-            $shippingMethod = Plugin::getInstance()->getShippingMethods()->getShippingMethodById($id);
+            // The request doesn't say which store the method belongs to, so read its record directly.
+            // Cast the ID so an array can't turn findOne() into a column condition.
+            $id = (int)$id;
+            $shippingMethod = ShippingMethodRecord::findOne($id);
             if ($shippingMethod) {
                 $this->requireStoreAccess($shippingMethod->storeId);
             }
