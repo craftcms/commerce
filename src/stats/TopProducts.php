@@ -232,7 +232,10 @@ class TopProducts extends Stat
         }
         $types = array_unique($types);
 
-        return (new Query())
+        /** @var Query $query */
+        $query = $this->_createStatQuery();
+
+        return $query
             ->select([
                 '[[v.primaryOwnerId]]',
                 'discount' => new Expression($this->_ifNullDbFunc . '(SUM(CASE WHEN [[oa.type]]=\'discount\' THEN amount END), 0)'),
@@ -240,10 +243,9 @@ class TopProducts extends Stat
                 'tax' => new Expression($this->_ifNullDbFunc . '(SUM(CASE WHEN [[oa.type]]=\'tax\' AND included=false THEN amount END), 0)'),
                 'tax_included' => new Expression($this->_ifNullDbFunc . '(SUM(CASE WHEN [[oa.type]]=\'tax\' AND included=true THEN amount END), 0)'),
             ])
-            ->from(Table::ORDERADJUSTMENTS . ' oa')
-            ->leftJoin(Table::LINEITEMS . ' li', '[[li.id]] = [[lineItemId]]')
+            ->innerJoin(Table::LINEITEMS . ' li', '[[li.orderId]] = [[orders.id]]')
+            ->innerJoin(Table::ORDERADJUSTMENTS . ' oa', '[[oa.lineItemId]] = [[li.id]]')
             ->leftJoin(Table::VARIANTS . ' v', '[[v.id]] = [[li.purchasableId]]')
-            ->where(['not', ['lineItemId' => null]])
             ->andWhere(['not', ['[[v.primaryOwnerId]]' => null]])
             ->andWhere(['[[oa.type]]' => $types])
             ->groupBy('[[v.primaryOwnerId]]');

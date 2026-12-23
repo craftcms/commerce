@@ -11,6 +11,7 @@
 - Fixed a bug where control panel payments weren’t capped at the order’s outstanding balance if the current store’s currency had fewer decimals than the order’s currency. ([#4503](https://github.com/craftcms/commerce/pull/4503))
 - Fixed a bug where links in the HTML versions of the PDF download and cart recovery emails were double-encoded. ([#4506](https://github.com/craftcms/commerce/issues/4506), [#4531](https://github.com/craftcms/commerce/pull/4531))
 - Fixed a bug where some catalog prices could stop updating after a queue job failed. ([#4505](https://github.com/craftcms/commerce/issues/4505))
+- Fixed a bug where the Top Products widget’s revenue could include adjustments from carts and orders outside the widget’s date range, store, or order statuses when some revenue options were deselected.
 
 ## 5.7.11 - 2026-12-16
 
