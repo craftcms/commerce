@@ -13,6 +13,7 @@ use craft\commerce\adjusters\Tax;
 use craft\commerce\elements\conditions\addresses\ZoneAddressCondition;
 use craft\commerce\elements\Order;
 use craft\commerce\models\LineItem;
+use craft\commerce\models\OrderAdjustment;
 use craft\commerce\models\TaxAddressZone;
 use craft\commerce\models\TaxRate;
 use craft\commerce\Plugin;
@@ -112,15 +113,26 @@ class TaxTest extends Unit
         }
 
         $lineItems = [];
+        $discountAdjustments = [];
         foreach ($lineItemData as $item) {
             $lineItem = new LineItem();
             $lineItem->qty = $item['qty'];
             $lineItem->price = $item['price'];
             $lineItem->taxCategoryId = 1;
             $lineItems[] = $lineItem;
+
+            // The discount adjuster runs before the tax adjuster, and its amounts are negative
+            if (isset($item['discount'])) {
+                $discountAdjustment = new OrderAdjustment();
+                $discountAdjustment->type = 'discount';
+                $discountAdjustment->amount = $item['discount'];
+                $discountAdjustment->setLineItem($lineItem);
+                $discountAdjustments[] = $discountAdjustment;
+            }
         }
 
         $order->setLineItems($lineItems);
+        $order->setAdjustments($discountAdjustments);
 
         $taxAdjuster = $this->make(Tax::class, [
             'getTaxRates' => collect($taxRates),
@@ -128,7 +140,7 @@ class TaxTest extends Unit
         ]);
 
         $adjustments = $taxAdjuster->adjust($order);
-        $order->setAdjustments($adjustments);
+        $order->setAdjustments(array_merge($discountAdjustments, $adjustments));
 
         self::assertCount(count($expected['adjustments']), $adjustments, 'Total number of adjustments');
 
@@ -702,6 +714,78 @@ class TaxTest extends Unit
                     'orderTotalPrice' => 236,
                     'orderTotalQty' => 4,
                     'orderTotalTax' => 39.32,
+                    'orderTotalTaxIncluded' => 0,
+                ],
+            ],
+
+            // Example 11) Purchasable taxable VAT 20% tax with qty 2 and a discount
+            'tax-20pct-vat-not-included-taxable-purchasable-price-discounted' => [
+                [ // Address
+                    'countryCode' => 'UK',
+                ],
+                [ // Line Items
+                    ['price' => 100, 'qty' => 2, 'discount' => -20], // 180 total price, 90 per unit
+                ],
+                [ // Tax Rates
+                    [
+                        'name' => 'UK',
+                        'code' => 'VAT',
+                        'taxCategoryId' => 1,
+                        'rate' => 0.2,
+                        'include' => false,
+                        'taxable' => 'purchasable',
+                    ],
+                ],
+                [
+                    'adjustments' => [
+                        [
+                            'type' => 'tax',
+                            'amount' => 36,
+                            'included' => false,
+                            'description' => '20%',
+                        ],
+                    ],
+                    'orderTotalPrice' => 216,
+                    'orderTotalQty' => 2,
+                    'orderTotalTax' => 36,
+                    'orderTotalTaxIncluded' => 0,
+                ],
+            ],
+
+            // Example 12) Purchasable taxable 20% included tax with qty 2 and a discount, removed due to a valid VAT ID
+            'tax-20pct-vat-included-removed-taxable-purchasable-price-discounted' => [
+                [ // Address
+                    'countryCode' => 'CZ',
+                    'organizationTaxId' => 'CZ25666011',
+                    '_validateVat' => true,
+                ],
+                [ // Line Items
+                    ['price' => 120, 'qty' => 2, 'discount' => -24], // 216 total price, 108 per unit
+                ],
+                [ // Tax Rates
+                    [
+                        'name' => 'CZ Vat',
+                        'code' => 'CZVAT',
+                        'taxCategoryId' => 1,
+                        'rate' => 0.2,
+                        'include' => true,
+                        'taxIdValidators' => [EuVatIdValidator::class],
+                        'removeVatIncluded' => true,
+                        'taxable' => 'purchasable',
+                    ],
+                ],
+                [
+                    'adjustments' => [
+                        [
+                            'type' => 'discount',
+                            'amount' => -36,
+                            'included' => false,
+                            'description' => '20%',
+                        ],
+                    ],
+                    'orderTotalPrice' => 180,
+                    'orderTotalQty' => 2,
+                    'orderTotalTax' => 0,
                     'orderTotalTaxIncluded' => 0,
                 ],
             ],
