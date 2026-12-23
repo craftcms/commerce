@@ -8,8 +8,11 @@
 namespace craftcommercetests\unit\stats;
 
 use Codeception\Test\Unit;
+use Craft;
+use craft\commerce\elements\Order;
 use craft\commerce\elements\Product;
 use craft\commerce\Plugin;
+use craft\commerce\records\OrderAdjustment;
 use craft\commerce\stats\TopProducts;
 use craftcommercetests\fixtures\OrdersFixture;
 use DateTime;
@@ -77,6 +80,64 @@ class TopProductsTest extends Unit
                 }
             }
         }
+    }
+
+    /**
+     * Only adjustments from the orders the stat covers should count towards the custom revenue.
+     */
+    public function testCustomRevenueIgnoresAdjustmentsFromOtherOrders(): void
+    {
+        $orders = $this->tester->grabFixture('orders');
+        /** @var Order $order */
+        $order = $orders->getElement('completed-new');
+        /** @var Order $pastOrder */
+        $pastOrder = $orders->getElement('completed-new-past');
+
+        $cart = new Order();
+        $cart->number = Plugin::getInstance()->getCarts()->generateCartNumber();
+        $cart->setLineItems([
+            Plugin::getInstance()->getLineItems()->create($cart, [
+                'purchasableId' => $order->getLineItems()[0]->purchasableId,
+                'qty' => 1,
+            ]),
+        ]);
+        self::assertTrue(Craft::$app->getElements()->saveElement($cart, false));
+
+        $this->_addDiscount($order, -10);
+        $this->_addDiscount($pastOrder, -20);
+        $this->_addDiscount($cart, -40);
+
+        $today = (new DateTime('now', new DateTimeZone('America/Los_Angeles')))->setTime(0, 0);
+        $stat = new TopProducts(
+            TopProducts::DATE_RANGE_TODAY,
+            TopProducts::TYPE_REVENUE,
+            $today,
+            clone $today,
+            [TopProducts::REVENUE_OPTION_DISCOUNT, TopProducts::REVENUE_OPTION_TAX, TopProducts::REVENUE_OPTION_TAX_INCLUDED],
+            Plugin::getInstance()->getStores()->getPrimaryStore()->id,
+        );
+        $stat->cache = false;
+        $data = $stat->get();
+
+        self::assertCount(1, $data);
+        self::assertEquals(127.94, $data[0]['revenue_subtotal']);
+        self::assertEquals(117.94, $data[0]['revenue_custom']);
+    }
+
+    /**
+     * Adds a discount adjustment to the order's first line item.
+     */
+    private function _addDiscount(Order $order, float $amount): void
+    {
+        $adjustment = new OrderAdjustment();
+        $adjustment->orderId = $order->id;
+        $adjustment->lineItemId = $order->getLineItems()[0]->id;
+        $adjustment->type = 'discount';
+        $adjustment->name = 'Discount';
+        $adjustment->amount = $amount;
+        $adjustment->included = false;
+        $adjustment->sourceSnapshot = [];
+        self::assertTrue($adjustment->save(false));
     }
 
     /**
