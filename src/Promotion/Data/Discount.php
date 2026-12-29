@@ -351,7 +351,15 @@ class Discount extends Component implements HasStoreInterface
             'maxPurchaseQty' => ['numeric'],
             'baseDiscount' => ['numeric'],
             'perItemDiscount' => ['numeric'],
-            'percentDiscount' => ['numeric'],
+            'percentDiscount' => [
+                'numeric',
+                function($attribute, $value, \Closure $fail) {
+                    // Percentages are stored as negative fractions, so -1 is 100% off
+                    if (is_numeric($value) && $value < -1) {
+                        $fail(t('The percentage off can’t be more than 100%.', category: 'commerce'));
+                    }
+                },
+            ],
             'entryRelationshipType' => [Rule::in([
                 DiscountRecord::ENTRY_RELATIONSHIP_TYPE_SOURCE,
                 DiscountRecord::ENTRY_RELATIONSHIP_TYPE_TARGET,

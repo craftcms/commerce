@@ -10,7 +10,6 @@ use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Product\Products;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Facades\DB;
 use Tpetry\QueryExpressions\Function\Aggregate\Sum;
 use Tpetry\QueryExpressions\Function\Conditional\Coalesce;
 use Tpetry\QueryExpressions\Language\Alias;
@@ -202,15 +201,16 @@ class TopProducts extends Stat
             )),
         ]);
 
-        return DB::table(Table::ORDERADJUSTMENTS . ' as oa')
+        // Start from the stat's orders, so carts and orders outside its dates, store and statuses don't count
+        return $this->createStatQuery()
             ->select('v.primaryOwnerId')
             ->addSelect(new Alias(new Coalesce([new Sum($discountAmount), new Value(0)]), 'discount'))
             ->addSelect(new Alias(new Coalesce([new Sum($shippingAmount), new Value(0)]), 'shipping'))
             ->addSelect(new Alias(new Coalesce([new Sum($taxAmount), new Value(0)]), 'tax'))
             ->addSelect(new Alias(new Coalesce([new Sum($taxIncludedAmount), new Value(0)]), 'tax_included'))
-            ->leftJoin(Table::LINEITEMS . ' as li', 'li.id', '=', 'oa.lineItemId')
+            ->join(Table::LINEITEMS . ' as li', 'li.orderId', '=', 'orders.id')
+            ->join(Table::ORDERADJUSTMENTS . ' as oa', 'oa.lineItemId', '=', 'li.id')
             ->leftJoin(Table::VARIANTS . ' as v', 'v.id', '=', 'li.purchasableId')
-            ->whereNotNull('oa.lineItemId')
             ->whereNotNull('v.primaryOwnerId')
             ->whereIn('oa.type', $types)
             ->groupBy('v.primaryOwnerId');

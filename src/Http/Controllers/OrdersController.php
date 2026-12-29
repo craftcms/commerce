@@ -1070,7 +1070,7 @@ JS, []);
         $outstandingBalanceAsCurrency = $order->outstandingBalanceAsCurrency;
 
         $message = '';
-        if (Currency::round($baseCurrencyPaymentAmount) > Currency::round($outstandingBalance)) {
+        if (Currency::round($baseCurrencyPaymentAmount, $baseCurrency) > Currency::round($outstandingBalance, $baseCurrency)) {
             $baseCurrencyPaymentAmount = $outstandingBalance;
             $baseCurrencyPaymentAmountAsCurrency = t('Pay {amount} of {currency} on the order.', ['amount' => $outstandingBalanceAsCurrency, 'currency' => $baseCurrency], category: 'commerce');
             $message = t('Order payment balance is {outstandingBalanceAsCurrency}. This is the maximum value that will be charged.', ['outstandingBalanceAsCurrency' => $outstandingBalanceAsCurrency], category: 'commerce');

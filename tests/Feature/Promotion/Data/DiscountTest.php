@@ -103,3 +103,20 @@ test('hasShippingAddressCondition is true once a rule is added', function() {
 
     expect($discount->hasShippingAddressCondition())->toBeTrue();
 });
+
+test('the percentage off can’t be more than 100%', function(float $percentDiscount, bool $expectedValid) {
+    $discount = new Discount();
+    $discount->percentDiscount = $percentDiscount;
+
+    expect($discount->validate(['percentDiscount']))->toBe($expectedValid);
+
+    if (!$expectedValid) {
+        expect($discount->errors()->get('percentDiscount'))->toBe(['The percentage off can’t be more than 100%.']);
+    }
+})->with([
+    'no discount' => [0, true],
+    '50% off' => [-0.5, true],
+    '100% off' => [-1, true],
+    '100.01% off' => [-1.0001, false],
+    '150% off' => [-1.5, false],
+]);

@@ -34,5 +34,6 @@ class CatalogPricingQueue extends BaseModel
         'storeId' => 'integer',
         'ids' => 'array',
         'reserved' => 'boolean',
+        'reservedUntil' => 'datetime',
     ];
 }

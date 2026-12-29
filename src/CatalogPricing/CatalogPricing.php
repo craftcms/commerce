@@ -176,7 +176,9 @@ class CatalogPricing
         }
 
         try {
-            $this->setQueueProgress($queue, 40, 'Clearing existing catalog prices');
+            // Report progress outside the transaction: progress written inside it would hold a lock on the job's
+            // progress row until it commits, and nobody else could see it before then anyway
+            $this->setQueueProgress($queue, 40, 'Updating catalog prices');
 
             // TRUNCATE is DDL and causes an implicit commit on MySQL/MariaDB, so it runs before the transaction
             // opens. If a caller already has a transaction open, the rows are deleted inside it instead.
@@ -188,7 +190,7 @@ class CatalogPricing
             DB::beginTransaction();
 
             try {
-                $this->insertCatalogPrices($purchasableIds, $isAllPurchasables, $truncate, $catalogPricingRules, $catalogPricing, $chunkSize, $output, $queue);
+                $this->insertCatalogPrices($purchasableIds, $isAllPurchasables, $truncate, $catalogPricingRules, $catalogPricing, $chunkSize, $output);
                 DB::commit();
             } catch (\Throwable $e) {
                 DB::rollBack();
@@ -207,7 +209,7 @@ class CatalogPricing
      * @param CatalogPricingRuleData[]|null $catalogPricingRules
      * @param array<int, array<int, mixed>> $catalogPricing
      */
-    private function insertCatalogPrices(array $purchasableIds, bool $isAllPurchasables, bool $truncated, ?array $catalogPricingRules, array $catalogPricing, int $chunkSize, ?OutputInterface $output, mixed $queue): void
+    private function insertCatalogPrices(array $purchasableIds, bool $isAllPurchasables, bool $truncated, ?array $catalogPricingRules, array $catalogPricing, int $chunkSize, ?OutputInterface $output): void
     {
         if (!$isAllPurchasables || !empty($catalogPricingRules)) {
             foreach (array_chunk($purchasableIds, 1000) as $chunk) {
@@ -226,7 +228,6 @@ class CatalogPricing
         }
 
         if (empty($catalogPricingRules)) {
-            $this->setQueueProgress($queue, 60, 'Copying base prices to catalog pricing');
             $total = count($purchasableIds);
             $baseStateTime = microtime(true);
             $count = 1;
@@ -264,8 +265,6 @@ class CatalogPricing
             $baseExecutionLength = microtime(true) - $baseStateTime;
             $output?->write(PHP_EOL . 'Generated ' . $total . ' base prices in ' . round($baseExecutionLength, 2) . ' seconds' . PHP_EOL);
         }
-
-        $this->setQueueProgress($queue, 80, 'Inserting catalog pricing');
 
         if (!empty($catalogPricing)) {
             $count = 1;
@@ -490,6 +489,16 @@ class CatalogPricing
         return DB::table(Table::CATALOG_PRICING_QUEUE)->where('reserved', false)->exists();
     }
 
+    /**
+     * Returns whether any queue rows are waiting to be reserved, including rows whose job died without releasing them.
+     *
+     * @internal
+     */
+    public function hasPendingCatalogPricingQueueRows(): bool
+    {
+        return $this->wherePendingQueueRow(DB::table(Table::CATALOG_PRICING_QUEUE))->exists();
+    }
+
     public function areCatalogPricingJobsRunning(): bool
     {
         return DB::table(Table::CATALOG_PRICING_QUEUE)->exists();
@@ -497,8 +506,12 @@ class CatalogPricing
 
     /**
      * Reserves one pending queue row for processing.
+     *
+     * A row whose job died without releasing it counts as pending once its reservation expires.
+     *
+     * @param int|null $timeout The calling job's timeout, in seconds. Defaults to {@see CatalogPricingJob}'s.
      */
-    public function reserveCatalogPricingQueueRow(): ?CatalogPricingQueueRecord
+    public function reserveCatalogPricingQueueRow(?int $timeout = null): ?CatalogPricingQueueRecord
     {
         $lock = Cache::lock('catalogpricingqueue', 30);
 
@@ -512,8 +525,9 @@ class CatalogPricing
         }
 
         try {
-            $pendingId = DB::table(Table::CATALOG_PRICING_QUEUE)
-                ->where('reserved', false)
+            $pendingId = $this->wherePendingQueueRow(DB::table(Table::CATALOG_PRICING_QUEUE))
+                // Unreserved rows first: newly queued work shouldn't wait behind rows whose job died
+                ->orderBy('reserved')
                 ->orderBy('id')
                 ->value('id');
 
@@ -521,18 +535,19 @@ class CatalogPricing
                 return null;
             }
 
-            $record = CatalogPricingQueueRecord::where('id', (int)$pendingId)
-                ->where('reserved', false)
-                ->first();
+            // Laravel stops a job once it passes its timeout, so the row is free again after that
+            $timeout ??= $this->defaultJobTimeout();
 
-            if (!$record) {
-                return null;
-            }
+            // Claim the row only if it's still pending, in case another worker claimed it since it was selected
+            // (the lock can expire, or not be shared between servers)
+            $claimed = $this->wherePendingQueueRow(DB::table(Table::CATALOG_PRICING_QUEUE)->where('id', (int)$pendingId))
+                ->update([
+                    'reserved' => true,
+                    'reservedUntil' => Query::prepareDateForDb(now('UTC')->addSeconds($timeout)),
+                    'dateUpdated' => Query::prepareDateForDb(now()),
+                ]);
 
-            $record->reserved = true;
-            $record->save();
-
-            return $record;
+            return $claimed ? CatalogPricingQueueRecord::find((int)$pendingId) : null;
         } finally {
             $lock->release();
         }
@@ -543,8 +558,39 @@ class CatalogPricing
         $record = CatalogPricingQueueRecord::find($id);
         if ($record) {
             $record->reserved = false;
+            $record->reservedUntil = null;
             $record->save();
         }
+    }
+
+    /**
+     * Limits a query to unreserved rows and rows whose job died without releasing them.
+     *
+     * Rows reserved before `reservedUntil` existed count as abandoned once they've been reserved for twice the job's
+     * timeout. Reserving a row updated it, and merges only touch unreserved rows, so their `dateUpdated` is when
+     * they were reserved.
+     *
+     * @see https://github.com/craftcms/commerce/issues/4505
+     */
+    private function wherePendingQueueRow(\Illuminate\Database\Query\Builder $query): \Illuminate\Database\Query\Builder
+    {
+        $now = now('UTC');
+        $legacyCutoff = $now->copy()->subSeconds($this->defaultJobTimeout() * 2);
+
+        return $query->where(fn(\Illuminate\Database\Query\Builder $query) => $query
+            ->where('reserved', false)
+            ->orWhere(fn(\Illuminate\Database\Query\Builder $query) => $query
+                ->where('reserved', true)
+                ->where(fn(\Illuminate\Database\Query\Builder $query) => $query
+                    ->where('reservedUntil', '<', Query::prepareDateForDb($now))
+                    ->orWhere(fn(\Illuminate\Database\Query\Builder $query) => $query
+                        ->whereNull('reservedUntil')
+                        ->where('dateUpdated', '<', Query::prepareDateForDb($legacyCutoff))))));
+    }
+
+    private function defaultJobTimeout(): int
+    {
+        return (new CatalogPricingJob())->timeout;
     }
 
     public function deleteCatalogPricingQueueRowById(int $id): void

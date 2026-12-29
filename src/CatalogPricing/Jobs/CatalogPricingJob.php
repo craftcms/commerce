@@ -33,7 +33,7 @@ class CatalogPricingJob extends Job
         }
 
         // New method of processing catalog pricing via queue table: reserve a pending row and process based on its type and IDs
-        $reservedRecord = $catalogPricingService->reserveCatalogPricingQueueRow();
+        $reservedRecord = $catalogPricingService->reserveCatalogPricingQueueRow($this->timeout);
 
         if ($reservedRecord) {
             $purchasableIds = null;
@@ -52,8 +52,9 @@ class CatalogPricingJob extends Job
             $this->process($reservedRecord->storeId, $purchasableIds, $catalogPricingRuleIds, $reservedRecord->id);
         }
 
-        // Rows queued while this one was processing, or left behind when the lock was busy, need a job of their own
-        if ($catalogPricingService->hasUnreservedCatalogPricingQueueRows()) {
+        // Rows queued while this one was processing, left behind when the lock was busy, or whose job died need a job
+        // of their own. This only runs after a row succeeds, so a row that keeps failing stops at the retry limit.
+        if ($catalogPricingService->hasPendingCatalogPricingQueueRows()) {
             try {
                 dispatch(new self());
             } catch (\Throwable $e) {
@@ -65,26 +66,28 @@ class CatalogPricingJob extends Job
     private function process(?int $storeId, ?array $purchasableIds, ?array $catalogPricingRuleIds, ?int $reservedRowId): void
     {
         $catalogPricingService = app(CatalogPricing::class);
-        // Rules may have changed since this worker last loaded them
-        app(CatalogPricingRules::class)->clearCaches();
-        $catalogPricingRules = null;
 
-        if (!empty($catalogPricingRuleIds)) {
-            $catalogPricingRules = app(CatalogPricingRules::class)
-                ->getAllCatalogPricingRules($storeId)
-                ->whereIn('id', $catalogPricingRuleIds)
-                ->all();
-
-            if (empty($catalogPricingRules)) {
-                if ($reservedRowId) {
-                    $catalogPricingService->deleteCatalogPricingQueueRowById($reservedRowId);
-                }
-
-                return;
-            }
-        }
-
+        // Anything that fails from here on must release the reserved row, so a later job can process it
         try {
+            // Rules may have changed since this worker last loaded them
+            app(CatalogPricingRules::class)->clearCaches();
+            $catalogPricingRules = null;
+
+            if (!empty($catalogPricingRuleIds)) {
+                $catalogPricingRules = app(CatalogPricingRules::class)
+                    ->getAllCatalogPricingRules($storeId)
+                    ->whereIn('id', $catalogPricingRuleIds)
+                    ->all();
+
+                if (empty($catalogPricingRules)) {
+                    if ($reservedRowId) {
+                        $catalogPricingService->deleteCatalogPricingQueueRowById($reservedRowId);
+                    }
+
+                    return;
+                }
+            }
+
             $catalogPricingService->generateCatalogPrices($purchasableIds, $catalogPricingRules, queue: $this);
 
             if ($reservedRowId) {

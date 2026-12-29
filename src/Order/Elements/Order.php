@@ -532,6 +532,11 @@ class Order extends Element implements HasStoreInterface
      */
     private ?string $_savedNumber = null;
 
+    /**
+     * The gateway payment transaction this instance is recording, so a renumbered order can keep the payment.
+     */
+    private ?int $_paymentTransactionId = null;
+
     private ?AddressElement $_shippingAddress = null;
 
     private ?AddressElement $_billingAddress = null;
@@ -1163,6 +1168,30 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
+     * Records a gateway payment transaction that was just saved for the order: updates its paid information for a
+     * successful payment, or marks it as complete for a processing one.
+     *
+     * While it does, a copy of the order whose number another request changed, such as a cart restored at login,
+     * keeps the payment and takes the new number, since the payment has already been taken.
+     *
+     * @internal
+     */
+    public function recordPaymentTransaction(Transaction $transaction): void
+    {
+        $this->_paymentTransactionId = $transaction->id;
+
+        try {
+            if ($transaction->status === TransactionRecord::STATUS_SUCCESS) {
+                $this->updateOrderPaidInformation();
+            } elseif ($transaction->status === TransactionRecord::STATUS_PROCESSING) {
+                $this->markAsComplete();
+            }
+        } finally {
+            $this->_paymentTransactionId = null;
+        }
+    }
+
+    /**
      * Updates the paid status and paid date of the order, and marks as complete if the order is paid or authorized.
      */
     public function updateOrderPaidInformation(): void
@@ -1696,6 +1725,23 @@ class Order extends Element implements HasStoreInterface
     }
 
     /**
+     * Whether this instance is recording a purchase, authorization, or capture of the order that succeeded or is processing.
+     */
+    private function _isRecordingPaymentTransaction(): bool
+    {
+        if ($this->_paymentTransactionId === null) {
+            return false;
+        }
+
+        return DB::table(Table::TRANSACTIONS)
+            ->where('id', $this->_paymentTransactionId)
+            ->where('orderId', $this->id)
+            ->whereIn('type', [TransactionRecord::TYPE_PURCHASE, TransactionRecord::TYPE_AUTHORIZE, TransactionRecord::TYPE_CAPTURE])
+            ->whereIn('status', [TransactionRecord::STATUS_SUCCESS, TransactionRecord::STATUS_PROCESSING])
+            ->exists();
+    }
+
+    /**
      * Whether a different order already has this order's number.
      *
      * Must be a locking read when called inside the save transaction: a plain read would use the transaction's snapshot,
@@ -1732,13 +1778,16 @@ class Order extends Element implements HasStoreInterface
 
             // Saving a copy that still has the old number would put it back, and with it the access of whoever knew it
             if (!$isNew && ($currentNumber = $this->_numberChangedByAnotherRequest()) !== null) {
-                if (!$this->isCompleted) {
+                // Only the instance recording a payment a gateway took or is processing keeps the order. Free orders,
+                // checkout without payment, and other requests' saves have nothing to keep, so they're rejected
+                // rather than learning the new number.
+                if (!$this->_isRecordingPaymentTransaction()) {
                     Log::warning("Refusing to save a stale copy of order $this->number that was renumbered during the save.");
 
                     throw new OrderCompletedException("Order $this->number was renumbered by another request.");
                 }
 
-                // The order is being completed, and its payment may already have been taken, so complete it with the new number
+                // The payment has already been taken or is processing, so keep it with the new number
                 $this->number = $currentNumber;
             }
 

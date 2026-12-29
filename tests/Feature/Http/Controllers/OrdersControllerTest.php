@@ -6,10 +6,12 @@ use CraftCms\Cms\Support\Facades\Sites;
 use CraftCms\Cms\Support\Url;
 use CraftCms\Cms\User\Elements\User;
 use CraftCms\Commerce\Database\Table;
+use CraftCms\Commerce\Helpers\Currency;
 use CraftCms\Commerce\Helpers\Purchasable;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Shipping\Contracts\ShippingMethodInterface;
 use CraftCms\Commerce\Shipping\Events\ShippingMethodsResolving;
+use CraftCms\Commerce\Store\Stores;
 use CraftCms\Commerce\Tests\Support\OrdersFixture;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -214,4 +216,28 @@ it('requires a control panel request for order actions', function() {
 
     get(Url::actionUrl('commerce/orders/customer-search', ['query' => 'test']), ['Accept' => 'application/json'])->assertUnauthorized();
     get(cpActionUrl('commerce/orders/customer-search', ['query' => 'test']), ['Accept' => 'application/json'])->assertOk();
+});
+
+it('caps a payment above the outstanding balance, even when the current store’s currency has fewer decimals', function() {
+    $order = OrdersFixture::seed()->orders['completed-new'];
+    $outstandingBalance = Order::find()->id($order->id)->one()->getOutstandingBalance();
+    $paymentAmount = $outstandingBalance + 0.4;
+
+    // Same store, but with a currency that has no decimals, so both amounts round to the same value in it
+    $currentStore = clone app(Stores::class)->getCurrentStore();
+    $currentStore->setCurrency('JPY');
+    expect(Currency::round($paymentAmount, 'JPY'))->toBe(Currency::round($outstandingBalance, 'JPY'));
+    $stores = Mockery::mock(Stores::class)->makePartial();
+    $stores->shouldReceive('getCurrentStore')->andReturn($currentStore);
+    app()->instance(Stores::class, $stores);
+
+    $response = postJson(cpActionUrl('commerce/orders/payment-amount-data'), [
+        'paymentCurrency' => $order->currency,
+        'paymentAmount' => (string)$paymentAmount,
+        'locale' => 'en-US',
+        'orderId' => $order->id,
+    ])->assertOk();
+
+    expect((float)$response->json('baseCurrencyPaymentAmount'))->toEqualWithDelta($outstandingBalance, 0.00001);
+    expect($response->json('message'))->not->toBeEmpty();
 });

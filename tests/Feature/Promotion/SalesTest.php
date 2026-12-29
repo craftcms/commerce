@@ -7,6 +7,7 @@ use CraftCms\Cms\User\Elements\User;
 use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Promotion\Sales;
+use CraftCms\Commerce\Store\Stores;
 use CraftCms\Commerce\Tests\Support\SalesFixture;
 use Illuminate\Support\Facades\DB;
 
@@ -187,4 +188,19 @@ test('matchPurchasableAndSale only uses an order customer’s groups when the re
     // The member themselves
     $this->actingAs($fixture->customer, 'craft');
     expect($sales->matchPurchasableAndSale($fixture->hctWhite, $sale, $order))->toBeTrue();
+});
+
+test('getSalePriceForPurchasable rounds in the purchasable store’s currency, not the current store’s', function() {
+    $fixture = SalesFixture::seed();
+    $this->actingAs($fixture->customer, 'craft');
+
+    // The purchasable's store uses USD; make the current store use a currency without decimals
+    $purchasableStore = $fixture->radHood->getStore();
+    $currentStore = clone $purchasableStore;
+    $currentStore->setCurrency('JPY');
+    $stores = Mockery::mock(Stores::class)->makePartial();
+    $stores->shouldReceive('getCurrentStore')->andReturn($currentStore);
+    app()->instance(Stores::class, $stores);
+
+    expect(app(Sales::class)->getSalePriceForPurchasable($fixture->radHood))->toBe(111.59);
 });

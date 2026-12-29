@@ -35,6 +35,21 @@ function emailChallengeFormValues(string $html): array
     return $values;
 }
 
+/**
+ * Asserts that the last email's link is HTML-encoded once in its HTML part, not twice (`&amp;amp;`).
+ *
+ * @param string $query The start of the link's query string, decoded
+ */
+function assertLastEmailLinkEncodedOnce(string $query): void
+{
+    /** @var Symfony\Component\Mime\Email $email */
+    $email = app('mailer')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
+
+    expect($email->getTextBody())->toContain($query);
+    expect($email->getHtmlBody())->toContain(htmlspecialchars($query));
+    expect($email->getHtmlBody())->not->toContain('&amp;amp;');
+}
+
 test('the PDF download challenge form sends a new download link', function() {
     $pdf = new Pdf([
         'storeId' => $this->order->storeId,
@@ -57,6 +72,8 @@ test('the PDF download challenge form sends a new download link', function() {
 
     post(Url::actionUrl('commerce/downloads/pdf-challenge'), $values)
         ->assertRedirect(Url::actionUrl('commerce/downloads/pdf-sent', ['hash' => $values['orderNumberHash']]));
+
+    assertLastEmailLinkEncodedOnce('number=' . $this->order->number . '&');
 });
 
 test('the cart recovery challenge form sends a cart recovery link', function() {
@@ -75,6 +92,8 @@ test('the cart recovery challenge form sends a cart recovery link', function() {
 
     post(Url::actionUrl('commerce/cart/cart-challenge'), $values)
         ->assertRedirect(Url::actionUrl('commerce/cart/cart-sent', ['hash' => $values['cartNumberHash']]));
+
+    assertLastEmailLinkEncodedOnce('number=' . $cart->number . '&');
 });
 
 test('the challenge pages show the control panel logo and any error', function() {

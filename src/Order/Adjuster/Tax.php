@@ -186,7 +186,8 @@ class Tax implements AdjusterInterface, RemovesIncludedTaxInterface
         foreach ($this->_order->getLineItems() as $item) {
             if ($item->taxCategoryId == $taxRate->taxCategoryId && $item->getIsTaxable()) {
                 if ($taxRate->taxable == TaxRateRecord::TAXABLE_PURCHASABLE) {
-                    $purchasableAmount = $this->_getTeller()->subtract(
+                    // salePrice + (discount / qty), since discount amounts are negative
+                    $purchasableAmount = $this->_getTeller()->add(
                         $item->salePrice,
                         $this->_getTeller()->divide(
                             $item->getDiscount(),

@@ -6,6 +6,7 @@ use CraftCms\Cms\Address\Conditions\CountryConditionRule;
 use CraftCms\Cms\Address\Elements\Address;
 use CraftCms\Commerce\Address\Conditions\ZoneAddressCondition;
 use CraftCms\Commerce\Order\Adjuster\Tax;
+use CraftCms\Commerce\Order\Data\OrderAdjustment;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Order\LineItem\Data\LineItem;
 use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
@@ -536,3 +537,35 @@ test('tax adjustments', function(array $addressData, array $lineItemData, array 
         ],
     ],
 ]);
+
+test('purchasable taxes are charged on the discounted unit price', function() {
+    $order = new Order();
+    $address = new Address();
+    $address->countryCode = 'GB';
+    $order->setShippingAddress($address);
+
+    $lineItem = new LineItem();
+    $lineItem->qty = 2;
+    $lineItem->setPrice(100);
+    $lineItem->taxCategoryId = 1;
+    $order->setLineItems([$lineItem]);
+
+    // The discount adjuster runs first, and its amounts are negative: €20 off the line, or €90 per unit
+    $discount = new OrderAdjustment();
+    $discount->type = 'discount';
+    $discount->amount = -20;
+    $discount->setLineItem($lineItem);
+    $order->setAdjustments([$discount]);
+
+    $taxAdjuster = Mockery::mock(Tax::class)->makePartial();
+    $taxAdjuster->shouldAllowMockingProtectedMethods();
+    $taxAdjuster->shouldReceive('getTaxRates')->andReturn(collect([taxRate([
+        'name' => 'UK', 'code' => 'VAT', 'taxCategoryId' => 1, 'rate' => 0.2,
+        'include' => false, 'taxable' => 'purchasable',
+    ])]));
+
+    $adjustments = $taxAdjuster->adjust($order);
+
+    expect($adjustments)->toHaveCount(1);
+    expect(round($adjustments[0]->amount, 2))->toEqual(36.0);
+});

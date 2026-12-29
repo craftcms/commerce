@@ -236,7 +236,7 @@ class Sales
             $salePrice = 0;
         }
 
-        return Currency::round($salePrice);
+        return Currency::round($salePrice, $purchasable->getStore()->getCurrency());
     }
 
     /**

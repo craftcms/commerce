@@ -129,6 +129,7 @@ class Install extends Migration
             $table->enum('type', [CatalogPricingQueue::TYPE_PURCHASABLE, CatalogPricingQueue::TYPE_RULE]);
             $table->mediumText('ids')->nullable();
             $table->boolean('reserved')->default(false);
+            $table->dateTime('reservedUntil')->nullable();
             $table->dateTime('dateCreated');
             $table->dateTime('dateUpdated');
             $table->char('uid', 36)->default('0');

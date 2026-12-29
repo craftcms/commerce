@@ -9,6 +9,7 @@ use CraftCms\Commerce\Order\LineItem\Data\LineItem;
 use CraftCms\Commerce\Promotion\Data\Discount as DiscountModel;
 use CraftCms\Commerce\Promotion\Discounts;
 use CraftCms\Commerce\Promotion\Events\DiscountAdjustmentsCreated;
+use CraftCms\Commerce\Promotion\Models\Discount as DiscountRecord;
 use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 use Illuminate\Support\Facades\Event;
 
@@ -305,4 +306,76 @@ test('a per-item discount takes out included tax once per line, so small amounts
 
     // 100 × €0.03 = €3 entered, which is €2.48 without 21% tax. Netting each €0.03 first rounds it to €0.02, or €2.
     expect($order->getTotalDiscount())->toEqual(-2.48);
+});
+
+/**
+ * Makes the discounts service return a discount for each item in `$discountsData`, taking a percentage off
+ * the original price by default.
+ */
+function mockOriginalPriceDiscounts(array $discountsData, ?Closure $matchLineItem = null): void
+{
+    $discounts = [];
+    foreach ($discountsData as $discountData) {
+        $discount = new DiscountModel();
+        $discount->name = 'Original price';
+        $discount->description = 'Original price discount';
+        $discount->allPurchasables = true;
+        $discount->allEntries = true;
+        $discount->stopProcessing = false;
+        $discount->percentageOffSubject = DiscountRecord::TYPE_ORIGINAL_SALEPRICE;
+
+        foreach ($discountData as $prop => $value) {
+            $discount->{$prop} = $value;
+        }
+
+        $discounts[] = $discount;
+    }
+
+    $mock = Mockery::mock(Discounts::class)->makePartial();
+    $mock->shouldReceive('getAllActiveDiscounts')->andReturn($discounts);
+    $mock->shouldReceive('matchOrder')->andReturn(true);
+    $mock->shouldReceive('matchLineItem')->andReturnUsing($matchLineItem ?? fn() => true);
+    app()->instance(Discounts::class, $mock);
+}
+
+test('original price discounts stop at zero', function(array $discountsData, float $expectedTotalDiscount, float $expectedLineItemTotal) {
+    mockOriginalPriceDiscounts($discountsData);
+
+    $order = new Order();
+    $lineItem = discountLineItem(price: 100, qty: 2, isPromotable: true);
+    $order->setLineItems([$lineItem]);
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    expect($order->getTotalDiscount())->toEqual($expectedTotalDiscount);
+    expect($lineItem->getTotal())->toEqual($expectedLineItemTotal);
+})->with([
+    'two percentages' => [[['percentDiscount' => -0.6], ['percentDiscount' => -0.5]], -200, 0],
+    'per item amount and percentage' => [[['perItemDiscount' => -60, 'percentDiscount' => -0.5]], -200, 0],
+    'percentages that add up to exactly 100%' => [[['percentDiscount' => -0.5], ['percentDiscount' => -0.5]], -200, 0],
+    'percentages under 100%' => [[['percentDiscount' => -0.3], ['percentDiscount' => -0.5]], -160, 40],
+    'per item amount after the line item is free' => [[['percentDiscount' => -0.6], ['percentDiscount' => -0.5], ['perItemDiscount' => -10]], -200, 0],
+    'discounted price percentage after the line item is free' => [[
+        ['percentDiscount' => -0.6],
+        ['percentDiscount' => -0.5],
+        ['percentDiscount' => -0.5, 'percentageOffSubject' => DiscountRecord::TYPE_DISCOUNTED_SALEPRICE],
+    ], -200, 0],
+]);
+
+test('a line item’s extra original price discount doesn’t come off the rest of the order', function() {
+    $discountedLineItem = discountLineItem(price: 100, qty: 2, isPromotable: true);
+    $otherLineItem = discountLineItem(price: 50, qty: 1, isPromotable: true);
+
+    mockOriginalPriceDiscounts(
+        [['percentDiscount' => -0.6], ['percentDiscount' => -0.5]],
+        fn(LineItem $lineItem) => $lineItem === $discountedLineItem,
+    );
+
+    $order = new Order();
+    $order->setLineItems([$discountedLineItem, $otherLineItem]);
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    expect($discountedLineItem->getTotal())->toEqual(0.0);
+    expect($otherLineItem->getTotal())->toEqual(50.0);
+    expect($order->getTotalDiscount())->toEqual(-200.0);
+    expect($order->getTotalPrice())->toEqual(50.0);
 });

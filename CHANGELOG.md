@@ -1,5 +1,21 @@
 # Release Notes for Craft Commerce
 
+## Unreleased
+
+- Fixed a bug where refund amounts were rounded in the order’s currency rather than the payment currency.
+- Fixed a bug where refunding an amount smaller than the payment currency’s smallest unit refunded the full remaining amount.
+- Fixed a bug where an order could be fulfilled beyond a line item’s committed quantity.
+- Fixed a bug where catalog pricing rules that require the customer to be logged in didn’t apply to prices fetched before the customer logged in during the same request.
+- Fixed a bug where a cart restored at login could get its previous number back.
+- Fixed a bug where sale prices were rounded using the current store’s currency instead of the purchasable’s store currency. ([#4503](https://github.com/craftcms/commerce/pull/4503))
+- Fixed a bug where control panel payments weren’t capped at the order’s outstanding balance if the current store’s currency had fewer decimals than the order’s currency. ([#4503](https://github.com/craftcms/commerce/pull/4503))
+- Fixed a bug where links in the HTML versions of the PDF download and cart recovery emails were double-encoded. ([#4506](https://github.com/craftcms/commerce/issues/4506), [#4531](https://github.com/craftcms/commerce/pull/4531))
+- Fixed a bug where some catalog prices could stop updating after a queue job failed. ([#4505](https://github.com/craftcms/commerce/issues/4505))
+- Fixed a bug where the Top Products widget’s revenue could include adjustments from carts and orders outside the widget’s date range, store, or order statuses when some revenue options were deselected. ([#4536](https://github.com/craftcms/commerce/pull/4536))
+- Fixed a bug where discounts that take a percentage off the original price could discount line items below zero. ([#4535](https://github.com/craftcms/commerce/pull/4535))
+- Fixed a bug where discounts could be saved with more than 100% off. ([#4535](https://github.com/craftcms/commerce/pull/4535))
+- Fixed a bug where tax rates with a “Unit price (minus discounts)” taxable subject were adding line item discounts to the taxable amount instead of subtracting them. ([#4534](https://github.com/craftcms/commerce/pull/4534))
+
 ## 5.7.11 - 2026-12-16
 
 - Commerce no longer requires `iio/libmergepdf`, and uses `setasign/fpdf` instead. ([#4519](https://github.com/craftcms/commerce/pull/4519))

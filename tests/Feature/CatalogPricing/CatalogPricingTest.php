@@ -19,6 +19,7 @@ use CraftCms\Commerce\Purchasable\Conditions\PurchasableTypeConditionRule;
 use CraftCms\Commerce\Purchasable\Conditions\SkuConditionRule;
 use CraftCms\Commerce\Purchasable\Purchasables;
 use CraftCms\Commerce\Tests\Support\CatalogPricingFixture;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -418,6 +419,55 @@ test('a job for partially deleted rules regenerates the remaining rules', functi
         ->and(countRulePrices($untouchedRule->id))->toBe($untouchedRulePriceCount)
         ->and(countRulePrices($deletedRule->id))->toBe(0)
         ->and(CatalogPricingQueueRecord::query()->count())->toBe(0);
+});
+
+/**
+ * @see https://github.com/craftcms/commerce/issues/4505
+ */
+test('a failed job rolls back its prices, releases its queue row, and reports progress outside its transaction', function() {
+    $fixture = CatalogPricingFixture::seed();
+    app(CatalogPricing::class)->generateCatalogPrices();
+
+    Queue::fake();
+    CatalogPricingQueueRecord::query()->delete();
+    $catalogPriceCount = DB::table(Table::CATALOG_PRICING)->count();
+    expect($catalogPriceCount)->toBeGreaterThan(0);
+
+    app(CatalogPricing::class)->createCatalogPricingJob(['purchasableIds' => [$fixture->hctWhite->id]]);
+
+    // Record the transaction level whenever the job reports progress
+    $job = new class() extends CatalogPricingJob {
+        public array $transactionLevels = [];
+
+        public function setProgress(int $progress, ?string $label = null): void
+        {
+            $this->transactionLevels[] = DB::transactionLevel();
+        }
+    };
+
+    // Fail after the job has deleted the purchasable's prices
+    $failed = false;
+    DB::listen(function(QueryExecuted $query) use (&$failed) {
+        if (!$failed && preg_match('/^insert into "?' . Table::CATALOG_PRICING . '"? /i', $query->sql)) {
+            $failed = true;
+            throw new RuntimeException('Insert failed.');
+        }
+    });
+
+    $transactionLevel = DB::transactionLevel();
+    expect(fn() => $job->handle())->toThrow(RuntimeException::class, 'Insert failed.');
+
+    // Roll back a leaked transaction before asserting, so a regression fails instead of hanging on its locks
+    $leakedLevel = DB::transactionLevel();
+    while (DB::transactionLevel() > $transactionLevel) {
+        DB::rollBack();
+    }
+
+    expect($leakedLevel)->toBe($transactionLevel, 'The job left a transaction open')
+        ->and($job->transactionLevels)->not->toBeEmpty()
+        ->and(array_values(array_unique($job->transactionLevels)))->toBe([$transactionLevel], 'The job reported progress inside its transaction')
+        ->and(DB::table(Table::CATALOG_PRICING)->count())->toBe($catalogPriceCount)
+        ->and(CatalogPricingQueueRecord::where('reserved', true)->count())->toBe(0);
 });
 
 /**

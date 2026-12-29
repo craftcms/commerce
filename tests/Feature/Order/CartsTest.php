@@ -2,14 +2,21 @@
 
 declare(strict_types=1);
 
+use CraftCms\Cms\Element\Events\ElementSaved;
 use CraftCms\Cms\Support\Facades\Elements;
+use CraftCms\Commerce\Database\Table;
 use CraftCms\Commerce\Order\Carts;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Order\Exceptions\OrderCompletedException;
+use CraftCms\Commerce\Payment\Data\Transaction;
+use CraftCms\Commerce\Payment\Models\Transaction as TransactionRecord;
+use CraftCms\Commerce\Payment\Transactions;
 use CraftCms\Commerce\Store\Stores;
 use CraftCms\Commerce\Tests\Support\CartsFixture;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Facade;
 
 /**
@@ -256,7 +263,7 @@ test('restoring a previous cart at login gives it a new number', function() {
         ->and($carts->getCart()->id)->toBe($previousCart->id);
 });
 
-test('a copy of a restored cart loaded before login can’t put its old number back', function(bool $complete) {
+test('a copy of a restored cart loaded before login can’t put its old number back', function(string $action) {
     $fixture = CartsFixture::seed();
     $carts = app(Carts::class);
 
@@ -274,14 +281,74 @@ test('a copy of a restored cart loaded before login can’t put its old number b
     $carts->restorePreviousCartForCurrentUser();
     $newNumber = $carts->getCart()->number;
 
-    if ($complete) {
-        // A checkout that may already have taken payment completes with the new number
-        expect($guestCopy->markAsComplete())->toBeTrue()
-            ->and($guestCopy->number)->toBe($newNumber);
+    if (in_array($action, ['pay', 'processing', 'renumbered before completion'], true)) {
+        if ($action === 'renumbered before completion') {
+            // Another login renumbers the cart again after the payment is saved, before the order is completed
+            $renumbered = false;
+            Event::listen(ElementSaved::class, function(ElementSaved $event) use ($guestCopy, $carts, &$renumbered, &$newNumber) {
+                if ($renumbered || $event->element !== $guestCopy) {
+                    return;
+                }
+
+                $renumbered = true;
+                $newNumber = $carts->generateCartNumber();
+                DB::table(Table::ORDERS)->where('id', $guestCopy->id)->update(['number' => $newNumber]);
+            });
+        }
+
+        // A gateway response saves the transaction, which records the payment or completes the order
+        $transaction = new Transaction([
+            'orderId' => $previousCart->id,
+            'type' => TransactionRecord::TYPE_PURCHASE,
+            'status' => $action === 'processing' ? TransactionRecord::STATUS_PROCESSING : TransactionRecord::STATUS_SUCCESS,
+            'amount' => 10,
+            'paymentAmount' => 10,
+            'paymentRate' => 1,
+        ]);
+        $transaction->setOrder($guestCopy);
+
+        expect(app(Transactions::class)->saveTransaction($transaction, false))->toBeTrue()
+            ->and($guestCopy->number)->toBe($newNumber)
+            ->and(Order::find()->id($previousCart->id)->status(null)->one()->isCompleted)->toBeTrue();
+
+        if ($action === 'renumbered before completion') {
+            expect($renumbered)->toBeTrue();
+        }
     } else {
-        expect(fn() => Elements::saveElement($guestCopy, false))->toThrow(OrderCompletedException::class);
+        if (in_array($action, ['save after another payment', 'free after another payment'], true)) {
+            // Another request recorded a payment and hasn't completed the order yet
+            $record = new TransactionRecord();
+            $record->orderId = $previousCart->id;
+            $record->hash = md5(uniqid('', true));
+            $record->type = TransactionRecord::TYPE_PURCHASE;
+            $record->status = TransactionRecord::STATUS_SUCCESS;
+            $record->amount = 10;
+            $record->paymentAmount = 10;
+            $record->paymentRate = 1;
+            $record->currency = 'USD';
+            $record->paymentCurrency = 'USD';
+            $record->save();
+        }
+
+        // Stale saves without a payment to keep are rejected, including checkout without payment, free orders,
+        // and other requests' saves
+        expect(fn() => match ($action) {
+            'complete' => $guestCopy->markAsComplete(),
+            'free', 'free after another payment' => $guestCopy->updateOrderPaidInformation(),
+            'save', 'save after another payment' => Elements::saveElement($guestCopy, false),
+        })->toThrow(OrderCompletedException::class)
+            ->and(Order::find()->id($previousCart->id)->status(null)->one()->isCompleted)->toBeFalse();
     }
 
     expect(Order::find()->number($oldNumber)->status(null)->exists())->toBeFalse()
         ->and(Order::find()->id($previousCart->id)->status(null)->one()->number)->toBe($newNumber);
-})->with(['saving' => [false], 'completing' => [true]]);
+})->with([
+    'saving' => ['save'],
+    'completing without payment' => ['complete'],
+    'a free order' => ['free'],
+    'saving after another request recorded a payment' => ['save after another payment'],
+    'a free order after another request recorded a payment' => ['free after another payment'],
+    'renumbered again before completion' => ['renumbered before completion'],
+    'a successful payment' => ['pay'],
+    'a processing payment' => ['processing'],
+]);

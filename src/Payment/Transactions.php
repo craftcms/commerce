@@ -357,13 +357,7 @@ class Transactions
         $record->save();
         $model->id = $record->id;
 
-        if ($model->status === TransactionRecord::STATUS_SUCCESS) {
-            $model->getOrder()->updateOrderPaidInformation();
-        }
-
-        if ($model->status === TransactionRecord::STATUS_PROCESSING) {
-            $model->getOrder()->markAsComplete();
-        }
+        $model->getOrder()->recordPaymentTransaction($model);
 
         $model->getOrder()->setTransactions(null); // clear the local cache of transactions from the order.
 
