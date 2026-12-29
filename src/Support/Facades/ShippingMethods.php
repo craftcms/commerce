@@ -11,6 +11,7 @@ use Override;
  * @method static \Illuminate\Support\Collection getAllShippingMethods(int|null $storeId = null)
  * @method static \CraftCms\Commerce\Shipping\Data\ShippingMethod|null getShippingMethodByHandle(string $handle, int|null $storeId = null)
  * @method static \CraftCms\Commerce\Shipping\Data\ShippingMethod|null getShippingMethodById(int $id, int|null $storeId = null)
+ * @method static float getPriceForOrder(\CraftCms\Commerce\Shipping\Contracts\ShippingMethodInterface $method, \CraftCms\Commerce\Order\Elements\Order $order)
  * @method static array getMatchingShippingMethods(\CraftCms\Commerce\Order\Elements\Order $order)
  * @method static array getSerializedOrderForMatchingRules(\CraftCms\Commerce\Order\Elements\Order $order)
  * @method static \CraftCms\Commerce\Shipping\Contracts\ShippingRuleInterface|null getMatchingShippingRule(\CraftCms\Commerce\Order\Elements\Order $order, \CraftCms\Commerce\Shipping\Contracts\ShippingMethodInterface $method)
