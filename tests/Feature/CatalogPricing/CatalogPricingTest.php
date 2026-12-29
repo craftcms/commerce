@@ -448,7 +448,7 @@ test('a failed job rolls back its prices, releases its queue row, and reports pr
     // Fail after the job has deleted the purchasable's prices
     $failed = false;
     DB::listen(function(QueryExecuted $query) use (&$failed) {
-        if (!$failed && preg_match('/^insert into "?' . Table::CATALOG_PRICING . '"? /i', $query->sql)) {
+        if (!$failed && preg_match('/^insert into ["`]?' . preg_quote(DB::getTablePrefix() . Table::CATALOG_PRICING, '/') . '["`]? /i', $query->sql)) {
             $failed = true;
             throw new RuntimeException('Insert failed.');
         }
