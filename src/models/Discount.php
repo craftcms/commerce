@@ -613,6 +613,8 @@ class Discount extends Model implements HasStoreInterface
                     'percentDiscount',
                 ], 'number', 'skipOnEmpty' => false,
             ],
+            // Percentages are stored as negative fractions, so -1 is 100% off.
+            [['percentDiscount'], 'number', 'min' => -1, 'tooSmall' => Craft::t('commerce', 'The percentage off can’t be more than 100%.')],
             [['coupons'], CouponsValidator::class, 'skipOnEmpty' => true],
             [['couponFormat'], 'string', 'length' => [1, 20]],
             [

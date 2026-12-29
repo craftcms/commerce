@@ -52,6 +52,35 @@ class DiscountTest extends Unit
     }
 
     /**
+     * @dataProvider percentDiscountValidationDataProvider
+     */
+    public function testPercentDiscountCantBeMoreThan100Percent(float $percentDiscount, bool $expectedValid): void
+    {
+        $discount = new Discount();
+        $discount->percentDiscount = $percentDiscount;
+
+        self::assertSame($expectedValid, $discount->validate(['percentDiscount']));
+
+        if (!$expectedValid) {
+            self::assertSame(['The percentage off can’t be more than 100%.'], $discount->getErrors('percentDiscount'));
+        }
+    }
+
+    /**
+     * @return array
+     */
+    public function percentDiscountValidationDataProvider(): array
+    {
+        return [
+            'no discount' => [0, true],
+            '50% off' => [-0.5, true],
+            '100% off' => [-1, true],
+            '100.01% off' => [-1.0001, false],
+            '150% off' => [-1.5, false],
+        ];
+    }
+
+    /**
      * @param ElementConditionInterface|array|string $condition
      * @param bool $expected
      * @return void
