@@ -276,7 +276,7 @@ class Discount extends Component implements AdjusterInterface
 
                 if ($unitPrice > 0) {
                     if ($discount->percentageOffSubject == DiscountRecord::TYPE_ORIGINAL_SALEPRICE) {
-                        $discountedUnitPrice = (float)$teller->add($unitPrice, $discountAmountPerItemPreDiscounts);
+                        $discountedUnitPrice = max((float)$teller->add($unitPrice, $discountAmountPerItemPreDiscounts), 0);
                     } else {
                         $discountedUnitPrice = (float)$teller->add(
                             $unitPrice,
