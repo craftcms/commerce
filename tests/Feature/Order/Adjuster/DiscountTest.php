@@ -290,3 +290,19 @@ test('an order-level discount a DiscountAdjustmentsCreated listener adds is spre
     // The €12.10 base discount is €10 net, and the listener's €10 stays €10.
     expect($lineItem->getTotal())->toEqual(80.0);
 });
+
+test('a per-item discount takes out included tax once per line, so small amounts keep their value', function() {
+    $discount = orderLevelDiscount(0);
+    $discount->perItemDiscount = -0.03;
+    mockActiveDiscount($discount);
+    app(Discounts::class)->shouldReceive('matchLineItem')->andReturn(true);
+
+    $order = new Order();
+    $order->setLineItems([discountLineItem(price: 12.99, qty: 100, isPromotable: true)]);
+    removeIncludedTaxFromAllItems($order, 0.21);
+
+    $order->setAdjustments(app(Discount::class)->adjust($order));
+
+    // 100 × €0.03 = €3 entered, which is €2.48 without 21% tax. Netting each €0.03 first rounds it to €0.02, or €2.
+    expect($order->getTotalDiscount())->toEqual(-2.48);
+});

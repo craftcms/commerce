@@ -247,10 +247,14 @@ class Discount implements AdjusterInterface
                 $adjustment->setLineItem($item);
                 $discountAmountPerItemPreDiscounts = 0;
                 // Flat amounts are entered in the same terms as prices, so take out the included tax the price had removed.
-                $amountPerItem = IncludedTaxRemoval::remove(
-                    Currency::round($discount->perItemDiscount, $this->_order->currency),
-                    $this->_order->getIncludedTaxRemoval()->priceRate($item),
-                    $teller,
+                // Rounding each unit's net amount loses value on small amounts, so the line's net amount is also worked
+                // out once, and the difference is added to the adjustment.
+                $rate = $this->_order->getIncludedTaxRemoval()->priceRate($item);
+                $enteredAmountPerItem = Currency::round($discount->perItemDiscount, $this->_order->currency);
+                $amountPerItem = IncludedTaxRemoval::remove($enteredAmountPerItem, $rate, $teller);
+                $perItemRoundingDifference = (float)$teller->subtract(
+                    IncludedTaxRemoval::remove((float)$teller->multiply($enteredAmountPerItem, $item->qty), $rate, $teller),
+                    $teller->multiply($amountPerItem, $item->qty),
                 );
 
                 if ($discount->percentageOffSubject == DiscountRecord::TYPE_ORIGINAL_SALEPRICE) {
@@ -276,7 +280,8 @@ class Discount implements AdjusterInterface
                     $discountedSubtotal = (float)$teller->multiply($discountedUnitPrice, $item->qty);
                     $amountOfPercentDiscount = (float)$teller->subtract($discountedSubtotal, $lineItemSubtotal);
                     $this->_discountUnitPricesByLineItem[$lineItemHashId] = $discountedUnitPrice;
-                    $adjustment->amount = $amountOfPercentDiscount; //Adding already rounded
+                    // The rounding difference never takes more than the line's subtotal off.
+                    $adjustment->amount = max((float)$teller->add($amountOfPercentDiscount, $perItemRoundingDifference), -$lineItemSubtotal);
                 } else {
                     $adjustment->amount = -$lineItemSubtotal;
                     $this->_discountUnitPricesByLineItem[$lineItemHashId] = 0;
