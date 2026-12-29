@@ -1064,17 +1064,25 @@
 - Removed `craft\commerce\records\TaxZone`. `CraftCms\Commerce\Tax\Records\TaxZone` should be used instead.
 - Removed `craft\commerce\records\TaxRate`. `CraftCms\Commerce\Tax\Records\TaxRate` should be used instead.
 - Removed `craft\commerce\records\TaxCategory`. `CraftCms\Commerce\Tax\Records\TaxCategory` should be used instead.
-- Included tax that doesn't apply to an order, such as home-country VAT on an export order or VAT for a customer with a valid tax ID, is now taken out of line item sale prices before any adjuster runs, instead of being added as a "{rate} Removed" discount adjustment. Order discount totals no longer include it. ([#4522](https://github.com/craftcms/commerce/issues/4522))
-- When included tax is taken out of an order's prices, flat discount amounts and shipping costs have the same tax taken out, so order totals match Commerce 5. Shipping method prices shown to customers match what the order is charged.
-- Carts now choose a default shipping method after included tax is taken out of their prices.
-- Price change notices and “ignore promotions” discount matching now use line item prices with included tax taken out.
-- Carts' existing “{rate} Removed” discount adjustments are deleted when updating. Completed orders keep theirs.
+- Included tax that doesn't apply to an order, such as home-country VAT on an export order or VAT for a customer with a valid tax ID, is now taken out of line item sale prices before any adjuster runs, instead of being added as a "{rate} Removed" discount adjustment. ([#4522](https://github.com/craftcms/commerce/issues/4522)) This only affects stores with an included tax rate that has "Adjust price when included rate is disqualified" or "Remove the included tax when a valid organization tax ID is present" turned on. Order totals match Commerce 5, except:
+  - Line item sale prices, subtotals, and the order's item subtotal show the net price on affected orders, such as €100 instead of €121, and the "{rate} Removed" discount row is gone.
+  - Order discount totals, the "Total discount" order condition, discount reports, and the Top Products discount column no longer include removed tax.
+  - Discount conditions, shipping rule conditions, and free shipping thresholds on item subtotal or total see net amounts, so some affected orders stop or start qualifying for a discount or shipping method.
+  - Carts choose a default shipping method after included tax is taken out of their prices, so an affected cart can get a different method.
+  - Shipping method prices shown to customers are net when the removed tax covers shipping, and match what the order is charged.
+  - Totals can differ from Commerce 5 by a cent, because removed tax is rounded per unit.
+  - Price change notices and "ignore promotions" discount matching use net prices.
+- Flat discount amounts, order-level discounts, and shipping costs on affected orders have the same included tax taken out as the prices, so they're worth the same as in Commerce 5.
+- Carts' existing "{rate} Removed" discount adjustments are deleted when updating. Completed orders keep theirs, so reports that span the upgrade include both.
+- `CraftCms\Commerce\Order\LineItem\Data\LineItem::getSalePrice()`, `getSubtotal()`, and `CraftCms\Commerce\Order\Elements\Order::getItemSubtotal()` now return net amounts on affected orders. `getPrice()` and `getPromotionalPrice()` still return the prices as entered, so code that compares the sale price with the price sees a difference.
+- Custom adjusters now see net prices on affected orders. Flat amounts they add aren't converted.
+- Shipping methods without a shipping rule have the order's removed shipping tax taken out of their price and charge.
+- Tax engines don't take included tax out of prices unless their adjuster implements `CraftCms\Commerce\Order\Adjuster\Contracts\RemovesIncludedTaxInterface`.
 - Added `CraftCms\Commerce\Shipping\ShippingMethods::getPriceForOrder()`.
 - Added `CraftCms\Commerce\Tax\Data\IncludedTaxRemoval`.
 - Added `CraftCms\Commerce\Order\Adjuster\Contracts\RemovesIncludedTaxInterface`. `Order::recalculate()` calls adjusters that implement it before any adjuster's `adjust()`.
 - Added `CraftCms\Commerce\Order\Elements\Order::getIncludedTaxRemoval()` and `setIncludedTaxRemoval()`.
 - Added `CraftCms\Commerce\Order\LineItem\Data\LineItem::getIncludedTaxRemoved()`, `setIncludedTaxRemoved()`, `removeIncludedTax()`, and `getIncludedTaxRemovedAsCurrency()`.
-- `CraftCms\Commerce\Order\LineItem\Data\LineItem::getSalePrice()` now returns the price minus any included tax removed from it. `getPrice()` and `getPromotionalPrice()` still return the prices as entered.
 
 #### Controllers
 
