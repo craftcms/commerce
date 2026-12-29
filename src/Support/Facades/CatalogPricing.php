@@ -18,7 +18,6 @@ use Override;
  * @method static void flushBufferedCatalogPricingIds()
  * @method static bool hasUnreservedCatalogPricingQueueRows()
  * @method static bool areCatalogPricingJobsRunning()
- * @method static bool hasPendingCatalogPricingQueueRows()
  * @method static \CraftCms\Commerce\CatalogPricing\Models\CatalogPricingQueue|null reserveCatalogPricingQueueRow(int|null $timeout = null)
  * @method static void releaseCatalogPricingQueueRowById(int $id)
  * @method static void deleteCatalogPricingQueueRowById(int $id)
