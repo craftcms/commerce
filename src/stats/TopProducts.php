@@ -201,16 +201,17 @@ class TopProducts extends Stat
                 $select .= '+ [[adjustments.discount]]';
             }
 
+            // The subtotal already has included tax in it, but not separate tax or shipping.
             if (!in_array(self::REVENUE_OPTION_TAX_INCLUDED, $this->revenueOptions, true)) {
                 $select .= '- [[adjustments.tax_included]]';
             }
 
-            if (!in_array(self::REVENUE_OPTION_TAX, $this->revenueOptions, true)) {
-                $select .= '- [[adjustments.tax]]';
+            if (in_array(self::REVENUE_OPTION_TAX, $this->revenueOptions, true)) {
+                $select .= '+ [[adjustments.tax]]';
             }
 
-            if (!in_array(self::REVENUE_OPTION_SHIPPING, $this->revenueOptions, true)) {
-                $select .= '- [[adjustments.shipping]]';
+            if (in_array(self::REVENUE_OPTION_SHIPPING, $this->revenueOptions, true)) {
+                $select .= '+ [[adjustments.shipping]]';
             }
         }
 
@@ -226,12 +227,6 @@ class TopProducts extends Stat
      */
     protected function createAdjustmentsSubQuery(): Query
     {
-        $types = [];
-        foreach ($this->revenueOptions as $revenueOption) {
-            $types[] = str_starts_with($revenueOption, 'tax') ? 'tax' : $revenueOption;
-        }
-        $types = array_unique($types);
-
         /** @var Query $query */
         $query = $this->_createStatQuery();
 
@@ -247,7 +242,7 @@ class TopProducts extends Stat
             ->innerJoin(Table::ORDERADJUSTMENTS . ' oa', '[[oa.lineItemId]] = [[li.id]]')
             ->leftJoin(Table::VARIANTS . ' v', '[[v.id]] = [[li.purchasableId]]')
             ->andWhere(['not', ['[[v.primaryOwnerId]]' => null]])
-            ->andWhere(['[[oa.type]]' => $types])
+            ->andWhere(['[[oa.type]]' => ['discount', 'shipping', 'tax']])
             ->groupBy('[[v.primaryOwnerId]]');
     }
 
@@ -288,11 +283,11 @@ class TopProducts extends Stat
                 $groupBy .= ', [[adjustments.tax_included]]';
             }
 
-            if (!in_array(self::REVENUE_OPTION_TAX, $this->revenueOptions, true)) {
+            if (in_array(self::REVENUE_OPTION_TAX, $this->revenueOptions, true)) {
                 $groupBy .= ', [[adjustments.tax]]';
             }
 
-            if (!in_array(self::REVENUE_OPTION_SHIPPING, $this->revenueOptions, true)) {
+            if (in_array(self::REVENUE_OPTION_SHIPPING, $this->revenueOptions, true)) {
                 $groupBy .= ', [[adjustments.shipping]]';
             }
         }
