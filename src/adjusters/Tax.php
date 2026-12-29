@@ -204,11 +204,11 @@ class Tax extends Component implements AdjusterInterface
                 foreach ($this->_order->getLineItems() as $item) {
                     if ($item->taxCategoryId == $taxRate->taxCategoryId) {
                         if ($taxRate->taxable == TaxRateRecord::TAXABLE_PURCHASABLE) {
-                            // taxableAmount = salePrice - (discount / qty)
-                            $taxableAmount = $teller->subtract(
+                            // taxableAmount = salePrice + (discount / qty), since discount amounts are negative
+                            $taxableAmount = $teller->add(
                                 $item->salePrice,
                                 $teller->divide(
-                                    $item->getDiscount(), // float amount of discount
+                                    $item->getDiscount(), // float (negative) amount of discount
                                     $item->qty
                                 )
                             );
@@ -316,8 +316,8 @@ class Tax extends Component implements AdjusterInterface
                  * since the discount adjustments we just added won't be picked up in getTaxableSubtotal()
                  */
                 if ($taxRate->taxable == TaxRateRecord::TAXABLE_PURCHASABLE) {
-//                  $item->salePrice - Currency::round($item->getDiscount() / $item->qty);
-                    $purchasableAmount = $this->_getTeller()->subtract(
+//                  $item->salePrice + Currency::round($item->getDiscount() / $item->qty);
+                    $purchasableAmount = $this->_getTeller()->add(
                         $item->salePrice,
                         $this->_getTeller()->divide(
                             $item->getDiscount(),

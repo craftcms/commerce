@@ -11,6 +11,10 @@
 - Fixed a bug where control panel payments weren’t capped at the order’s outstanding balance if the current store’s currency had fewer decimals than the order’s currency. ([#4503](https://github.com/craftcms/commerce/pull/4503))
 - Fixed a bug where links in the HTML versions of the PDF download and cart recovery emails were double-encoded. ([#4506](https://github.com/craftcms/commerce/issues/4506), [#4531](https://github.com/craftcms/commerce/pull/4531))
 - Fixed a bug where some catalog prices could stop updating after a queue job failed. ([#4505](https://github.com/craftcms/commerce/issues/4505))
+- Fixed a bug where the Top Products widget’s revenue could include adjustments from carts and orders outside the widget’s date range, store, or order statuses when some revenue options were deselected. ([#4536](https://github.com/craftcms/commerce/pull/4536))
+- Fixed a bug where discounts that take a percentage off the original price could discount line items below zero. ([#4535](https://github.com/craftcms/commerce/pull/4535))
+- Fixed a bug where discounts could be saved with more than 100% off. ([#4535](https://github.com/craftcms/commerce/pull/4535))
+- Fixed a bug where tax rates with a “Unit price (minus discounts)” taxable subject were adding line item discounts to the taxable amount instead of subtracting them. ([#4534](https://github.com/craftcms/commerce/pull/4534))
 - Fixed a bug where shipping categories, shipping methods, and shipping zones couldn’t be deleted from stores other than the current one. ([#4514](https://github.com/craftcms/commerce/pull/4514))
 - Fixed an error that could occur when accessing a line item’s shipping category for an order from another store. ([#4514](https://github.com/craftcms/commerce/pull/4514))
 
