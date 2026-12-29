@@ -13,6 +13,7 @@ use CraftCms\Commerce\Shipping\Data\ShippingMethod;
 use CraftCms\Commerce\Shipping\Events\ShippingMethodsResolving;
 use CraftCms\Commerce\Shipping\Models\ShippingMethod as ShippingMethodRecord;
 use CraftCms\Commerce\Store\Stores;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,24 @@ class ShippingMethods
     }
 
     /**
+     * Returns what the Shipping adjuster charges for the method on the order.
+     *
+     * Methods without a matching shipping rule have the order's removed included shipping tax taken out of their
+     * price, as the adjuster does. Methods with one return their own price, which
+     * {@see BaseShippingMethod::getPriceForOrder()} nets the same way the adjuster nets each line item's cost.
+     */
+    public function getPriceForOrder(ShippingMethodInterface $method, Order $order): float
+    {
+        $price = $method->getPriceForOrder($order);
+
+        if ($method->getMatchingShippingRule($order)) {
+            return $price;
+        }
+
+        return IncludedTaxRemoval::remove($price, $order->getIncludedTaxRemoval()->orderShippingRate, $order->getTeller());
+    }
+
+    /**
      * Returns all shipping methods that match the given order, sorted by price.
      *
      * @return array<string, ShippingMethodInterface>
@@ -77,7 +96,7 @@ class ShippingMethods
         foreach ($event->shippingMethods as $method) {
             if ($method->getIsEnabled() && $method->matchOrder($order)) {
                 // Now we know the method matches, let's get the price
-                $totalPrice = $method->getPriceForOrder($order);
+                $totalPrice = $this->getPriceForOrder($method, $order);
 
                 $matchingMethods[$method->getHandle()] = [
                     'method' => $method,

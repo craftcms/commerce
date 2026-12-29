@@ -15,6 +15,7 @@ use CraftCms\Commerce\Promotion\Data\Discount as DiscountModel;
 use CraftCms\Commerce\Promotion\Discounts;
 use CraftCms\Commerce\Promotion\Events\DiscountAdjustmentsCreated;
 use CraftCms\Commerce\Promotion\Models\Discount as DiscountRecord;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 use Money\Teller;
 
 /**
@@ -45,10 +46,18 @@ class Discount implements AdjusterInterface
 
     private array $_discountUnitPricesByLineItem = [];
 
+    /**
+     * The base discount adjustments {@see _getAdjustments()} created, before DiscountAdjustmentsCreated listeners ran.
+     *
+     * @var OrderAdjustment[]
+     */
+    private array $_baseDiscountAdjustments = [];
+
     #[\Override]
     public function adjust(Order $order): array
     {
         $this->_order = $order;
+        $this->_baseDiscountAdjustments = [];
         $teller = $this->_getTeller();
 
         $adjustments = [];
@@ -107,7 +116,9 @@ class Discount implements AdjusterInterface
             }
             $this->_order->setAdjustments($allAdjustments);
 
-            // Our adjustments
+            // Our adjustments. Our base discounts are entered in the same terms as prices; order-level adjustments
+            // that DiscountAdjustmentsCreated listeners add were calculated from net prices.
+            $enteredAmountAdjustments = [];
             foreach ($adjustments as $key => $adjustment) {
                 if ($adjustment->getLineItem()) {
                     $lineItemHashId = spl_object_hash($adjustment->getLineItem());
@@ -116,20 +127,37 @@ class Discount implements AdjusterInterface
                 } else {
                     // If it's an order level adjustment lets track it, but remove it from the standard adjustments.
                     $orderLevelAdjustments[] = $adjustment;
+                    if (in_array($adjustment, $this->_baseDiscountAdjustments, true)) {
+                        $enteredAmountAdjustments[] = $adjustment;
+                    }
                     unset($adjustments[$key]);
                 }
             }
 
+            // Base discounts are entered in the same terms as prices, so they're spent against each line item's balance
+            // at its entered price, which includes any included tax taken out of it. Other plugins' order-level
+            // adjustments were calculated from the net prices, so they're spent against the net balance.
+            $includedTaxRemoval = $this->_order->getIncludedTaxRemoval();
+            $enteredPriceByLineItem = [];
+            foreach ($this->_order->getLineItems() as $lineItem) {
+                $lineItemHashId = spl_object_hash($lineItem);
+                $enteredSubtotal = $lineItem->qty * ($lineItem->getSalePrice() + $lineItem->getIncludedTaxRemoved());
+                $discountsSoFar = $priceByLineItem[$lineItemHashId] - $lineItem->getSubtotal();
+                $enteredPriceByLineItem[$lineItemHashId] = (float)$teller->add($enteredSubtotal, $teller->multiply($discountsSoFar, 1 + $includedTaxRemoval->priceRate($lineItem)));
+            }
+
+            // Order-level discounts go to the line items with the highest entered price first, as they did before
+            // included tax was taken out of prices.
             $lineItemsByPrice = $this->_order->getLineItems();
-            usort($lineItemsByPrice, static function(LineItem $a, LineItem $b) use ($priceByLineItem) {
-                return $priceByLineItem[spl_object_hash($b)] <=> $priceByLineItem[spl_object_hash($a)];
-            });
+            usort($lineItemsByPrice, static fn(LineItem $a, LineItem $b) => $enteredPriceByLineItem[spl_object_hash($b)] <=> $enteredPriceByLineItem[spl_object_hash($a)]);
 
             // Remove non-promotable line items
             $lineItemsByPrice = Arr::where($lineItemsByPrice, fn(LineItem $lineItem) => $lineItem->getIsPromotable());
 
             // Loop over each order level adjustment and add an adjustment to each line item until it runs out.
             foreach ($orderLevelAdjustments as $orderLevelAdjustment) {
+                $isEnteredAmount = in_array($orderLevelAdjustment, $enteredAmountAdjustments, true);
+
                 // Track the amount of discount (as a positive number), as we are going to deduct it as we use it up on line items.
                 $currentDiscountAmountRemaining = -$orderLevelAdjustment->amount;
 
@@ -141,22 +169,27 @@ class Discount implements AdjusterInterface
 
                     // Do we have any discount left to use, and can the line item still be discounted?
                     if ($currentDiscountAmountRemaining > 0 && $priceByLineItem[$lineItemHashId] > 0) {
+                        $rate = $isEnteredAmount ? $includedTaxRemoval->priceRate($lineItem) : 0;
+                        $balance = $isEnteredAmount ? $enteredPriceByLineItem[$lineItemHashId] : $priceByLineItem[$lineItemHashId];
 
-                        // The amount of the adjustment for this line item.
-                        $amount = 0;
+                        // Without the included tax its price had removed, rounded, the remainder can cover the net balance.
+                        $netRemaining = IncludedTaxRemoval::remove($currentDiscountAmountRemaining, $rate, $teller);
 
-                        // Is the amount of discount greater than the price of the item
-                        if ($currentDiscountAmountRemaining >= $priceByLineItem[$lineItemHashId]) {
-                            $amount = (float)$teller->multiply($priceByLineItem[$lineItemHashId], -1); // Take the full price of the item off
-                            $priceByLineItem[$lineItemHashId] = 0; // Price is now free
-                            $currentDiscountAmountRemaining = (float)$teller->add($currentDiscountAmountRemaining, $amount); // Reduce the price of the discount remaining so it can still be used
+                        if ($currentDiscountAmountRemaining >= $balance || $netRemaining >= $priceByLineItem[$lineItemHashId]) {
+                            // Take the full price of the item off, and use up its balance.
+                            $amount = (float)$teller->multiply($priceByLineItem[$lineItemHashId], -1);
+                            $currentDiscountAmountRemaining = max(0, (float)$teller->subtract($currentDiscountAmountRemaining, $balance));
+                            $priceByLineItem[$lineItemHashId] = 0;
+                            $enteredPriceByLineItem[$lineItemHashId] = 0;
                         } else {
-                            // Is the current amount of discount remaining less than the current price of the item? Take the whole discount remainder off the item.
-                            if ($currentDiscountAmountRemaining < $priceByLineItem[$lineItemHashId]) {
-                                $amount = (float)$teller->multiply($currentDiscountAmountRemaining, -1); // The adjustment amount is always a negative number
-                                $currentDiscountAmountRemaining = 0; // Reduce the amount of discount to zero since there is none left
-                                $priceByLineItem[$lineItemHashId] = (float)$teller->add($priceByLineItem[$lineItemHashId], $amount); // Reduce the price of the item that we are tracking
-                            }
+                            // Take the whole discount remainder off the item, without the included tax its price had removed.
+                            $amount = -$netRemaining;
+                            $priceByLineItem[$lineItemHashId] = (float)$teller->add($priceByLineItem[$lineItemHashId], $amount);
+                            $enteredPriceByLineItem[$lineItemHashId] = (float)$teller->add(
+                                $enteredPriceByLineItem[$lineItemHashId],
+                                $isEnteredAmount ? -$currentDiscountAmountRemaining : $teller->multiply($amount, 1 + $includedTaxRemoval->priceRate($lineItem)),
+                            );
+                            $currentDiscountAmountRemaining = 0;
                         }
 
                         if ($amount) {
@@ -191,6 +224,7 @@ class Discount implements AdjusterInterface
 
     /**
      * @return OrderAdjustment[]|false
+     * @phpstan-impure
      */
     private function _getAdjustments(DiscountModel $discount): array|false
     {
@@ -212,7 +246,16 @@ class Discount implements AdjusterInterface
                 $adjustment = $this->_createOrderAdjustment($discount);
                 $adjustment->setLineItem($item);
                 $discountAmountPerItemPreDiscounts = 0;
-                $amountPerItem = Currency::round($discount->perItemDiscount, $this->_order->currency);
+                // Flat amounts are entered in the same terms as prices, so take out the included tax the price had removed.
+                // Rounding each unit's net amount loses value on small amounts, so the line's net amount is also worked
+                // out once, and the difference is added to the adjustment.
+                $rate = $this->_order->getIncludedTaxRemoval()->priceRate($item);
+                $enteredAmountPerItem = Currency::round($discount->perItemDiscount, $this->_order->currency);
+                $amountPerItem = IncludedTaxRemoval::remove($enteredAmountPerItem, $rate, $teller);
+                $perItemRoundingDifference = (float)$teller->subtract(
+                    IncludedTaxRemoval::remove((float)$teller->multiply($enteredAmountPerItem, $item->qty), $rate, $teller),
+                    $teller->multiply($amountPerItem, $item->qty),
+                );
 
                 if ($discount->percentageOffSubject == DiscountRecord::TYPE_ORIGINAL_SALEPRICE) {
                     $discountAmountPerItemPreDiscounts = (float)$teller->multiply($item->salePrice, $discount->percentDiscount);
@@ -237,7 +280,8 @@ class Discount implements AdjusterInterface
                     $discountedSubtotal = (float)$teller->multiply($discountedUnitPrice, $item->qty);
                     $amountOfPercentDiscount = (float)$teller->subtract($discountedSubtotal, $lineItemSubtotal);
                     $this->_discountUnitPricesByLineItem[$lineItemHashId] = $discountedUnitPrice;
-                    $adjustment->amount = $amountOfPercentDiscount; //Adding already rounded
+                    // The rounding difference never takes more than the line's subtotal off.
+                    $adjustment->amount = max((float)$teller->add($amountOfPercentDiscount, $perItemRoundingDifference), -$lineItemSubtotal);
                 } else {
                     $adjustment->amount = -$lineItemSubtotal;
                     $this->_discountUnitPricesByLineItem[$lineItemHashId] = 0;
@@ -254,6 +298,7 @@ class Discount implements AdjusterInterface
             $baseDiscountAdjustment = $this->_createOrderAdjustment($discount);
             $baseDiscountAdjustment->amount = $discount->baseDiscount;
             $adjustments[] = $baseDiscountAdjustment;
+            $this->_baseDiscountAdjustments[] = $baseDiscountAdjustment;
         }
 
         // only display adjustment if an amount was calculated

@@ -3,6 +3,10 @@
 declare(strict_types=1);
 
 use CraftCms\Cms\Support\Facades\Elements;
+use CraftCms\Commerce\Order\Adjuster\AdjusterTypes;
+use CraftCms\Commerce\Order\Adjuster\Contracts\AdjusterInterface;
+use CraftCms\Commerce\Order\Adjuster\Contracts\RemovesIncludedTaxInterface;
+use CraftCms\Commerce\Order\Data\OrderAdjustment;
 use CraftCms\Commerce\Order\Elements\Order;
 use CraftCms\Commerce\Order\LineItem\LineItems;
 use CraftCms\Commerce\Payment\Gateway\Gateways;
@@ -11,6 +15,7 @@ use CraftCms\Commerce\Payment\Models\Transaction as TransactionRecord;
 use CraftCms\Commerce\Payment\Transactions;
 use CraftCms\Commerce\Shipping\Contracts\ShippingMethodInterface;
 use CraftCms\Commerce\Shipping\Events\ShippingMethodsResolving;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 use CraftCms\Commerce\Tests\Support\OrdersFixture;
 use Illuminate\Support\Facades\Event;
 
@@ -224,4 +229,83 @@ test('saving an already-completed, already-paid order again has no adverse effec
     expect($order->getTotalPrice())->toBe($totalCollected);
     expect($order->getTotalPaid())->toBe($totalCollected);
     expect($order->hasOutstandingBalance())->toBeFalse();
+});
+
+/**
+ * Removes 21% included tax from every line item's price, as the Tax adjuster does for an export order.
+ */
+class RemovesTwentyOnePercentAdjuster implements AdjusterInterface, RemovesIncludedTaxInterface
+{
+    public function adjust(Order $order): array
+    {
+        return [];
+    }
+
+    public function removeIncludedTax(Order $order, IncludedTaxRemoval $removal): void
+    {
+        foreach ($order->getLineItems() as $lineItem) {
+            $removal->addPriceRate($lineItem, 0.21);
+        }
+    }
+}
+
+test('a cart auto-selects a shipping method that only matches its prices after included tax is removed', function() {
+    $fixture = OrdersFixture::seed();
+    app(AdjusterTypes::class)->register(RemovesTwentyOnePercentAdjuster::class);
+
+    // The €19.99 item is €16.52 without 21% tax.
+    registerDynamicShippingMethod(fn(Order $order) => $order->getItemSubtotal() < 19);
+    Event::listen(ShippingMethodsResolving::class, function(ShippingMethodsResolving $event) {
+        $event->shippingMethods = $event->shippingMethods->filter(fn($method) => $method->getHandle() === 'dynamicFlatRate');
+    });
+
+    $order = cartWithLineItem($fixture);
+    $order->getStore()->setAutoSetCartShippingMethodOption(true);
+    $order->recalculate();
+
+    expect($order->getItemSubtotal())->toEqual(16.52);
+    expect($order->shippingMethodHandle)->toBe('dynamicFlatRate');
+    expect($order->getTotalShippingCost())->toEqual(8.99);
+});
+
+test('a price change notice reports the refreshed price with included tax taken out', function() {
+    $fixture = OrdersFixture::seed();
+    app(AdjusterTypes::class)->register(RemovesTwentyOnePercentAdjuster::class);
+
+    $order = cartWithLineItem($fixture);
+    $order->recalculate();
+    expect($order->getItemSubtotal())->toEqual(16.52);
+
+    $lineItem = $order->getLineItems()[0];
+    $lineItem->getPurchasable()->setPrice(39.98);
+    $order->recalculate();
+
+    // €39.98 is €33.04 without 21% tax.
+    expect($lineItem->getSalePrice())->toEqual(33.04);
+    $notice = collect($order->getNotices())->firstWhere('type', 'lineItemSalePriceChanged');
+    expect($notice->message)->toContain('16.52')->toContain('33.04');
+});
+
+test('a cart auto-selects a shipping method that only the rebuilt adjustments make available', function() {
+    $fixture = OrdersFixture::seed();
+
+    registerDynamicShippingMethod(fn(Order $order) => $order->getTotal() >= 10);
+    Event::listen(ShippingMethodsResolving::class, function(ShippingMethodsResolving $event) {
+        $event->shippingMethods = $event->shippingMethods->filter(fn($method) => $method->getHandle() === 'dynamicFlatRate');
+    });
+
+    $order = cartWithLineItem($fixture);
+    $order->getStore()->setAutoSetCartShippingMethodOption(true);
+
+    // A discount left from an earlier recalculation brings the €19.99 cart under €10 while selection runs.
+    $staleDiscount = new OrderAdjustment();
+    $staleDiscount->type = 'discount';
+    $staleDiscount->name = 'Stale';
+    $staleDiscount->amount = -15;
+    $order->setAdjustments([$staleDiscount]);
+
+    $order->recalculate();
+
+    expect($order->shippingMethodHandle)->toBe('dynamicFlatRate');
+    expect($order->getTotalShippingCost())->toEqual(8.99);
 });

@@ -13,6 +13,7 @@ use CraftCms\Commerce\Promotion\Discounts;
 use CraftCms\Commerce\Shipping\Contracts\ShippingMethodInterface;
 use CraftCms\Commerce\Shipping\Data\ShippingRule;
 use CraftCms\Commerce\Shipping\ShippingMethods;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 
 /**
  * Shipping Adjustments
@@ -123,7 +124,9 @@ class Shipping implements AdjusterInterface
                         $perItemRate = $rule->getPerItemRate($item->shippingCategoryId);
                         $weightRate = $rule->getWeightRate($item->shippingCategoryId);
 
-                        $percentageAmount = $item->getSubtotal() * $percentageRate;
+                        // Shipping rules are entered in the same terms as prices, so use the subtotal before included tax removal.
+                        $subtotal = $item->qty * ($item->getSalePrice() + $item->getIncludedTaxRemoved());
+                        $percentageAmount = $subtotal * $percentageRate;
                         $perItemAmount = $item->qty * $perItemRate;
                         $weightAmount = ($item->weight * $item->qty) * $weightRate;
 
@@ -179,6 +182,15 @@ class Shipping implements AdjusterInterface
             ];
             $adjustment->amount = Currency::round($shippingMethod->getPriceForOrder($this->_order), $this->_order->getStore()->getCurrency());
             $adjustments[] = $adjustment;
+        }
+
+        // Take out included tax that doesn't apply to the order, the same way line item prices are netted.
+        $includedTaxRemoval = $order->getIncludedTaxRemoval();
+        $teller = $order->getTeller();
+        foreach ($adjustments as $adjustment) {
+            $lineItem = $adjustment->getLineItem();
+            $rate = $lineItem ? $includedTaxRemoval->shippingRate($lineItem) : $includedTaxRemoval->orderShippingRate;
+            $adjustment->amount = IncludedTaxRemoval::remove($adjustment->amount, $rate, $teller);
         }
 
         if ($this->_consolidateShippingToSingleAdjustment) {

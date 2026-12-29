@@ -47,6 +47,8 @@ use CraftCms\Commerce\Inventory\Inventory;
 use CraftCms\Commerce\Order\Actions\CopyLoadCartUrl;
 use CraftCms\Commerce\Order\Actions\DownloadOrderPdfAction;
 use CraftCms\Commerce\Order\Actions\UpdateOrderStatus;
+use CraftCms\Commerce\Order\Adjuster\Contracts\AdjusterInterface;
+use CraftCms\Commerce\Order\Adjuster\Contracts\RemovesIncludedTaxInterface;
 use CraftCms\Commerce\Order\Carts;
 use CraftCms\Commerce\Order\Conditions\OrderCondition;
 use CraftCms\Commerce\Order\Conditions\OrderStatusConditionRule;
@@ -107,6 +109,7 @@ use CraftCms\Commerce\Store\Concerns\StoreTrait;
 use CraftCms\Commerce\Store\Contracts\HasStoreInterface;
 use CraftCms\Commerce\Store\Data\Store;
 use CraftCms\Commerce\Store\Stores;
+use CraftCms\Commerce\Tax\Data\IncludedTaxRemoval;
 use CraftCms\Commerce\Tax\Vat;
 use CraftCms\RulesetValidation\Attributes\Ruleset;
 use DateTime;
@@ -552,6 +555,12 @@ class Order extends Element implements HasStoreInterface
      * @see Order::getAdjustments() To get the order adjustments
      */
     private ?array $_orderAdjustments = null;
+
+    /**
+     * @see Order::setIncludedTaxRemoval() To set the included tax removal
+     * @see Order::getIncludedTaxRemoval() To get the included tax removal
+     */
+    private ?IncludedTaxRemoval $_includedTaxRemoval = null;
 
     /**
      * @see Order::setPaymentCurrency() To set the payment currency
@@ -1447,29 +1456,20 @@ class Order extends Element implements HasStoreInterface
             return;
         }
 
+        // One set of adjusters for the whole pass, so the Tax adjuster validates each tax ID once.
+        $adjusters = $this->_getAdjusters();
+
         if ($this->getRecalculationMode() == self::RECALCULATION_MODE_ALL) {
-            // Make sure we set a default shipping method option
-            if (!$this->isCompleted && $this->getStore()->getAutoSetCartShippingMethodOption()) {
-                $availableMethodOptions = $this->getAvailableShippingMethodOptions();
-                if (!$this->shippingMethodHandle || !isset($availableMethodOptions[$this->shippingMethodHandle])) {
-                    $this->shippingMethodHandle = array_key_first($availableMethodOptions);
-                }
-            }
-
-            if (!$this->shippingMethodHandle) {
-                $this->shippingMethodName = null;
-            } else {
-                $shippingMethod = Arr::first($this->getAvailableShippingMethodOptions(), fn($option) => $option->handle == $this->shippingMethodHandle);
-                if ($shippingMethod) {
-                    $this->shippingMethodName = $shippingMethod->getName();
-                }
-            }
-
             $recalculateOrder = false;
             event($event = new LineItemsRefreshing($this, $this->getLineItems(), $recalculateOrder));
 
             $this->setLineItems($event->lineItems);
             $recalculateOrder = $event->recalculate;
+
+            // Set the included tax rates first, so refreshed prices have them taken out before price change notices
+            // and promotion matching. They depend on each line item's tax category, not its price.
+            $includedTaxRemoval = $this->_collectIncludedTaxRemoval($adjusters);
+            $this->setIncludedTaxRemoval($includedTaxRemoval);
 
             foreach ($this->getLineItems() as $item) {
                 $originalSalePrice = $item->getSalePrice();
@@ -1508,6 +1508,15 @@ class Order extends Element implements HasStoreInterface
                 }
             }
 
+            // A refresh can change a line item's tax category, and so its rate. Recalculate so promotion matching
+            // sees the new rate.
+            $refreshedRemoval = $this->_collectIncludedTaxRemoval($adjusters);
+            foreach ($this->getLineItems() as $item) {
+                if ($refreshedRemoval->priceRate($item) != $includedTaxRemoval->priceRate($item)) {
+                    $recalculateOrder = true;
+                }
+            }
+
             // This is run in a validation, but need to run again incase the options
             // data was changed on population of the line item by a plugin.
             if (OrderHelper::mergeDuplicateLineItems($this)) {
@@ -1526,12 +1535,18 @@ class Order extends Element implements HasStoreInterface
         }
 
         if ($this->getRecalculationMode() == self::RECALCULATION_MODE_ALL || $this->getRecalculationMode() == self::RECALCULATION_MODE_ADJUSTMENTS_ONLY) {
+            // Take included tax that doesn't apply to this order out of the prices before any adjuster sees them,
+            // and before choosing a shipping method, since shipping rules match and price on the net amounts.
+            $this->setIncludedTaxRemoval($this->_collectIncludedTaxRemoval($adjusters));
+
+            if ($this->getRecalculationMode() == self::RECALCULATION_MODE_ALL) {
+                $this->_selectShippingMethod();
+            }
+
             //clear adjustments
             $this->setAdjustments([]);
 
-            foreach (app(OrderAdjustments::class)->getAdjusters() as $adjuster) {
-                /** @var string|\CraftCms\Commerce\Order\Adjuster\Contracts\AdjusterInterface $adjuster */
-                $adjuster = app($adjuster);
+            foreach ($adjusters as $adjuster) {
                 $adjustments = $adjuster->adjust($this);
                 $this->setAdjustments(array_merge($this->getAdjustments(), $adjustments));
             }
@@ -1551,6 +1566,9 @@ class Order extends Element implements HasStoreInterface
                 ]);
 
                 $this->addNotice($orderNotice);
+                $this->recalculate();
+            } elseif (!$this->shippingMethodHandle && $availableMethodOptions && !$this->isCompleted && $this->getStore()->getAutoSetCartShippingMethodOption()) {
+                // Selection ran on the previous adjustments, which can rule out a method the new ones allow.
                 $this->recalculate();
             }
         }
@@ -1593,7 +1611,7 @@ class Order extends Element implements HasStoreInterface
             $option->name = $method->getName();
             $option->handle = $method->getHandle();
             $option->matchesOrder = $matchesOrder;
-            $option->price = $matchesOrder ? $method->getPriceForOrder($this) : 0;
+            $option->price = $matchesOrder ? app(ShippingMethods::class)->getPriceForOrder($method, $this) : 0;
             $option->shippingMethod = $method;
             $option->storeId = $storeId;
 
@@ -2607,6 +2625,77 @@ class Order extends Element implements HasStoreInterface
         }
 
         return $orderAdjustments;
+    }
+
+    /**
+     * The included tax rates in this order's prices that don't apply to it, as of the last recalculation.
+     *
+     * Before the order recalculates, they're collected from the current tax rates without changing any line item.
+     */
+    public function getIncludedTaxRemoval(): IncludedTaxRemoval
+    {
+        if (!isset($this->_includedTaxRemoval)) {
+            $this->_includedTaxRemoval = $this->_collectIncludedTaxRemoval($this->_getAdjusters());
+        }
+
+        return $this->_includedTaxRemoval;
+    }
+
+    /**
+     * @return AdjusterInterface[]
+     */
+    private function _getAdjusters(): array
+    {
+        return array_map(fn(string $adjuster) => app($adjuster), app(OrderAdjustments::class)->getAdjusters());
+    }
+
+    /**
+     * @param AdjusterInterface[] $adjusters
+     */
+    private function _collectIncludedTaxRemoval(array $adjusters): IncludedTaxRemoval
+    {
+        $removal = new IncludedTaxRemoval();
+        foreach ($adjusters as $adjuster) {
+            if ($adjuster instanceof RemovesIncludedTaxInterface) {
+                $adjuster->removeIncludedTax($this, $removal);
+            }
+        }
+
+        return $removal;
+    }
+
+    /**
+     * Sets a default shipping method when the store auto-sets one, and the selected method's name.
+     */
+    private function _selectShippingMethod(): void
+    {
+        if (!$this->isCompleted && $this->getStore()->getAutoSetCartShippingMethodOption()) {
+            $availableMethodOptions = $this->getAvailableShippingMethodOptions();
+            if (!$this->shippingMethodHandle || !isset($availableMethodOptions[$this->shippingMethodHandle])) {
+                $this->shippingMethodHandle = array_key_first($availableMethodOptions);
+            }
+        }
+
+        if (!$this->shippingMethodHandle) {
+            $this->shippingMethodName = null;
+        } else {
+            $shippingMethod = Arr::first($this->getAvailableShippingMethodOptions(), fn($option) => $option->handle == $this->shippingMethodHandle);
+            if ($shippingMethod) {
+                $this->shippingMethodName = $shippingMethod->getName();
+            }
+        }
+    }
+
+    /**
+     * Sets the included tax rates that don't apply to this order, and takes them out of each line item's sale price.
+     */
+    public function setIncludedTaxRemoval(IncludedTaxRemoval $removal): void
+    {
+        $this->_includedTaxRemoval = $removal;
+
+        foreach ($this->getLineItems() as $lineItem) {
+            $lineItem->removeIncludedTax($removal->priceRate($lineItem));
+        }
     }
 
     /**
