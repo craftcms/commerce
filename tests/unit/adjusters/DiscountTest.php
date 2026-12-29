@@ -177,7 +177,105 @@ class DiscountTest extends Unit
      *
      * @dataProvider originalPriceDiscountsDataProvider
      */
-    public function testOriginalPriceDiscountsStopAtZero(array $discountsData): void
+    public function testOriginalPriceDiscountsStopAtZero(array $discountsData, float $expectedTotalDiscount, float $expectedLineItemTotal): void
+    {
+        $this->mockDiscounts($discountsData);
+
+        $order = new Order();
+        $lineItem = $this->makeCustomLineItem(100, 2);
+        $order->setLineItems([$lineItem]);
+
+        $order->setAdjustments((new Discount())->adjust($order));
+
+        self::assertEquals($expectedTotalDiscount, $order->getTotalDiscount(), 'Order total discount');
+        self::assertEquals($expectedLineItemTotal, $lineItem->getTotal(), 'Line item total');
+    }
+
+    /**
+     * A line item’s extra discount doesn’t come off the rest of the order.
+     */
+    public function testOriginalPriceDiscountsDontReduceOtherLineItems(): void
+    {
+        $discountedLineItem = $this->makeCustomLineItem(100, 2);
+        $otherLineItem = $this->makeCustomLineItem(50, 1);
+
+        $this->mockDiscounts([
+            ['percentDiscount' => -0.6],
+            ['percentDiscount' => -0.5],
+        ], fn(LineItem $lineItem) => $lineItem->price == 100);
+
+        $order = new Order();
+        $order->setLineItems([$discountedLineItem, $otherLineItem]);
+        $order->setAdjustments((new Discount())->adjust($order));
+
+        self::assertEquals(0, $discountedLineItem->getTotal(), 'Discounted line item total');
+        self::assertEquals(50, $otherLineItem->getTotal(), 'Other line item total');
+        self::assertEquals(-200, $order->getTotalDiscount(), 'Order total discount');
+        self::assertEquals(50, $order->getTotalPrice(), 'Order total price');
+    }
+
+    /**
+     * @return array[]
+     */
+    public function originalPriceDiscountsDataProvider(): array
+    {
+        return [
+            'two percentages' => [
+                [
+                    ['percentDiscount' => -0.6],
+                    ['percentDiscount' => -0.5],
+                ],
+                -200,
+                0,
+            ],
+            'per item amount and percentage' => [
+                [
+                    ['perItemDiscount' => -60, 'percentDiscount' => -0.5],
+                ],
+                -200,
+                0,
+            ],
+            'percentages that add up to exactly 100%' => [
+                [
+                    ['percentDiscount' => -0.5],
+                    ['percentDiscount' => -0.5],
+                ],
+                -200,
+                0,
+            ],
+            'percentages under 100%' => [
+                [
+                    ['percentDiscount' => -0.3],
+                    ['percentDiscount' => -0.5],
+                ],
+                -160,
+                40,
+            ],
+            'per item amount after the line item is free' => [
+                [
+                    ['percentDiscount' => -0.6],
+                    ['percentDiscount' => -0.5],
+                    ['perItemDiscount' => -10],
+                ],
+                -200,
+                0,
+            ],
+            'discounted price percentage after the line item is free' => [
+                [
+                    ['percentDiscount' => -0.6],
+                    ['percentDiscount' => -0.5],
+                    ['percentDiscount' => -0.5, 'percentageOffSubject' => DiscountRecord::TYPE_DISCOUNTED_SALEPRICE],
+                ],
+                -200,
+                0,
+            ],
+        ];
+    }
+
+    /**
+     * Makes the discounts service return a discount for each item in `$discountsData`, taking a percentage off the original price by default.
+     */
+    private function mockDiscounts(array $discountsData, ?callable $matchLineItem = null): void
     {
         $discounts = [];
         foreach ($discountsData as $discountData) {
@@ -196,44 +294,26 @@ class DiscountTest extends Unit
             $discounts[] = $discount;
         }
 
-        $this->pluginInstance->set('discounts', $this->make(Discounts::class, [
+        $methods = [
             'getAllActiveDiscounts' => fn($o) => $discounts,
             'matchOrder' => fn($o, $d) => true,
-        ]));
+        ];
 
-        $order = new Order();
-        $lineItem = $this->make(LineItem::class, [
-            'type' => LineItemType::Custom,
-            'qty' => 2,
-            'price' => 100,
-            'getIsPromotable' => true,
-        ]);
-        $order->setLineItems([$lineItem]);
+        if ($matchLineItem) {
+            $methods['matchLineItem'] = fn($lineItem, $d, $checkOrderRequirements) => $matchLineItem($lineItem);
+        }
 
-        $order->setAdjustments((new Discount())->adjust($order));
-
-        self::assertEquals(-200, $order->getTotalDiscount(), 'Order total discount');
-        self::assertEquals(0, $lineItem->getTotal(), 'Line item total');
+        $this->pluginInstance->set('discounts', $this->make(Discounts::class, $methods));
     }
 
-    /**
-     * @return array[]
-     */
-    public function originalPriceDiscountsDataProvider(): array
+    private function makeCustomLineItem(float $price, int $qty): LineItem
     {
-        return [
-            'two percentages' => [
-                [
-                    ['percentDiscount' => -0.6],
-                    ['percentDiscount' => -0.5],
-                ],
-            ],
-            'per item amount and percentage' => [
-                [
-                    ['perItemDiscount' => -60, 'percentDiscount' => -0.5],
-                ],
-            ],
-        ];
+        return $this->make(LineItem::class, [
+            'type' => LineItemType::Custom,
+            'qty' => $qty,
+            'price' => $price,
+            'getIsPromotable' => true,
+        ]);
     }
 
     /**
