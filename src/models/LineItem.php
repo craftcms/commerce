@@ -1051,7 +1051,7 @@ class LineItem extends Model implements HasStoreInterface
         }
 
         // Category may have been archived
-        $categories = Plugin::getInstance()->getShippingCategories()->getAllShippingCategories(withTrashed: true);
+        $categories = Plugin::getInstance()->getShippingCategories()->getAllShippingCategories($this->getOrder()?->storeId, true);
         return ArrayHelper::firstWhere($categories, 'id', $this->shippingCategoryId);
     }
 

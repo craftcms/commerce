@@ -15,6 +15,8 @@
 - Fixed a bug where discounts that take a percentage off the original price could discount line items below zero. ([#4535](https://github.com/craftcms/commerce/pull/4535))
 - Fixed a bug where discounts could be saved with more than 100% off. ([#4535](https://github.com/craftcms/commerce/pull/4535))
 - Fixed a bug where tax rates with a “Unit price (minus discounts)” taxable subject were adding line item discounts to the taxable amount instead of subtracting them. ([#4534](https://github.com/craftcms/commerce/pull/4534))
+- Fixed a bug where shipping categories, shipping methods, and shipping zones couldn’t be deleted from stores other than the current one. ([#4514](https://github.com/craftcms/commerce/pull/4514))
+- Fixed an error that could occur when accessing a line item’s shipping category for an order from another store. ([#4514](https://github.com/craftcms/commerce/pull/4514))
 
 ## 5.7.11 - 2026-12-16
 
