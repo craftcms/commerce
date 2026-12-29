@@ -13,6 +13,7 @@ use CraftCms\Commerce\Order\OrderStatuses;
 use CraftCms\Commerce\Payment\Gateway\Gateways;
 use CraftCms\Commerce\Pdf\Pdfs;
 use CraftCms\Commerce\Product\ProductType\ProductTypes;
+use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use CraftCms\Commerce\Store\Data\Store;
 use CraftCms\Commerce\Store\Stores;
 
@@ -51,6 +52,16 @@ class ProjectConfigData
             $output['orders'] = [
                 'fieldLayouts' => [
                     $orderFieldLayout->uid => $orderFieldLayoutConfig,
+                ],
+            ];
+        }
+
+        $purchaseOrderFieldLayout = Fields::getLayoutByType(PurchaseOrder::class);
+
+        if ($purchaseOrderFieldLayoutConfig = $purchaseOrderFieldLayout->getConfig()) {
+            $output['purchaseOrders'] = [
+                'fieldLayouts' => [
+                    $purchaseOrderFieldLayout->uid => $purchaseOrderFieldLayoutConfig,
                 ],
             ];
         }

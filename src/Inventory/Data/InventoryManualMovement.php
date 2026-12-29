@@ -61,7 +61,7 @@ class InventoryManualMovement extends InventoryMovement
 
     public function isManualMovement(): bool
     {
-        return $this->lineItemId === null && $this->transferId === null;
+        return $this->lineItemId === null && $this->transferId === null && $this->purchaseOrderId === null;
     }
 
     public function toLocationAfterQuantity(): int

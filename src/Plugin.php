@@ -85,6 +85,7 @@ use CraftCms\Commerce\Product\Fields\Variants as VariantsField;
 use CraftCms\Commerce\Product\LinkTypes\ProductLinkType;
 use CraftCms\Commerce\Product\Variant\Elements\Variant;
 use CraftCms\Commerce\Purchasable\Elements\Donation;
+use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
 use CraftCms\Commerce\Transfer\Elements\Transfer;
 use CraftCms\Commerce\Twig\Extension as CommerceTwigExtension;
 use Illuminate\Auth\Events\Login;
@@ -125,6 +126,7 @@ class Plugin extends BasePlugin
         Order::class,
         Donation::class,
         Transfer::class,
+        PurchaseOrder::class,
     ];
 
     protected array $fieldTypes = [

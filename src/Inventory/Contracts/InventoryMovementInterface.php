@@ -24,6 +24,8 @@ interface InventoryMovementInterface
 
     public function getTransferId(): ?int;
 
+    public function getPurchaseOrderId(): ?int;
+
     public function getLineItemId(): ?int;
 
     public function getUserId(): ?int;

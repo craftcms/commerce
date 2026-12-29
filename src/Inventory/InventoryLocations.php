@@ -125,7 +125,15 @@ class InventoryLocations
         DB::beginTransaction();
 
         try {
-            $inventoryLocationRecord = InventoryLocationRecord::find($deactivateInventoryLocation->inventoryLocation->id);
+            // Ordering a purchase order locks the same row, so no incoming stock can be added after this check
+            $inventoryLocationRecord = InventoryLocationRecord::lockForUpdate()->find($deactivateInventoryLocation->inventoryLocation->id);
+
+            if ($inventoryLocationRecord === null || $deactivateInventoryLocation->hasOutStandingIncomingStock()) {
+                DB::rollBack();
+                $deactivateInventoryLocation->errors()->add('inventoryLocation', t('Inventory location has incoming stock, the transfer(s) must first be completed.', category: 'commerce'));
+
+                return false;
+            }
 
             // TODO: Add draft purchase order swapping
 

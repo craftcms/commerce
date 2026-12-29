@@ -87,6 +87,21 @@ declare module '@craftcms/cp' {
 
   export function showNotice(message: string): unknown;
 
+  export interface SelectedElement {
+    id: number;
+    siteId: number;
+    label: string;
+  }
+
+  export function createElementSelectorModal(
+    elementType: string,
+    settings: {
+      multiSelect?: boolean;
+      disabledElementIds?: number[];
+      onSelect: (elements: SelectedElement[]) => void;
+    }
+  ): unknown;
+
   export function showError(message?: string | null): unknown;
 
   export function t(

@@ -10,6 +10,8 @@ use CraftCms\Commerce\Product\Policies\ProductPolicy;
 use CraftCms\Commerce\Product\ProductType\ProductTypes;
 use CraftCms\Commerce\Product\Variant\Elements\Variant;
 use CraftCms\Commerce\Product\Variant\Policies\VariantPolicy;
+use CraftCms\Commerce\PurchaseOrder\Elements\PurchaseOrder;
+use CraftCms\Commerce\PurchaseOrder\Policies\PurchaseOrderPolicy;
 use CraftCms\Commerce\Transfer\Elements\Transfer;
 use CraftCms\Commerce\Transfer\Policies\TransferPolicy;
 use Illuminate\Support\Collection;
@@ -24,6 +26,7 @@ trait HasPermissions
     {
         Gate::policy(Product::class, ProductPolicy::class);
         Gate::policy(Transfer::class, TransferPolicy::class);
+        Gate::policy(PurchaseOrder::class, PurchaseOrderPolicy::class);
         Gate::policy(Variant::class, VariantPolicy::class);
     }
 
@@ -53,6 +56,16 @@ trait HasPermissions
             new Permission(
                 key: 'commerce-manageInventoryTransfers',
                 label: t('Manage inventory transfers', category: 'commerce'),
+            ),
+            new Permission(
+                key: 'commerce-managePurchaseOrders',
+                label: t('Manage purchase orders', category: 'commerce'),
+                info: t('Allows creating, editing, ordering and closing purchase orders, and managing suppliers.', category: 'commerce'),
+            ),
+            new Permission(
+                key: 'commerce-receivePurchaseOrders',
+                label: t('Receive purchase orders', category: 'commerce'),
+                info: t('Allows accepting and rejecting delivered stock against a purchase order.', category: 'commerce'),
             ),
             new Permission(
                 key: 'commerce-manageStoreSettings',

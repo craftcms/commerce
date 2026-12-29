@@ -1,6 +1,7 @@
 import {registerComponent, registerPage} from '@craftcms/cp';
 import CouponGeneratorNode from './modules/ui/CouponGeneratorNode.vue';
 import OrderActionsNode from './modules/ui/OrderActionsNode.vue';
+import PurchaseOrderDetailsControl from './modules/ui/PurchaseOrderDetailsControl.vue';
 import SiteStoresControl from './modules/ui/SiteStoresControl.vue';
 import TransferDetailsControl from './modules/ui/TransferDetailsControl.vue';
 import TransferReceiveControl from './modules/ui/TransferReceiveControl.vue';
@@ -17,6 +18,10 @@ registerComponent('commerce:order-actions', OrderActionsNode);
 registerComponent('commerce:site-stores', SiteStoresControl);
 registerComponent('commerce:transfer-details', TransferDetailsControl);
 registerComponent('commerce:transfer-receive', TransferReceiveControl);
+registerComponent(
+  'commerce:purchase-order-details',
+  PurchaseOrderDetailsControl
+);
 
 registerComponent(
   'commerce:widget-number-stat',
@@ -52,4 +57,8 @@ registerPage(
 registerPage(
   'commerce::inventory/transfers/Index',
   () => import('./pages/inventory/transfers/Index.vue')
+);
+registerPage(
+  'commerce::inventory/purchase-orders/Index',
+  () => import('./pages/inventory/purchase-orders/Index.vue')
 );
