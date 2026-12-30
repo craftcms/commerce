@@ -82,8 +82,9 @@
 <div class="c6r-manual">
     <h3>{{ 'Can’t be checked automatically'|t('commerce') }}</h3>
     <ul>
-        <li class="light">{{ 'Custom plugins and modules that use Commerce’s classes or events need to be updated. Commerce 6 events are Laravel events, and order emails are sent as Laravel mailables.'|t('commerce') }}</li>
-        <li class="light">{{ 'Guest carts don’t carry over to Commerce 6, because cart cookies change.'|t('commerce') }}</li>
+        {% for note in manualChecks %}
+            <li class="light">{{ note }}</li>
+        {% endfor %}
     </ul>
 </div>
 

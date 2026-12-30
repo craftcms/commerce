@@ -79,16 +79,17 @@ class Commerce6Ready extends Utility
     {
         return Craft::$app->getView()->renderTemplate('commerce/_components/utilities/commerce-6-ready', [
             'checks' => self::checks(),
+            'manualChecks' => self::manualChecks(),
         ]);
     }
 
     /**
      * Returns the upgrade checks.
      *
-     * Each check has a `label`, a `ready` flag, `instructions` (Markdown), and a list of `items` that need
+     * Each check has an `id`, a `label`, a `ready` flag, `instructions` (Markdown), and a list of `items` that need
      * attention, each with a `label` and optional `url`, `info` (a command to run), and `group`.
      *
-     * @return array<array{label: string, ready: bool, instructions: string, items: array<array{label: string, url?: string|null, info?: string|null, group?: string}>}>
+     * @return array<array{id: string, label: string, ready: bool, instructions: string, items: array<array{label: string, url?: string|null, info?: string|null, group?: string}>}>
      */
     public static function checks(): array
     {
@@ -101,11 +102,25 @@ class Commerce6Ready extends Utility
         ];
     }
 
+    /**
+     * Returns what needs to be reviewed before upgrading but can't be checked automatically.
+     *
+     * @return string[]
+     */
+    public static function manualChecks(): array
+    {
+        return [
+            Craft::t('commerce', 'Custom plugins and modules that use Commerce’s classes or events need to be updated. Commerce 6 events are Laravel events, and order emails are sent as Laravel mailables.'),
+            Craft::t('commerce', 'Guest carts don’t carry over to Commerce 6, because cart cookies change.'),
+        ];
+    }
+
     private static function phpCheck(): array
     {
         $ready = version_compare(PHP_VERSION, self::MIN_PHP_VERSION, '>=');
 
         return [
+            'id' => 'php',
             'label' => Craft::t('commerce', 'PHP {version} or later', ['version' => self::MIN_PHP_VERSION]),
             'ready' => $ready,
             'instructions' => Craft::t('commerce', 'Commerce 6 requires PHP {version} or later. This server is running PHP {current}.', [
@@ -186,6 +201,7 @@ class Commerce6Ready extends Utility
         }
 
         return [
+            'id' => 'categories',
             'label' => Craft::t('commerce', 'Convert categories to entries'),
             'ready' => empty($items),
             'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support categories. Convert each category group to a section with the `entrify/categories` command. Discounts, sales, and catalog pricing rules keep their selections, because categories keep their IDs when they’re converted to entries. Conditions that relate to categories should be updated to relate to the converted entries.'),
@@ -199,6 +215,7 @@ class Commerce6Ready extends Utility
         $subscriptionCount = (int)(new Query())->from(Table::SUBSCRIPTIONS)->count();
 
         return [
+            'id' => 'subscriptions',
             'label' => Craft::t('commerce', 'Stop using subscriptions'),
             'ready' => $planCount === 0 && $subscriptionCount === 0,
             'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support subscriptions. Existing plans and subscriptions stay in the database, but they can’t be used or managed after upgrading. This site has {plans, number} {plans, plural, =1{plan} other{plans}} and {subscriptions, number} {subscriptions, plural, =1{subscription} other{subscriptions}}.', [
@@ -232,6 +249,7 @@ class Commerce6Ready extends Utility
         }
 
         return [
+            'id' => 'taxRates',
             'label' => Craft::t('commerce', 'Stop using order-level and shipping tax rates'),
             'ready' => empty($items),
             'instructions' => Craft::t('commerce', 'Commerce 6 doesn’t support tax rates that tax the order’s total price or any shipping cost. Update your tax setup before upgrading: change each of these rates to tax the unit price or line item price, and give it a tax category.'),
@@ -258,6 +276,7 @@ class Commerce6Ready extends Utility
         }
 
         return [
+            'id' => 'gateways',
             'label' => Craft::t('commerce', 'Update gateway plugins'),
             'ready' => empty($items),
             'instructions' => Craft::t('commerce', 'Gateway plugins built for Commerce 5 don’t work with Commerce 6. Before upgrading, make sure the plugin that provides each of these gateways has a version that supports Commerce 6.'),
