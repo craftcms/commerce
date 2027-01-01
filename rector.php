@@ -10,9 +10,10 @@ return RectorConfig::configure()
         __DIR__ . '/tests/unit',
     ])
     ->withSkip([
-        Rector\Php74\Rector\Closure\ClosureToArrowFunctionRector::class => [
-            __DIR__ . '/src/console/controllers/GatewaysController.php',
-        ],
         Rector\Php80\Rector\Class_\StringableForToStringRector::class,
+
+        // TODO: Temporarily skipped to keep the Rector 2 upgrade diff small. Remove these skips and apply the rules separately.
+        Rector\Php70\Rector\Variable\WrapVariableVariableNameInCurlyBracesRector::class,
+        Rector\Php74\Rector\If_\IfToNullCoalescingAssignRector::class,
     ])
     ->withPhpSets(php80: true);
