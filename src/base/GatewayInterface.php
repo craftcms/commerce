@@ -25,6 +25,7 @@ use Throwable;
  * @phpstan-require-extends Gateway
  * @todo remove ignore: https://github.com/phpstan/phpstan/issues/6778
  * @mixin GatewayTrait
+ * @phpstan-ignore mixin.trait
  */
 interface GatewayInterface extends SavableComponentInterface
 {

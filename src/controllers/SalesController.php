@@ -478,7 +478,7 @@ class SalesController extends BaseStoreManagementController
         $variables['currencySymbol'] = Craft::$app->getLocale()->getCurrencySymbol($primaryCurrencyIso);
 
         $variables['saleApplyAmount'] = '';
-        if (isset($variables['sale']->applyAmount) && $variables['sale']->applyAmount !== null) {
+        if (isset($variables['sale']->applyAmount)) {
             if ($sale->apply == SaleRecord::APPLY_BY_PERCENT || $sale->apply == SaleRecord::APPLY_TO_PERCENT) {
                 $amount = -(float)$variables['sale']->applyAmount * 100;
                 $variables['saleApplyAmount'] = Craft::$app->getFormatter()->asDecimal($amount);

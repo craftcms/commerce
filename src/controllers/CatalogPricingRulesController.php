@@ -489,7 +489,7 @@ JS;
         $variables['currencySymbol'] = Craft::$app->getLocale()->getCurrencySymbol($primaryCurrencyIso);
 
         $variables['applyAmount'] = '';
-        if (isset($variables['catalogPricingRule']->applyAmount) && $variables['catalogPricingRule']->applyAmount !== null) {
+        if (isset($variables['catalogPricingRule']->applyAmount)) {
             if ($catalogPricingRule->apply == CatalogPricingRuleRecord::APPLY_BY_PERCENT || $catalogPricingRule->apply == CatalogPricingRuleRecord::APPLY_TO_PERCENT) {
                 $amount = -(float)$variables['catalogPricingRule']->applyAmount * 100;
                 $variables['applyAmount'] = Craft::$app->getFormatter()->asDecimal($amount);

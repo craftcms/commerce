@@ -14,6 +14,7 @@ namespace craft\commerce\base;
  * @since 2.0
  * @todo remove ignore: https://github.com/phpstan/phpstan/issues/6778
  * @mixin PlanTrait
+ * @phpstan-ignore mixin.trait
  */
 interface PlanInterface
 {

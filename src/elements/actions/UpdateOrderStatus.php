@@ -9,7 +9,6 @@ namespace craft\commerce\elements\actions;
 
 use Craft;
 use craft\base\ElementAction;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\elements\Order;
 use craft\commerce\models\OrderStatus;
 use craft\commerce\Plugin;
@@ -17,7 +16,6 @@ use craft\elements\db\ElementQueryInterface;
 use craft\helpers\Cp;
 use craft\helpers\Html;
 use craft\helpers\Json;
-use craft\models\Site;
 
 /**
  * Class Update Order Status
@@ -57,7 +55,6 @@ class UpdateOrderStatus extends ElementAction
      */
     public function getTriggerHtml(): ?string
     {
-        /** @var Site|StoreBehavior $cpSite */
         $cpSite = Cp::requestedSite();
         $orderStatuses = Plugin::getInstance()->getOrderStatuses()->getAllOrderStatuses($cpSite->getStore()->id)
             ->map(function(OrderStatus $orderStatus) {

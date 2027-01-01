@@ -67,7 +67,7 @@ class Store extends Model
      */
     public int $sortOrder = 99;
 
-    private ?string $_currency = 'USD';
+    private string $_currency = 'USD';
 
     /**
      * @var bool

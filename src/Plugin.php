@@ -357,10 +357,6 @@ class Plugin extends BasePlugin
         if (version_compare(Craft::$app->getInfo()->version, '5.1.0', '<')) {
             throw new Exception('Craft Commerce 5 requires Craft CMS 5.1+ in order to run.');
         }
-
-        if (!defined('PHP_VERSION_ID') || PHP_VERSION_ID < 80200) {
-            Craft::error('Craft Commerce requires PHP 8.2.0+ in order to run.');
-        }
     }
 
     /**

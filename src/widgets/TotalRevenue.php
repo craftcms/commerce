@@ -10,7 +10,6 @@ namespace craft\commerce\widgets;
 use Craft;
 use craft\commerce\base\StatWidgetTrait;
 use craft\commerce\base\Widget;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\helpers\Currency;
 use craft\commerce\Plugin;
 use craft\commerce\stats\TotalRevenue as TotalRevenueStat;
@@ -21,7 +20,6 @@ use craft\helpers\Cp;
 use craft\helpers\DateTimeHelper;
 use craft\helpers\Html;
 use craft\helpers\StringHelper;
-use craft\models\Site;
 
 /**
  * Total Revenue widget
@@ -72,7 +70,6 @@ class TotalRevenue extends Widget
         parent::init();
 
         if (!(isset($this->storeId)) || !$this->storeId) {
-            /** @var Site|StoreBehavior|null $site */
             $site = Cp::requestedSite();
             $this->storeId = $site?->getStore()->id ?? Plugin::getInstance()->getStores()->getPrimaryStore()->id;
         }

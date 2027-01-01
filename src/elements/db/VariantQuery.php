@@ -957,12 +957,10 @@ class VariantQuery extends PurchasableQuery
                 throw new QueryAbortedException('Unsupported status: ' . $status);
             }
 
-            if ($statusCondition !== null) {
-                if ($negate) {
-                    $condition[] = ['not', $statusCondition];
-                } else {
-                    $condition[] = $statusCondition;
-                }
+            if ($negate) {
+                $condition[] = ['not', $statusCondition];
+            } else {
+                $condition[] = $statusCondition;
             }
         }
 

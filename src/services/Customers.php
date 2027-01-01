@@ -105,7 +105,6 @@ class Customers extends Component
     {
         $customerRecord = $this->ensureCustomer($user);
         $customerRecord->primaryShippingAddressId = $addressId;
-        /** @var User|CustomerBehavior $user */
         $user->primaryShippingAddressId = $addressId;
         return $customerRecord->save();
     }
@@ -119,7 +118,6 @@ class Customers extends Component
     {
         $customerRecord = $this->ensureCustomer($user);
         $customerRecord->primaryBillingAddressId = $addressId;
-        /** @var User|CustomerBehavior $user */
         $user->primaryBillingAddressId = $addressId;
         return $customerRecord->save();
     }
@@ -147,7 +145,6 @@ class Customers extends Component
             return false;
         }
 
-        /** @var User|CustomerBehavior $user */
         $user->primaryPaymentSourceId = $paymentSourceId;
 
         if ($originalPaymentSourceId != $paymentSourceId) {
@@ -454,17 +451,14 @@ class Customers extends Component
         $shippingAddress = $order->getShippingAddress();
 
         if (!$user->fullName) {
-            $user->fullName = $billingAddress?->fullName ?? $shippingAddress?->fullName ?? '';
+            $user->fullName = $billingAddress->fullName ?? $shippingAddress->fullName ?? '';
         }
 
         $user->username = $order->getEmail();
         $user->pending = true;
         $user->setScenario(Element::SCENARIO_ESSENTIALS);
 
-        // @TODO Remove this property_exists guard once Commerce requires a Craft version where User::$affiliatedSiteId always exists
-        if (property_exists($user, 'affiliatedSiteId')) {
-            $user->affiliatedSiteId = $order->orderSiteId;
-        }
+        $user->affiliatedSiteId = $order->orderSiteId;
 
         if (Craft::$app->getElements()->saveElement($user)) {
             Craft::$app->getUsers()->assignUserToDefaultGroup($user);
@@ -478,7 +472,7 @@ class Customers extends Component
                     return;
                 }
 
-                if ($event->message->siteId === null && property_exists($user, 'affiliatedSiteId') && $user->affiliatedSiteId) {
+                if ($event->message->siteId === null && $user->affiliatedSiteId) {
                     $event->message->siteId = $user->affiliatedSiteId;
                 }
             });

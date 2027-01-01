@@ -513,9 +513,7 @@ class Gateways extends Component
             $results = $this->_createGatewayQuery()
                 ->all();
 
-            if ($this->_allGateways === null) {
-                $this->_allGateways = collect();
-            }
+            $this->_allGateways = collect();
 
             $gateways = [];
             foreach ($results as $result) {

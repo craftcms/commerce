@@ -663,7 +663,7 @@ abstract class Purchasable extends Element implements PurchasableInterface, HasS
      */
     public function getSku(): string
     {
-        return $this->_sku ?? '';
+        return $this->_sku;
     }
 
     /**

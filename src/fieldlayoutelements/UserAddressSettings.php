@@ -71,7 +71,7 @@ class UserAddressSettings extends BaseField
         }
 
         /** @var Address|CustomerAddressBehavior $element */
-        $owner = $element->getOwner();
+        $owner = $element->getOwner(); // @phpstan-ignore varTag.nativeType (the behavior is only attached to user addresses)
 
         if (!$owner instanceof User) {
             return null;

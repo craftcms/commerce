@@ -15,6 +15,7 @@
 - Fixed a bug where discounts that take a percentage off the original price could discount line items below zero. ([#4535](https://github.com/craftcms/commerce/pull/4535))
 - Fixed a bug where discounts could be saved with more than 100% off. ([#4535](https://github.com/craftcms/commerce/pull/4535))
 - Fixed a bug where tax rates with a “Unit price (minus discounts)” taxable subject were adding line item discounts to the taxable amount instead of subtracting them. ([#4534](https://github.com/craftcms/commerce/pull/4534))
+- Fixed a bug where `craft\commerce\base\Plan::getGateway()` threw a `TypeError` instead of an `InvalidConfigException` if the plan’s gateway didn’t support subscriptions.
 
 ## 5.7.11 - 2026-12-16
 

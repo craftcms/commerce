@@ -8,6 +8,8 @@ use craft\commerce\base\Purchasable;
 
 /**
  * Inventory Item model
+ *
+ * @property-read string $sku
  * @since 5.0
  */
 class InventoryItem extends Model

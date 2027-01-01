@@ -32,7 +32,6 @@ use craft\helpers\ArrayHelper;
 use craft\helpers\Cp;
 use craft\helpers\Html;
 use craft\web\assets\htmx\HtmxAsset;
-use craft\web\CpScreenResponseBehavior;
 use Illuminate\Support\Collection;
 use yii\base\InvalidConfigException;
 use yii\db\Exception;
@@ -99,7 +98,6 @@ class InventoryController extends BaseCpController
                 ])
             ->prepareScreen(
                 function(Response $response, string $containerId) {
-                    /** @var CpScreenResponseBehavior $response */
                     $this->getView()->registerJs('htmx.process(document.getElementById("' . $containerId . '"));');
                 }
             );
@@ -762,7 +760,7 @@ JS, [
         $fulfillmentLevels = $this->_setFulfillmentLevelOrders(
             $inventory->getOutstandingInventoryFulfillmentLevels($inventoryItemId, $inventoryLocation->id)
         );
-        $committedTotal = $inventory->getInventoryLevel($inventoryItemId, $inventoryLocation->id)?->committedTotal ?? 0;
+        $committedTotal = $inventory->getInventoryLevel($inventoryItemId, $inventoryLocation->id)->committedTotal ?? 0;
 
         return $this->asCpModal()
             ->contentTemplate('commerce/inventory/levels/_unfulfilledOrdersModal', [
@@ -814,7 +812,7 @@ JS, [
                 'title' => Craft::t('commerce', 'Orders'),
                 'inventoryLocation' => $inventoryLocation,
                 'rows' => $rows,
-                'reservedTotal' => $inventory->getInventoryLevel($inventoryItemId, $inventoryLocation->id)?->reservedTotal ?? 0,
+                'reservedTotal' => $inventory->getInventoryLevel($inventoryItemId, $inventoryLocation->id)->reservedTotal ?? 0,
             ]);
     }
 

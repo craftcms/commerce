@@ -11,7 +11,6 @@ use Craft;
 use craft\base\Element;
 use craft\base\ElementInterface;
 use craft\base\Field;
-use craft\behaviors\DraftBehavior;
 use craft\commerce\base\HasStoreInterface;
 use craft\commerce\base\StoreTrait;
 use craft\commerce\behaviors\CurrencyAttributeBehavior;
@@ -971,7 +970,6 @@ JS, [
         }
 
         if ($this->getIsDraft()) {
-            /** @var static|DraftBehavior $this */
             return $this->canCreateDrafts($user);
         }
 
@@ -1812,8 +1810,7 @@ JS, [
     {
         $productType = $this->getType();
 
-        // check for null just incase the value comes back as 1, 0, true or false
-        if (!$productType->hasProductTitleField && $productType->hasProductTitleField !== null) {
+        if (!$productType->hasProductTitleField) {
             // Make sure that the locale has been loaded in case the title format has any Date/Time fields
             Craft::$app->getLocale();
             // Set Craft to the entry's site's language, in case the title format has any static translations

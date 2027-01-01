@@ -22,11 +22,9 @@ use craft\db\Query;
 use craft\errors\SiteNotFoundException;
 use craft\events\ConfigEvent;
 use craft\helpers\Assets;
-use craft\helpers\DateTimeHelper;
 use craft\helpers\Db;
 use craft\helpers\StringHelper;
 use craft\mail\Message;
-use DateTime;
 use Illuminate\Support\Collection;
 use Throwable;
 use yii\base\Component;
@@ -359,7 +357,7 @@ class Emails extends Component
             $emailRecord->uid = $emailUid;
             $emailRecord->pdfId = $pdfUid ? Db::idByUid(Table::PDFS, $pdfUid) : null;
             $emailRecord->language = $data['language'] ?? EmailRecord::LOCALE_ORDER_LANGUAGE;
-            $emailRecord->renderSiteId = $renderSite?->id ?? null;
+            $emailRecord->renderSiteId = $renderSite->id ?? null;
 
             $emailRecord->save(false);
 
@@ -460,14 +458,6 @@ class Emails extends Component
         // Temporarily disable lazy transform generation
         $generateTransformsBeforePageLoad = $generalConfig->generateTransformsBeforePageLoad;
         $generalConfig->generateTransformsBeforePageLoad = true;
-
-        // Make sure date vars are in the correct format
-        $dateFields = ['dateOrdered', 'datePaid', 'dateFirstPaid'];
-        foreach ($dateFields as $dateField) {
-            if (isset($order->{$dateField}) && !($order->{$dateField} instanceof DateTime) && $order->{$dateField}) {
-                $order->{$dateField} = DateTimeHelper::toDateTime($order->{$dateField});
-            }
-        }
 
         //sending emails
         $renderVariables = compact('order', 'orderHistory', 'option', 'orderData');

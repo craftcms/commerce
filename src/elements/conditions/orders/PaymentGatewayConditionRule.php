@@ -130,7 +130,7 @@ class PaymentGatewayConditionRule extends BaseMultiSelectConditionRule implement
     public function matchElement(ElementInterface $element): bool
     {
         /** @var Order $element */
-        $gatewayUid = $element->getGateway()?->uid ?? '';
+        $gatewayUid = $element->getGateway()->uid ?? '';
         return $this->matchValue($gatewayUid);
     }
 }

@@ -590,7 +590,7 @@ class Discount extends Model implements HasStoreInterface
 
     public function getPercentDiscountAsPercent(): string
     {
-        return Craft::$app->getFormatter()->asPercent(-($this->percentDiscount ?? 0.0));
+        return Craft::$app->getFormatter()->asPercent(-$this->percentDiscount);
     }
 
     /**

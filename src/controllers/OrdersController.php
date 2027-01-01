@@ -14,7 +14,6 @@ use craft\base\Field;
 use craft\commerce\base\Gateway;
 use craft\commerce\base\Purchasable as PurchasableElement;
 use craft\commerce\base\PurchasableInterface;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\collections\InventoryMovementCollection;
 use craft\commerce\db\Table;
 use craft\commerce\elements\db\PurchasableQuery;
@@ -68,7 +67,6 @@ use craft\helpers\MoneyHelper;
 use craft\helpers\Number;
 use craft\helpers\StringHelper;
 use craft\helpers\UrlHelper;
-use craft\models\Site;
 use craft\web\assets\inputmask\InputmaskAsset;
 use craft\web\assets\money\MoneyAsset;
 use craft\web\Controller;
@@ -142,7 +140,6 @@ class OrdersController extends Controller
         Craft::$app->getView()->registerAssetBundle(CommerceCpAsset::class);
 
         $site = Cp::requestedSite();
-        /** @var StoreBehavior $site */
         $store = $site->getStore();
 
         Craft::$app->getView()->registerJs('window.orderEdit = {};', View::POS_BEGIN);
@@ -718,11 +715,9 @@ JS, []);
             ArrayHelper::removeValue($orderFields, $removeProp);
         }
 
-        if (($fieldLayout = $order->getFieldLayout()) !== null) {
-            foreach ($fieldLayout->getCustomFields() as $field) {
-                /** @var Field $field */
-                ArrayHelper::removeValue($orderFields, $field->handle);
-            }
+        foreach ($order->getFieldLayout()->getCustomFields() as $field) {
+            /** @var Field $field */
+            ArrayHelper::removeValue($orderFields, $field->handle);
         }
 
         $extraFields = [
@@ -1238,7 +1233,6 @@ JS, []);
     {
         $this->requireAcceptsJson();
 
-        /** @var Site|StoreBehavior|null $site */
         $site = Cp::requestedSite();
         $storeId = $site?->getStore()->id ?? null;
 
@@ -2081,7 +2075,7 @@ JS, []);
                 $lineItem->setPrice($price);
             }
 
-            if ($qty !== null && $qty > 0) {
+            if ($qty > 0) {
                 $lineItems[] = $lineItem;
             }
 
@@ -2244,11 +2238,11 @@ JS, []);
 
         $purchasablesById = [];
         foreach ($elementIdsByType as $type => $ids) {
-            /** @var ElementInterface $type */
-
             if (!class_exists($type)) {
                 continue;
             }
+
+            /** @var class-string<ElementInterface> $type */
 
             /** @var ElementQuery $query */
             $query = $type::find();

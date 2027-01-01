@@ -37,7 +37,7 @@ trait InventoryLocationTrait
     public function setInventoryLocation(?InventoryLocation $inventoryLocation): void
     {
         $this->_inventoryLocation = $inventoryLocation;
-        $this->inventoryLocationId = $inventoryLocation?->id ?? null;
+        $this->inventoryLocationId = $inventoryLocation->id ?? null;
     }
 
     /**

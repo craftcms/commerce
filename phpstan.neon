@@ -3,5 +3,10 @@ includes:
 
 parameters:
     level: 5
+    treatPhpDocTypesAsCertain: false
     paths:
         - src
+    stubFiles:
+        - tools/phpstan/stubs/Response.stub
+        - tools/phpstan/stubs/Site.stub
+        - tools/phpstan/stubs/User.stub

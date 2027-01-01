@@ -10,7 +10,6 @@ namespace craft\commerce\widgets;
 use Craft;
 use craft\commerce\base\StatWidgetTrait;
 use craft\commerce\base\Widget;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\Plugin;
 use craft\commerce\stats\TopProducts as TopProductsStat;
 use craft\commerce\web\assets\commercewidgets\CommerceWidgetsAsset;
@@ -19,7 +18,6 @@ use craft\helpers\Cp;
 use craft\helpers\DateTimeHelper;
 use craft\helpers\Html;
 use craft\helpers\StringHelper;
-use craft\models\Site;
 use craft\web\assets\admintable\AdminTableAsset;
 
 /**
@@ -78,7 +76,6 @@ class TopProducts extends Widget
         parent::init();
 
         if (!(isset($this->storeId)) || !$this->storeId) {
-            /** @var Site|StoreBehavior|null $site */
             $site = Cp::requestedSite();
             $this->storeId = $site?->getStore()->id ?? Plugin::getInstance()->getStores()->getPrimaryStore()->id;
         }

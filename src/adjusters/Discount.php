@@ -300,7 +300,7 @@ class Discount extends Component implements AdjusterInterface
             }
         }
 
-        if ($discount->baseDiscount !== null && $discount->baseDiscount != 0) {
+        if ($discount->baseDiscount != 0) {
             $baseDiscountAdjustment = $this->_createOrderAdjustment($discount);
             $baseDiscountAdjustment->amount = $discount->baseDiscount;
             $adjustments[] = $baseDiscountAdjustment;
