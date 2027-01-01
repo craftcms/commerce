@@ -69,7 +69,6 @@ class InventoryItem extends Model
         /** @phpstan-ignore-next-line */
         $this->_purchasable = Craft::$app->getElements()->getElementById(elementId: $this->purchasableId, siteId: $siteId);
 
-        /** @phpstan-ignore-next-line */
         return $this->_purchasable;
     }
 

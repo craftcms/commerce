@@ -399,7 +399,6 @@ class OrdersController extends Controller
             ->each(fn(InventoryFulfillmentLevel $fulfillmentLevel) => $fulfillmentLevel->setOrder($order))
             ->groupBy('inventoryLocationId');
 
-        /** @phpstan-ignore-next-line */
         $response = $this->asCpModal()
             ->action('commerce/orders/fulfill')
             ->submitButtonLabel(Craft::t('commerce', 'Update'))
