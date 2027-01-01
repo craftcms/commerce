@@ -36,6 +36,6 @@ class EmailDiscountUse extends ActiveRecord
 
     public function getDiscount(): ActiveQueryInterface
     {
-        return $this->hasOne(Discount::class, ['id', 'discountId']);
+        return $this->hasOne(Discount::class, ['id' => 'discountId']);
     }
 }

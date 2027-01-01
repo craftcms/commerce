@@ -102,11 +102,11 @@ class Discount extends ActiveRecord
 
     public function getPurchasables(): ActiveQueryInterface
     {
-        return $this->hasMany(Purchasable::class, ['id' => 'discountId'])->via('discountPurchasables');
+        return $this->hasMany(Purchasable::class, ['id' => 'purchasableId'])->via('discountPurchasables');
     }
 
     public function getCategories(): ActiveQueryInterface
     {
-        return $this->hasMany(Category::class, ['id' => 'discountId'])->via('discountCategories');
+        return $this->hasMany(Category::class, ['id' => 'categoryId'])->via('discountCategories');
     }
 }

@@ -45,11 +45,11 @@ class SaleCategory extends ActiveRecord
 
     public function getSale(): ActiveQueryInterface
     {
-        return $this->hasOne(Sale::class, ['saleId' => 'id']);
+        return $this->hasOne(Sale::class, ['id' => 'saleId']);
     }
 
     public function getCategory(): ActiveQueryInterface
     {
-        return $this->hasOne(Category::class, ['saleId' => 'id']);
+        return $this->hasOne(Category::class, ['id' => 'categoryId']);
     }
 }

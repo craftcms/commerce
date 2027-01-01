@@ -39,11 +39,11 @@ class ProductTypeSite extends ActiveRecord
 
     public function getProductType(): ActiveQueryInterface
     {
-        return $this->hasOne(ProductType::class, ['id', 'productTypeId']);
+        return $this->hasOne(ProductType::class, ['id' => 'productTypeId']);
     }
 
     public function getSite(): ActiveQueryInterface
     {
-        return $this->hasOne(Site::class, ['id', 'siteId']);
+        return $this->hasOne(Site::class, ['id' => 'siteId']);
     }
 }

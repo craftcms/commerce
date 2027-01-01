@@ -320,7 +320,7 @@ class Store extends Model
     {
         return [
             'name' => Craft::t('commerce', 'Name'),
-            'commerce' => Craft::t('commerce', 'Handle'),
+            'handle' => Craft::t('commerce', 'Handle'),
             'primary' => Craft::t('commerce', 'Primary'),
         ];
     }

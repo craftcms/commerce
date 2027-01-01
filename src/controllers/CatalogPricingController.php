@@ -8,7 +8,6 @@
 namespace craft\commerce\controllers;
 
 use Craft;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\elements\conditions\purchasables\CatalogPricingCondition;
 use craft\commerce\elements\conditions\purchasables\CatalogPricingPurchasableConditionRule;
 use craft\commerce\helpers\Purchasable;
@@ -18,7 +17,6 @@ use craft\commerce\web\assets\catalogpricing\CatalogPricingAsset;
 use craft\errors\SiteNotFoundException;
 use craft\helpers\Cp;
 use craft\helpers\Html;
-use craft\models\Site;
 use craft\web\assets\htmx\HtmxAsset;
 use yii\base\InvalidArgumentException;
 use yii\base\InvalidConfigException;
@@ -64,7 +62,6 @@ class CatalogPricingController extends BaseStoreManagementController
             throw new NotFoundHttpException('Site not found');
         }
 
-        /** @var Site|StoreBehavior $site */
         $store = $site->getStore();
 
         $purchasableId = Craft::$app->getRequest()->getQueryParam('purchasableId');
@@ -137,7 +134,6 @@ class CatalogPricingController extends BaseStoreManagementController
             $conditionBuilder = Craft::$app->getConditions()->createCondition($condition['condition']);
         }
 
-        /** @var Site|null|StoreBehavior $site */
         $site = Craft::$app->getSites()->getSiteById($siteId);
         if (!$site) {
             throw new InvalidArgumentException('Invalid site ID: ' . $siteId);

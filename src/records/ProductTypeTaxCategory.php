@@ -33,11 +33,11 @@ class ProductTypeTaxCategory extends ActiveRecord
 
     public function getProductType(): ActiveQueryInterface
     {
-        return $this->hasOne(ProductType::class, ['id', 'productTypeId']);
+        return $this->hasOne(ProductType::class, ['id' => 'productTypeId']);
     }
 
     public function getTaxCategory(): ActiveQueryInterface
     {
-        return $this->hasOne(TaxCategory::class, ['id', 'taxCategoryId']);
+        return $this->hasOne(TaxCategory::class, ['id' => 'taxCategoryId']);
     }
 }

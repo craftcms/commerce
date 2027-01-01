@@ -45,7 +45,7 @@ class Product extends ActiveRecord
 
     public function getVariants(): ActiveQueryInterface
     {
-        return $this->hasMany(Variant::class, ['productId' => 'id']);
+        return $this->hasMany(Variant::class, ['primaryOwnerId' => 'id']);
     }
 
     public function getElement(): ActiveQueryInterface
@@ -55,6 +55,6 @@ class Product extends ActiveRecord
 
     public function getType(): ActiveQueryInterface
     {
-        return $this->hasOne(ProductType::class, ['id' => 'productTypeId']);
+        return $this->hasOne(ProductType::class, ['id' => 'typeId']);
     }
 }

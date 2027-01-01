@@ -9,8 +9,8 @@ namespace craft\commerce\records;
 
 use craft\commerce\db\Table;
 use craft\db\ActiveRecord;
-use craft\elements\User;
 use craft\records\Element;
+use craft\records\User;
 use DateTime;
 use yii\db\ActiveQueryInterface;
 
@@ -118,7 +118,7 @@ class Order extends ActiveRecord
 
     public function getDiscount(): ActiveQueryInterface
     {
-        return $this->hasOne(Discount::class, ['code' => 'couponCode']);
+        return $this->hasOne(Discount::class, ['id' => 'discountId'])->viaTable(Table::COUPONS, ['code' => 'couponCode']);
     }
 
     public function getGateway(): ActiveQueryInterface

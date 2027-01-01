@@ -45,7 +45,7 @@ class SaleUserGroup extends ActiveRecord
 
     public function getSale(): ActiveQueryInterface
     {
-        return $this->hasOne(Sale::class, ['saleId' => 'id']);
+        return $this->hasOne(Sale::class, ['id' => 'saleId']);
     }
 
     /**
@@ -53,6 +53,6 @@ class SaleUserGroup extends ActiveRecord
      */
     public function getUserGroup(): ActiveQueryInterface
     {
-        return $this->hasOne(UserGroup::class, ['saleId' => 'id']);
+        return $this->hasOne(UserGroup::class, ['id' => 'userGroupId']);
     }
 }

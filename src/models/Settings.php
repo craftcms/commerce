@@ -9,7 +9,6 @@ namespace craft\commerce\models;
 
 use Craft;
 use craft\commerce\base\Model;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\errors\CurrencyException;
 use craft\commerce\Plugin;
 use craft\errors\SiteNotFoundException;
@@ -308,7 +307,6 @@ class Settings extends Model
      */
     public function getPaymentCurrency(string $siteHandle = null): ?string
     {
-        /** @var Site|StoreBehavior|null $site */
         $site = $siteHandle ? Craft::$app->getSites()->getSiteByHandle($siteHandle) : Craft::$app->getSites()->getPrimarySite();
         if (!$site) {
             throw new InvalidConfigException("Invalid site: $siteHandle");

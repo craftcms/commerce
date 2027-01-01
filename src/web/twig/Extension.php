@@ -8,12 +8,10 @@
 namespace craft\commerce\web\twig;
 
 use Craft;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\helpers\Currency;
 use craft\commerce\helpers\PaymentForm;
 use craft\commerce\models\Store;
 use craft\errors\SiteNotFoundException;
-use craft\models\Site;
 use Twig\Extension\AbstractExtension;
 use Twig\Extension\GlobalsInterface;
 use Twig\TwigFilter;
@@ -53,7 +51,6 @@ class Extension extends AbstractExtension implements GlobalsInterface
     {
         $currentStore = null;
 
-        /** @var Site|StoreBehavior $currentSite */
         $currentSite = Craft::$app->getSites()->getCurrentSite();
         if ($currentSite->getBehavior('commerce:store') !== null) {
             $currentStore = $currentSite->getStore();

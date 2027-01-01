@@ -35,6 +35,6 @@ class Donation extends ActiveRecord
 
     public function getElement(): ActiveQueryInterface
     {
-        return $this->hasOne(Element::class, ['id', 'id']);
+        return $this->hasOne(Element::class, ['id' => 'id']);
     }
 }

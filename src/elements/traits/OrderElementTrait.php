@@ -8,7 +8,6 @@
 namespace craft\commerce\elements\traits;
 
 use Craft;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\elements\actions\CopyLoadCartUrl;
 use craft\commerce\elements\actions\DownloadOrderPdfAction;
 use craft\commerce\elements\actions\UpdateOrderStatus;
@@ -304,7 +303,6 @@ trait OrderElementTrait
     {
         $siteHandle = Craft::$app->getRequest()->getParam('site');
         $site = $siteHandle ? Craft::$app->getSites()->getSiteByHandle($siteHandle) : Craft::$app->getSites()->getCurrentSite();
-        /** @var StoreBehavior $site */
         $store = $site->getStore();
         $orderCriteria = ['isCompleted' => true, 'storeId' => $store->id];
 

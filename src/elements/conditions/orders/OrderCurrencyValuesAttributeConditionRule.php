@@ -12,13 +12,11 @@ use craft\base\conditions\ConditionInterface;
 use craft\base\ElementInterface;
 use craft\base\FieldInterface;
 use craft\commerce\base\HasStoreInterface;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\Plugin;
 use craft\elements\conditions\ElementConditionInterface;
 use craft\fields\conditions\MoneyFieldConditionRule;
 use craft\fields\Money;
 use craft\helpers\Cp;
-use craft\models\Site;
 use Money\Currency;
 use yii\db\QueryInterface;
 
@@ -78,7 +76,6 @@ abstract class OrderCurrencyValuesAttributeConditionRule extends MoneyFieldCondi
                 $currentSite = Cp::requestedSite();
             }
             $currentSite ??= Craft::$app->getSites()->getCurrentSite();
-            /** @var Site|StoreBehavior $currentSite */
 
             if ($currentSite->getBehavior('commerce:store')) {
                 $this->currency = $currentSite->getStore()->getCurrency();

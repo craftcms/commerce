@@ -33,11 +33,11 @@ class ProductTypeShippingCategory extends ActiveRecord
 
     public function getProductType(): ActiveQueryInterface
     {
-        return $this->hasOne(ProductType::class, ['id', 'productTypeId']);
+        return $this->hasOne(ProductType::class, ['id' => 'productTypeId']);
     }
 
     public function getShippingCategory(): ActiveQueryInterface
     {
-        return $this->hasOne(ShippingCategory::class, ['id', 'shippingCategoryId']);
+        return $this->hasOne(ShippingCategory::class, ['id' => 'shippingCategoryId']);
     }
 }

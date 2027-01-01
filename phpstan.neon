@@ -1,5 +1,6 @@
 includes:
     - vendor/craftcms/phpstan/phpstan.neon
+    - vendor/mspirkov/yii2-phpstan/extension.neon
 
 parameters:
     level: 5
@@ -10,3 +11,30 @@ parameters:
         - tools/phpstan/stubs/Response.stub
         - tools/phpstan/stubs/Site.stub
         - tools/phpstan/stubs/User.stub
+    mspirkovYii2:
+        enableAllRules: false
+        enableValidationRules: true
+        aliases:
+            '@craft/commerce': src
+        yiiAppTypes:
+            -
+                paths:
+                    - src
+                type: craft\console\Application|craft\web\Application
+            -
+                paths:
+                    - src/console
+                type: craft\console\Application
+                nullable: false
+            -
+                paths:
+                    - src/controllers
+                type: craft\web\Application
+                nullable: false
+    ignoreErrors:
+        # TODO: Remove once `ProjectConfig::packAssociativeArray()` is documented as accepting lists in craftcms/cms
+        -
+            message: '#^Parameter \#1 \$array of static method craft\\helpers\\ProjectConfig\:\:packAssociativeArray\(\) expects array\<string, mixed\>, list given\.$#'
+            identifier: argument.type
+            count: 1
+            path: src/models/ProductType.php

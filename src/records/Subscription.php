@@ -56,7 +56,7 @@ class Subscription extends ActiveRecord
      */
     public function getGateway(): ActiveQueryInterface
     {
-        return $this->hasOne(Gateway::class, ['gatewayId' => 'id']);
+        return $this->hasOne(Gateway::class, ['id' => 'gatewayId']);
     }
 
     /**
@@ -66,7 +66,7 @@ class Subscription extends ActiveRecord
      */
     public function getUser(): ActiveQueryInterface
     {
-        return $this->hasOne(User::class, ['userId' => 'id']);
+        return $this->hasOne(User::class, ['id' => 'userId']);
     }
 
     /**
@@ -76,6 +76,6 @@ class Subscription extends ActiveRecord
      */
     public function getPlan(): ActiveQueryInterface
     {
-        return $this->hasOne(Plan::class, ['planId' => 'id']);
+        return $this->hasOne(Plan::class, ['id' => 'planId']);
     }
 }

@@ -11,6 +11,7 @@ use yii\db\ActiveQueryInterface;
  *
  * @author Pixel & Tonic, Inc. <support@pixelandtonic.com>
  * @since 5.0.0
+ * @phpstan-require-extends ActiveRecord
  */
 trait StoreRecordTrait
 {
@@ -19,7 +20,6 @@ trait StoreRecordTrait
      */
     public function getStore(): ActiveQueryInterface
     {
-        /** @var ActiveRecord $this */
         return $this->hasOne(Store::class, ['id' => 'storeId']);
     }
 }
