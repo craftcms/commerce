@@ -8,6 +8,8 @@ use craft\commerce\base\Purchasable;
 
 /**
  * Inventory Item model
+ *
+ * @property-read string $sku
  * @since 5.0
  */
 class InventoryItem extends Model
@@ -69,7 +71,6 @@ class InventoryItem extends Model
         /** @phpstan-ignore-next-line */
         $this->_purchasable = Craft::$app->getElements()->getElementById(elementId: $this->purchasableId, siteId: $siteId);
 
-        /** @phpstan-ignore-next-line */
         return $this->_purchasable;
     }
 

@@ -16,7 +16,6 @@ use craft\controllers\EditUserTrait;
 use craft\helpers\ArrayHelper;
 use craft\helpers\Cp;
 use craft\helpers\Html;
-use craft\web\CpScreenResponseBehavior;
 use yii\base\InvalidConfigException;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
@@ -46,7 +45,7 @@ class UsersController extends BaseFrontEndController
     {
         $user = $this->editedUser($userId);
 
-        /** @var Response|CpScreenResponseBehavior $response */
+        /** @var \craft\web\Response $response */
         $response = $this->asEditUserScreen($user, 'commerce');
 
         $view = Craft::$app->getView();

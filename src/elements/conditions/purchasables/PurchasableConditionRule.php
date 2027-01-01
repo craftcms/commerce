@@ -168,10 +168,6 @@ class PurchasableConditionRule extends BaseConditionRule implements ElementCondi
             return true;
         }
 
-        if (!is_array($ids)) {
-            return false;
-        }
-
         return in_array($element->id, $ids);
     }
 }

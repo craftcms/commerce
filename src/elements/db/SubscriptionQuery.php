@@ -790,10 +790,8 @@ class SubscriptionQuery extends ElementQuery
             $this->subQuery->andWhere(Db::parseDateParam('commerce_subscriptions.dateExpired', $this->dateExpired));
         }
 
-        if (isset($this->onTrial) && $this->onTrial === true) {
-            $this->subQuery->andWhere($this->_getTrialCondition(true));
-        } elseif (isset($this->onTrial) && $this->onTrial === false) {
-            $this->subQuery->andWhere($this->_getTrialCondition(false));
+        if (isset($this->onTrial)) {
+            $this->subQuery->andWhere($this->_getTrialCondition($this->onTrial));
         }
 
         return parent::beforePrepare();

@@ -67,7 +67,7 @@ class Store extends Model
      */
     public int $sortOrder = 99;
 
-    private ?string $_currency = 'USD';
+    private string $_currency = 'USD';
 
     /**
      * @var bool
@@ -320,7 +320,7 @@ class Store extends Model
     {
         return [
             'name' => Craft::t('commerce', 'Name'),
-            'commerce' => Craft::t('commerce', 'Handle'),
+            'handle' => Craft::t('commerce', 'Handle'),
             'primary' => Craft::t('commerce', 'Primary'),
         ];
     }

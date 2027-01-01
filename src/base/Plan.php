@@ -76,13 +76,13 @@ abstract class Plan extends Model implements PlanInterface, CpEditable
     public function getGateway(): ?SubscriptionGatewayInterface
     {
         if (!isset($this->_gateway)) {
-            /** @var Gateway|SubscriptionGatewayInterface|null $gateway */
             $gateway = Commerce::getInstance()->getGateways()->getGatewayById($this->gatewayId);
-            $this->_gateway = $gateway;
-        }
 
-        if ($this->_gateway && !$this->_gateway instanceof SubscriptionGatewayInterface) {
-            throw new InvalidConfigException('This gateway does not support subscriptions');
+            if ($gateway && !$gateway instanceof SubscriptionGatewayInterface) {
+                throw new InvalidConfigException('This gateway does not support subscriptions');
+            }
+
+            $this->_gateway = $gateway;
         }
 
         return $this->_gateway;

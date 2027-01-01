@@ -660,7 +660,7 @@ class Variant extends Purchasable implements NestedElementInterface
         if ($this->_productSlug === null) {
             $product = $this->getOwner();
 
-            $this->_productSlug = $product?->slug ?? null;
+            $this->_productSlug = $product->slug ?? null;
         }
 
         return $this->_productSlug;
@@ -686,7 +686,7 @@ class Variant extends Purchasable implements NestedElementInterface
         if ($this->_productTypeHandle === null) {
             $product = $this->getOwner();
 
-            $this->_productTypeHandle = $product ? ($product->getType()?->handle ?? null) : null;
+            $this->_productTypeHandle = $product ? ($product->getType()->handle ?? null) : null;
         }
 
         return $this->_productTypeHandle;

@@ -196,22 +196,20 @@ class TopProducts extends Stat
     {
         $select = 'SUM([[li.subtotal]])';
 
-        if (is_array($this->revenueOptions)) {
-            if (in_array(self::REVENUE_OPTION_DISCOUNT, $this->revenueOptions, true)) {
-                $select .= '+ [[adjustments.discount]]';
-            }
+        if (in_array(self::REVENUE_OPTION_DISCOUNT, $this->revenueOptions, true)) {
+            $select .= '+ [[adjustments.discount]]';
+        }
 
-            if (!in_array(self::REVENUE_OPTION_TAX_INCLUDED, $this->revenueOptions, true)) {
-                $select .= '- [[adjustments.tax_included]]';
-            }
+        if (!in_array(self::REVENUE_OPTION_TAX_INCLUDED, $this->revenueOptions, true)) {
+            $select .= '- [[adjustments.tax_included]]';
+        }
 
-            if (!in_array(self::REVENUE_OPTION_TAX, $this->revenueOptions, true)) {
-                $select .= '- [[adjustments.tax]]';
-            }
+        if (!in_array(self::REVENUE_OPTION_TAX, $this->revenueOptions, true)) {
+            $select .= '- [[adjustments.tax]]';
+        }
 
-            if (!in_array(self::REVENUE_OPTION_SHIPPING, $this->revenueOptions, true)) {
-                $select .= '- [[adjustments.shipping]]';
-            }
+        if (!in_array(self::REVENUE_OPTION_SHIPPING, $this->revenueOptions, true)) {
+            $select .= '- [[adjustments.shipping]]';
         }
 
         $select = $this->_ifNullDbFunc . '(' . $select . ', SUM([[li.subtotal]]))';
@@ -279,22 +277,20 @@ class TopProducts extends Stat
     {
         $groupBy = '[[v.primaryOwnerId]], [[es.title]]';
 
-        if (is_array($this->revenueOptions)) {
-            if (in_array(self::REVENUE_OPTION_DISCOUNT, $this->revenueOptions, true)) {
-                $groupBy .= ', [[adjustments.discount]]';
-            }
+        if (in_array(self::REVENUE_OPTION_DISCOUNT, $this->revenueOptions, true)) {
+            $groupBy .= ', [[adjustments.discount]]';
+        }
 
-            if (!in_array(self::REVENUE_OPTION_TAX_INCLUDED, $this->revenueOptions, true)) {
-                $groupBy .= ', [[adjustments.tax_included]]';
-            }
+        if (!in_array(self::REVENUE_OPTION_TAX_INCLUDED, $this->revenueOptions, true)) {
+            $groupBy .= ', [[adjustments.tax_included]]';
+        }
 
-            if (!in_array(self::REVENUE_OPTION_TAX, $this->revenueOptions, true)) {
-                $groupBy .= ', [[adjustments.tax]]';
-            }
+        if (!in_array(self::REVENUE_OPTION_TAX, $this->revenueOptions, true)) {
+            $groupBy .= ', [[adjustments.tax]]';
+        }
 
-            if (!in_array(self::REVENUE_OPTION_SHIPPING, $this->revenueOptions, true)) {
-                $groupBy .= ', [[adjustments.shipping]]';
-            }
+        if (!in_array(self::REVENUE_OPTION_SHIPPING, $this->revenueOptions, true)) {
+            $groupBy .= ', [[adjustments.shipping]]';
         }
 
         return $groupBy;

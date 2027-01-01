@@ -38,11 +38,11 @@ class Variant extends ActiveRecord
 
     public function getProduct(): ActiveQueryInterface
     {
-        return $this->hasOne(Product::class, ['id', 'productId']);
+        return $this->hasOne(Product::class, ['id' => 'primaryOwnerId']);
     }
 
     public function getElement(): ActiveQueryInterface
     {
-        return $this->hasOne(Element::class, ['id', 'id']);
+        return $this->hasOne(Element::class, ['id' => 'id']);
     }
 }

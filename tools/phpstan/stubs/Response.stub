@@ -1,0 +1,25 @@
+<?php
+
+namespace craft\web;
+
+// PHPStan requires classes referenced by a stub to be declared in a stub as well.
+class CpModalResponseBehavior
+{
+}
+
+class CpScreenResponseBehavior
+{
+}
+
+/**
+ * Craft attaches `CpScreenResponseBehavior` in `Controller::asCpScreen()` and `CpModalResponseBehavior`
+ * in `Controller::asCpModal()`, but only documents the former.
+ *
+ * @todo Remove this stub once `@mixin CpModalResponseBehavior` is added to `craft\web\Response` in craftcms/cms
+ *
+ * @mixin CpScreenResponseBehavior
+ * @mixin CpModalResponseBehavior
+ */
+class Response
+{
+}

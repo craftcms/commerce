@@ -10,7 +10,7 @@ namespace craft\commerce\records;
 use craft\commerce\base\StoreRecordTrait;
 use craft\commerce\db\Table;
 use craft\db\ActiveRecord;
-use craft\elements\User;
+use craft\records\User;
 use DateTime;
 use yii\base\InvalidConfigException;
 use yii\db\ActiveQueryInterface;

@@ -26,7 +26,6 @@ use craft\helpers\Component as ComponentHelper;
 use craft\helpers\Html;
 use craft\helpers\UrlHelper;
 use craft\models\FieldLayout;
-use craft\web\CpScreenResponseBehavior;
 use yii\web\Response;
 
 /**
@@ -636,7 +635,7 @@ JS, [
 
         if (!$this->isTransferDraft()) {
 
-            /** @var Response|CpScreenResponseBehavior $response */
+            /** @var \craft\web\Response $response */
             $response->additionalButtonsHtml(Html::a(
                 Craft::t('commerce', 'Receive Inventory'),
                 '#',
@@ -647,7 +646,7 @@ JS, [
             ));
         }
 
-        /** @var Response|CpScreenResponseBehavior $response */
+        /** @var \craft\web\Response $response */
         $response->crumbs([
             [
                 'label' => Craft::t('commerce', 'Commerce'),
@@ -855,7 +854,7 @@ JS, [
                 $detailRecord->transferId = $this->id;
                 $detailRecord->inventoryItemId = $detail->inventoryItemId;
                 $inventoryItem = $detail->inventoryItemId ? Plugin::getInstance()->getInventory()->getInventoryItemById($detail->inventoryItemId) : null;
-                $detailRecord->inventoryItemDescription = $inventoryItem?->sku ?? '';
+                $detailRecord->inventoryItemDescription = $inventoryItem->sku ?? '';
                 $detailRecord->quantity = $detail->quantity;
                 $detailRecord->quantityAccepted = $detail->quantityAccepted;
                 $detailRecord->quantityRejected = $detail->quantityRejected;

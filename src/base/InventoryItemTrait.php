@@ -37,7 +37,7 @@ trait InventoryItemTrait
     public function setInventoryItem(?InventoryItem $inventoryItem): void
     {
         $this->_inventoryItem = $inventoryItem;
-        $this->inventoryItemId = $inventoryItem?->id ?? null;
+        $this->inventoryItemId = $inventoryItem->id ?? null;
     }
 
     /**

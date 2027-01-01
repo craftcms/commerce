@@ -316,7 +316,7 @@ class CartController extends BaseFrontEndController
                     $lineItem->setOptions($this->request->getParam("lineItems.$key.options", $lineItem->getOptions()));
 
                     $removeLine = $this->request->getParam("lineItems.$key.remove", false);
-                    if (($lineItem->qty !== null && $lineItem->qty == 0) || $removeLine) {
+                    if ($lineItem->qty == 0 || $removeLine) {
                         $this->_cart->removeLineItem($lineItem);
                     } else {
                         $this->_cart->addLineItem($lineItem);

@@ -147,7 +147,7 @@ class PaymentCurrencies extends Component
      */
     public function getPrimaryPaymentCurrencyIso(?int $storeId = null): string
     {
-        return $this->getPrimaryPaymentCurrency($storeId)?->iso ?? 'USD';
+        return $this->getPrimaryPaymentCurrency($storeId)->iso ?? 'USD';
     }
 
     /**

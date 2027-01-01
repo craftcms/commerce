@@ -9,7 +9,7 @@ namespace craft\commerce\records;
 
 use craft\commerce\db\Table;
 use craft\db\ActiveRecord;
-use craft\elements\Category;
+use craft\records\Category;
 use yii\db\ActiveQueryInterface;
 
 /**

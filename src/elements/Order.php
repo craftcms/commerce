@@ -21,7 +21,6 @@ use craft\commerce\base\PurchasableInterface;
 use craft\commerce\base\ShippingMethodInterface;
 use craft\commerce\base\StoreTrait;
 use craft\commerce\behaviors\CurrencyAttributeBehavior;
-use craft\commerce\behaviors\CustomerBehavior;
 use craft\commerce\db\Table;
 use craft\commerce\elements\traits\OrderElementTrait;
 use craft\commerce\elements\traits\OrderNoticesTrait;
@@ -1316,7 +1315,7 @@ class Order extends Element implements HasStoreInterface
             $storeSites = $this->getStore()->getSites();
             $primarySite = Craft::$app->getSites()->getPrimarySite();
             // Prefer the Craft primary site if it belongs to this store, otherwise use the first available site
-            $this->orderSiteId = $storeSites->firstWhere('id', $primarySite->id)?->id ?? $storeSites->first()->id;
+            $this->orderSiteId = $storeSites->firstWhere('id', $primarySite->id)->id ?? $storeSites->first()->id;
         }
 
         if ($this->currency === null) {
@@ -1673,7 +1672,6 @@ class Order extends Element implements HasStoreInterface
             return false;
         }
 
-        /** @var User|CustomerBehavior|null $user */
         $user = $this->getCustomer();
         if (!$user) {
             return false;
@@ -1715,7 +1713,6 @@ class Order extends Element implements HasStoreInterface
             return false;
         }
 
-        /** @var User|CustomerBehavior|null $customer */
         $customer = $this->getCustomer();
 
         // Only set the payment source if there is a customer set and that is it the current user
@@ -2815,7 +2812,7 @@ class Order extends Element implements HasStoreInterface
      */
     public function getEmail(): ?string
     {
-        return $this->getCustomer()?->email ?? $this->email ?? null;
+        return $this->getCustomer()->email ?? $this->email ?? null;
     }
 
     /**
@@ -3517,10 +3514,6 @@ class Order extends Element implements HasStoreInterface
             $address = $addressElement;
         }
 
-        if (!$address instanceof AddressElement) {
-            throw new InvalidArgumentException('Shipping address supplied is not an Address Element');
-        }
-
         // Ensure that address can only belong to this order
         if ($address->getPrimaryOwnerId() != $this->id) {
             throw new InvalidArgumentException('Can not set a shipping address on the order that is not owned by the order.');
@@ -3619,10 +3612,6 @@ class Order extends Element implements HasStoreInterface
             $this->_populateAddressNameAttributes($addressElement, $address);
             $addressElement->setPrimaryOwner($this);
             $address = $addressElement;
-        }
-
-        if (!$address instanceof AddressElement) {
-            throw new InvalidArgumentException('Billing address supplied is not an Address Element');
         }
 
         // Ensure that address can only belong to this order

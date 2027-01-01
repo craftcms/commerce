@@ -399,7 +399,7 @@ class Email extends Model implements HasStoreInterface
             'pdf' => $this->getPdf()?->uid,
             'plainTextTemplatePath' => $this->plainTextTemplatePath ?? null,
             'recipientType' => $this->recipientType,
-            'renderSite' => $this->renderSiteId ? Craft::$app->getSites()->getSiteById($this->renderSiteId)?->uid ?? null : null,
+            'renderSite' => $this->renderSiteId ? Craft::$app->getSites()->getSiteById($this->renderSiteId)->uid ?? null : null,
             'replyTo' => $this->replyTo ?: null,
             'store' => $this->getStore()->uid,
             'subject' => $this->subject,

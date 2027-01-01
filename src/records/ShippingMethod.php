@@ -42,6 +42,6 @@ class ShippingMethod extends ActiveRecord
 
     public function getRules(): ActiveQueryInterface
     {
-        return $this->hasMany(ShippingRule::class, ['shippingMethodId' => 'id']);
+        return $this->hasMany(ShippingRule::class, ['methodId' => 'id']);
     }
 }

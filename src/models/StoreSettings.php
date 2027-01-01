@@ -170,7 +170,7 @@ class StoreSettings extends Model
      */
     public function getCountries(): array
     {
-        return $this->_countries ?? [];
+        return $this->_countries;
     }
 
     /**

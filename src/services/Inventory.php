@@ -640,7 +640,6 @@ class Inventory extends Component
         $transaction = $db->beginTransaction();
 
         try {
-            /** @var InventoryMovementInterface $inventoryMovement */
             foreach ($inventoryMovements as $inventoryMovement) {
                 if (!$inventoryMovement->isValid()) {
                     $transaction->rollBack();

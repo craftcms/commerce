@@ -196,7 +196,7 @@ class LineItemStatuses extends Component
             $statusRecord->save(false);
 
             if ($statusRecord->default) {
-                LineItemStatusRecord::updateAll(['default' => 0], ['and',
+                LineItemStatusRecord::updateAll(['default' => false], ['and',
                     ['not', ['id' => $statusRecord->id]],
                     ['storeId' => $statusRecord->storeId],
                 ]);

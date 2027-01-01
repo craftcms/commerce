@@ -8,7 +8,6 @@
 namespace craft\commerce\elements\traits;
 
 use Craft;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\elements\actions\CopyLoadCartUrl;
 use craft\commerce\elements\actions\DownloadOrderPdfAction;
 use craft\commerce\elements\actions\UpdateOrderStatus;
@@ -27,7 +26,6 @@ use craft\helpers\ArrayHelper;
 use craft\helpers\Cp;
 use craft\helpers\Html;
 use craft\models\FieldLayout;
-use craft\models\Site;
 use Exception;
 use yii\base\InvalidConfigException;
 
@@ -305,7 +303,6 @@ trait OrderElementTrait
     {
         $siteHandle = Craft::$app->getRequest()->getParam('site');
         $site = $siteHandle ? Craft::$app->getSites()->getSiteByHandle($siteHandle) : Craft::$app->getSites()->getCurrentSite();
-        /** @var StoreBehavior $site */
         $store = $site->getStore();
         $orderCriteria = ['isCompleted' => true, 'storeId' => $store->id];
 
@@ -392,7 +389,6 @@ trait OrderElementTrait
         $actions = parent::defineActions($source);
 
         if (Craft::$app->getUser()->checkPermission('commerce-manageOrders')) {
-            /** @var StoreBehavior|Site $site */
             $site = Cp::requestedSite();
             $store = $site->getStore();
             // Remove nested "all" prefix if it exists at the start of the string
@@ -676,7 +672,6 @@ trait OrderElementTrait
         $orderStatusConditionRule = ArrayHelper::firstWhere($rules, fn($rule) => $rule instanceof OrderStatusConditionRule);
         $orderStatusOptions = $orderStatusConditionRule?->getValues();
 
-        /** @var StoreBehavior $currentSite */
         $currentSite = Cp::requestedSite();
         $store = $currentSite->getStore();
 

@@ -115,7 +115,7 @@ class PlansController extends BaseCpController
             Cp::lightswitchFieldHtml([
                 'label' => Craft::t('commerce', 'Enabled for customers to select?'),
                 'name' => 'enabled',
-                'on' => $variables['plan']?->enabled ?? false,
+                'on' => $variables['plan']->enabled ?? false,
                 'errors' => $variables['plan']?->getErrors('enabled') ?? null,
             ]) .
             Html::endTag('div');

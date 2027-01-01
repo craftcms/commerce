@@ -29,7 +29,7 @@ use yii\db\ActiveQueryInterface;
  * @property Transaction $parent
  * @property int $parentId
  * @property float $paymentAmount
- * @property float $paymentCurrency
+ * @property string|null $paymentCurrency
  * @property float $paymentRate
  * @property string $reference
  * @property string $response

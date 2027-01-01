@@ -45,11 +45,11 @@ class SalePurchasable extends ActiveRecord
 
     public function getSale(): ActiveQueryInterface
     {
-        return $this->hasOne(Sale::class, ['saleId' => 'id']);
+        return $this->hasOne(Sale::class, ['id' => 'saleId']);
     }
 
     public function getPurchasable(): ActiveQueryInterface
     {
-        return $this->hasOne(Purchasable::class, ['saleId' => 'id']);
+        return $this->hasOne(Purchasable::class, ['id' => 'purchasableId']);
     }
 }

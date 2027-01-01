@@ -12,7 +12,6 @@ use craft\base\Chippable;
 use craft\commerce\base\HasStoreInterface;
 use craft\commerce\base\Model;
 use craft\commerce\base\StoreTrait;
-use craft\commerce\behaviors\StoreBehavior;
 use craft\commerce\db\Table;
 use craft\commerce\elements\db\OrderQuery;
 use craft\commerce\elements\Order;
@@ -23,7 +22,6 @@ use craft\helpers\Cp;
 use craft\helpers\Db;
 use craft\helpers\Html;
 use craft\helpers\UrlHelper;
-use craft\models\Site;
 use craft\validators\HandleValidator;
 use craft\validators\UniqueValidator;
 use DateTime;
@@ -229,7 +227,6 @@ class OrderStatus extends Model implements HasStoreInterface, Chippable
      */
     public static function get(int|string $id): ?static
     {
-        /** @var Site|StoreBehavior|null $site */
         $site = Cp::requestedSite();
         $storeId = $site?->getStore()->id ?? null;
 

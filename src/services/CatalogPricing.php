@@ -978,7 +978,7 @@ class CatalogPricing extends Component
 
     /**
      * @param array|null $ids
-     * @return array|null
+     * @return int[]|null
      * @since 5.7.0
      */
     private function _normalizeIds(?array $ids): ?array

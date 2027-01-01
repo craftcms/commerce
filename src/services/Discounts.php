@@ -1326,9 +1326,6 @@ SQL;
         return (bool)$return;
     }
 
-    /**
-     * @throws \Exception
-     */
     private function _isDiscountDateValid(Order $order, Discount $discount): bool
     {
         $now = new DateTime();

@@ -36,7 +36,7 @@ class CustomerDiscountUse extends ActiveRecord
 
     public function getDiscount(): ActiveQueryInterface
     {
-        return $this->hasOne(Discount::class, ['id', 'discountId']);
+        return $this->hasOne(Discount::class, ['id' => 'discountId']);
     }
     
     /**
@@ -44,6 +44,6 @@ class CustomerDiscountUse extends ActiveRecord
      */
     public function getCustomer(): ActiveQueryInterface
     {
-        return $this->hasOne(Element::class, ['id', 'customerId']);
+        return $this->hasOne(Element::class, ['id' => 'customerId']);
     }
 }

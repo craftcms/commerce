@@ -114,7 +114,7 @@ trait OrderNoticesTrait
             $remaining = [];
         } elseif ($type !== null && $attribute === null) {
             $remaining = array_values(array_filter($targetNotices, fn(OrderNotice $n) => $n->type !== $type));
-        } elseif ($type === null && $attribute !== null) {
+        } elseif ($type === null) {
             $remaining = array_values(array_filter($targetNotices, fn(OrderNotice $n) => $n->attribute !== $attribute));
         } else {
             $remaining = array_values(array_filter($targetNotices, fn(OrderNotice $n) => !($n->type === $type && $n->attribute === $attribute)));
@@ -164,7 +164,7 @@ trait OrderNoticesTrait
             return ArrayHelper::where($notices, 'type', $type);
         }
 
-        if ($type === null && $attribute !== null) {
+        if ($type === null) {
             return ArrayHelper::where($notices, 'attribute', $attribute);
         }
 

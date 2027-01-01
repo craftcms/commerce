@@ -128,11 +128,6 @@ class Taxes extends Component implements TaxEngineInterface
             $this->trigger(self::EVENT_REGISTER_TAX_ENGINE, $event);
         }
 
-        // Give plugins a chance to register the tax engine
-        if (!$event->engine instanceof TaxEngineInterface) {
-            throw new InvalidConfigException('No tax engine has been registered.');
-        }
-
         $this->_taxEngine = $event->engine;
 
         return $this->_taxEngine;
