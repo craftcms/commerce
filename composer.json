@@ -39,12 +39,12 @@
     "craftcms/ckeditor": "^4.0.0",
     "craftcms/ecs": "dev-main",
     "craftcms/phpstan": "dev-main",
-    "craftcms/rector": "dev-craft6",
     "craftcms/redactor": "*",
     "fakerphp/faker": "^1.19.0",
     "league/factory-muffin": "^3.3.0",
     "mspirkov/yii2-phpstan": "^1.1",
     "phpstan/phpstan": "^2.4",
+    "rector/rector": "^2.9",
     "vlucas/phpdotenv": "^5.4.1"
   },
   "autoload": {

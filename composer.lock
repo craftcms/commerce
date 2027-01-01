@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0f68a43070eaeac0659567d343d9a94d",
+    "content-hash": "c7785d01ba4c56a98b00ed061143522c",
     "packages": [
         {
             "name": "bacon/bacon-qr-code",
@@ -10644,45 +10644,6 @@
             "published-time": "2026-08-27T11:15:51+00:00"
         },
         {
-            "name": "craftcms/rector",
-            "version": "dev-craft6",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/craftcms/rector.git",
-                "reference": "f6370ebd5a48a43c7bc5e6021ecc859746a6c1d2"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/craftcms/rector/zipball/f6370ebd5a48a43c7bc5e6021ecc859746a6c1d2",
-                "reference": "f6370ebd5a48a43c7bc5e6021ecc859746a6c1d2",
-                "shasum": ""
-            },
-            "require": {
-                "rector/rector": "^2.0.0"
-            },
-            "require-dev": {
-                "craftcms/cms": "^4.0.0|^5.0.0|^6.x-dev",
-                "craftcms/ecs": "dev-main",
-                "phpstan/phpstan": "^2.0.0",
-                "phpunit/phpunit": "^12.0",
-                "symfony/var-exporter": "^6.0"
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "craft\\rector\\": "src"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "description": "Rector sets to automate Craft CMS upgrades",
-            "support": {
-                "issues": "https://github.com/craftcms/rector/issues",
-                "source": "https://github.com/craftcms/rector/tree/craft6"
-            },
-            "time": "2025-09-25T13:55:30+00:00",
-            "published-time": "2025-09-25T13:56:27+00:00"
-        },
-        {
             "name": "craftcms/redactor",
             "version": "4.2.0",
             "source": {
@@ -14077,8 +14038,7 @@
     "minimum-stability": "dev",
     "stability-flags": {
         "craftcms/ecs": 20,
-        "craftcms/phpstan": 20,
-        "craftcms/rector": 20
+        "craftcms/phpstan": 20
     },
     "prefer-stable": true,
     "prefer-lowest": false,
