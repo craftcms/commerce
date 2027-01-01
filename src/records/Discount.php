@@ -11,7 +11,6 @@ use craft\commerce\base\StoreRecordTrait;
 use craft\commerce\db\Table;
 use craft\db\ActiveRecord;
 use craft\records\Category;
-use craft\records\UserGroup;
 use DateTime;
 use yii\db\ActiveQueryInterface;
 
@@ -28,12 +27,10 @@ use yii\db\ActiveQueryInterface;
  * @property DateTime $dateFrom
  * @property DateTime $dateTo
  * @property string $description
- * @property ActiveQueryInterface $discountUserGroups
  * @property bool $enabled
  * @property bool $excludeOnPromotion
  * @property bool $hasFreeShippingForMatchingItems
  * @property bool $hasFreeShippingForOrder
- * @property UserGroup[] $groups
  * @property int $id
  * @property int $maxPurchaseQty
  * @property string $name
@@ -93,11 +90,6 @@ class Discount extends ActiveRecord
     public function getDiscountCategories(): ActiveQueryInterface
     {
         return $this->hasMany(DiscountCategory::class, ['discountId' => 'id']);
-    }
-
-    public function getGroups(): ActiveQueryInterface
-    {
-        return $this->hasMany(UserGroup::class, ['id' => 'discountId'])->via('discountUserGroups');
     }
 
     public function getPurchasables(): ActiveQueryInterface

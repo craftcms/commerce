@@ -18,6 +18,7 @@
 - Fixed a bug where `craft\commerce\base\Plan::getGateway()` threw a `TypeError` instead of an `InvalidConfigException` if the plan’s gateway didn’t support subscriptions. ([#4539](https://github.com/craftcms/commerce/pull/4539))
 - Fixed a bug where the “Handle” label wasn’t getting translated in store validation errors. ([#4539](https://github.com/craftcms/commerce/pull/4539))
 - Fixed a bug where relations on several `craft\commerce\records` classes referenced the wrong columns or classes. ([#4539](https://github.com/craftcms/commerce/pull/4539))
+- Removed `craft\commerce\records\Discount::getGroups()`, which referenced a nonexistent relation. ([#4539](https://github.com/craftcms/commerce/pull/4539))
 
 ## 5.7.11 - 2026-12-16
 
