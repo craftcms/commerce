@@ -158,6 +158,24 @@ class CouponsTest extends Unit
                 ['commerce_A_coupons'],
                 false,
             ],
+            'not enough codes left' => [
+                26,
+                'commerce_#_coupons',
+                ['commerce_A_coupons'],
+                true,
+            ],
+            'no codes left without replacement characters' => [
+                1,
+                'commerce_coupons',
+                ['commerce_coupons'],
+                true,
+            ],
+            'existing codes that do not match the format' => [
+                26,
+                'commerce_#',
+                ['commerce_a', 'commerce_1', 'commerce_AA', 'my_commerce_A'],
+                false,
+            ],
         ];
     }
 
