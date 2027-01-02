@@ -102,16 +102,21 @@ class Coupons extends Component
      */
     public function generateCouponCodes(int $count = 1, string $format = self::DEFAULT_COUPON_FORMAT, array $existingCodes = []): array
     {
+        $existingCodes = array_unique([...$existingCodes, ...$this->getAllCodes()]);
+
         // Count the number of # characters in the format
         $numReplacementChars = strlen($format) - strlen(str_replace(self::COUPON_FORMAT_REPLACEMENT_CHAR, '', $format));
         $numPossibleCodes = strlen(self::CHARS_UPPER) ** $numReplacementChars;
+
+        // Existing codes that match the format can't be generated again
+        $formatPattern = str_replace('\\' . self::COUPON_FORMAT_REPLACEMENT_CHAR, '[' . self::CHARS_UPPER . ']', preg_quote($format, '/'));
+        $numPossibleCodes -= count(preg_grep('/^' . $formatPattern . '$/D', $existingCodes));
 
         if ($numPossibleCodes < $count) {
             // @TODO Replace this generic Exception with a typed one (e.g. CouponException or InvalidArgumentException) so callers can distinguish format-too-restrictive failures
             throw new Exception('The format is too restrictive to generate enough unique codes.');
         }
 
-        $existingCodes = array_unique([...$existingCodes, ...$this->getAllCodes()]);
         $coupons = [];
 
         for ($i = 1; $i <= $count; $i++) {
