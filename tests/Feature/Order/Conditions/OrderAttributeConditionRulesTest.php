@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use CraftCms\Cms\Condition\Contracts\ConditionRuleInterface;
+use CraftCms\Cms\Support\Facades\Conditions;
 use CraftCms\Commerce\Order\Conditions\CompletedConditionRule;
 use CraftCms\Commerce\Order\Conditions\ContainsPurchasablesConditionRule;
+use CraftCms\Commerce\Order\Conditions\DiscountOrderCondition;
 use CraftCms\Commerce\Order\Conditions\HasAdminNoticesConditionRule;
 use CraftCms\Commerce\Order\Conditions\OrderCondition;
 use CraftCms\Commerce\Order\Conditions\OrderStatusConditionRule;
@@ -154,4 +156,56 @@ test('ContainsPurchasablesConditionRule filters orders containing a specific pur
     // Only completed-new/completed-new-past include the blue variant; completed-shipped is white-only.
     expect($ids)->toContain($this->fixture->orders['completed-new']->id);
     expect($ids)->not->toContain($this->fixture->orders['completed-shipped']->id);
+});
+
+test('TotalPriceConditionRule created from Money control arrays matches and queries orders accurately', function() {
+    /** @var OrderCondition $lteCondition */
+    $lteCondition = Conditions::createCondition([
+        'class' => OrderCondition::class,
+        'conditionRules' => [
+            'operator' => 'and',
+            'rules' => [[
+                'class' => TotalPriceConditionRule::class,
+                'operator' => '<=',
+                'value' => ['value' => '50.00', 'locale' => 'en-US'],
+                'maxValue' => '',
+            ]],
+        ],
+    ]);
+
+    $completedNew = Order::find()->id($this->fixture->orders['completed-new']->id)->one();
+    $completedShipped = Order::find()->id($this->fixture->orders['completed-shipped']->id)->one();
+
+    // completed-new totals ~107.95; completed-shipped is ~19.99.
+    expect($lteCondition->getConfig()['conditionRules']['rules'][0]['value'])->toBe('50.00')
+        ->and($lteCondition->matchElement($completedNew))->toBeFalse()
+        ->and($lteCondition->matchElement($completedShipped))->toBeTrue();
+
+    $query = Order::find();
+    $lteCondition->modifyQuery($query);
+    $ids = $query->ids();
+
+    expect($ids)->toContain($completedShipped->id)
+        ->and($ids)->not->toContain($completedNew->id);
+
+    /** @var DiscountOrderCondition $betweenCondition */
+    $betweenCondition = Conditions::createCondition([
+        'class' => DiscountOrderCondition::class,
+        'storeId' => $completedNew->storeId,
+        'conditionRules' => [
+            'operator' => 'and',
+            'rules' => [[
+                'class' => TotalPriceConditionRule::class,
+                'operator' => 'between',
+                'value' => ['value' => '50.00', 'locale' => 'en-US'],
+                'maxValue' => ['value' => '150.00', 'locale' => 'en-US'],
+            ]],
+        ],
+    ]);
+
+    $betweenRuleConfig = $betweenCondition->getConfig()['conditionRules']['rules'][0];
+    expect($betweenRuleConfig['value'])->toBe('50.00')
+        ->and($betweenRuleConfig['maxValue'])->toBe('150.00')
+        ->and($betweenCondition->matchElement($completedNew))->toBeTrue()
+        ->and($betweenCondition->matchElement($completedShipped))->toBeFalse();
 });
